@@ -246,6 +246,8 @@ const roles = {
   label: { ...w600, fontSize: 17, lineHeight: 22 },
   /** The 72 dp console Call button. */
   labelHero: { ...w800, ...tabular, fontSize: 26, lineHeight: 32 },
+  /** The wait at the end of a place row ("~15 min", "No wait"). */
+  rowWait: { ...w800, ...tabular, fontSize: 17, lineHeight: 21 },
 
   // ----- Transition names (Material 3 roles) for screens not yet redone
   // (part B). Each is Mukta at the nearest new size; part B removes them.

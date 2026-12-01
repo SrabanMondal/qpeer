@@ -7,6 +7,7 @@ import { ThemedView } from "@/components/themed-view";
 import { Icon, type IconName, LoadingState } from "@/components/ui";
 import { Radius, Spacing, Type } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
+import { useActiveTickets } from "@/lib/active-ticket";
 import { useAuth } from "@/lib/auth";
 import { useAppMode } from "@/lib/mode";
 
@@ -23,13 +24,24 @@ const BAR_HEIGHT = 72;
  * unselected = outlined icon. The tab bar draws this twice (selected and
  * not) and cross-fades between them.
  */
-function tabIcon(name: IconName) {
+function tabIcon(name: IconName, dot = false) {
   return function TabIcon({ focused }: { focused: boolean }) {
-    return <TabIconPill name={name} focused={focused} />;
+    return <TabIconPill name={name} focused={focused} dot={dot} />;
   };
 }
 
-function TabIconPill({ name, focused }: { name: IconName; focused: boolean }) {
+/** The green dot on the Queue tab while a ticket is active (design guide §5). */
+const DOT = 8;
+
+function TabIconPill({
+  name,
+  focused,
+  dot,
+}: {
+  name: IconName;
+  focused: boolean;
+  dot: boolean;
+}) {
   const theme = useTheme();
   return (
     <View
@@ -44,6 +56,9 @@ function TabIconPill({ name, focused }: { name: IconName; focused: boolean }) {
         filled={focused}
         color={focused ? "onSurface" : "muted"}
       />
+      {dot ? (
+        <View style={[tabStyles.dot, { backgroundColor: theme.you }]} />
+      ) : null}
     </View>
   );
 }
@@ -55,6 +70,14 @@ const tabStyles = StyleSheet.create({
     borderRadius: Radius.full,
     alignItems: "center",
     justifyContent: "center",
+  },
+  dot: {
+    position: "absolute",
+    top: Spacing.half,
+    right: 14,
+    width: DOT,
+    height: DOT,
+    borderRadius: Radius.full,
   },
 });
 
@@ -73,6 +96,7 @@ export default function TabsLayout() {
   // without data reset the query to "pending", which put "Starting…" back,
   // unmounted the tabs, and the remounted screens refetched again: a loop.
   const [opened, setOpened] = useState(false);
+  const ticketActive = useActiveTickets(mode !== "business").length > 0;
 
   // A registered user may have chosen Business mode: briefly wait for the
   // first /v1/me answer so the wrong set of tabs does not flash. Never block
@@ -130,12 +154,14 @@ export default function TabsLayout() {
       }}
     >
       <Tabs.Screen
-        name="index"
+        name="(home)"
         options={{
           title: "Home",
           href: customerOnly,
-          // Full-screen map with its own top bar (map-interface.jpg).
+          // Home and search draw their own tops (design guide §4.2).
           headerShown: false,
+          // The search keyboard gets the whole bottom of the screen.
+          tabBarHideOnKeyboard: true,
           tabBarIcon: tabIcon("home"),
         }}
       />
@@ -143,8 +169,14 @@ export default function TabsLayout() {
         name="queue"
         options={{
           title: "Queue",
-          headerTitle: business ? "Queue console" : "Your queue",
-          tabBarIcon: tabIcon(business ? "queue" : "confirmation_number"),
+          headerTitle: business ? "Queue console" : "Your tickets",
+          tabBarIcon: business
+            ? tabIcon("queue")
+            : tabIcon("confirmation_number", ticketActive),
+          tabBarAccessibilityLabel:
+            !business && ticketActive
+              ? "Queue, you have an active ticket"
+              : undefined,
         }}
       />
       <Tabs.Screen
