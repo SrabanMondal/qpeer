@@ -4,6 +4,9 @@ import {
   type MapQuery,
   type MapQueue,
   type MapResponse,
+  nextOpeningAt,
+  QUEUE_SETTINGS_DEFAULTS,
+  RESERVATION_MIN_FEE_PAISE,
   type WeeklyHours,
 } from "@qpeer/shared";
 
@@ -25,6 +28,41 @@ interface MapRow {
   eta_high_ms: number | null;
   updated_at: number | null;
   in_service: number | null;
+  // Settings fields read with json_extract (null when a stored settings
+  // object lacks the key: the default, or the legacy rule, applies).
+  join_radius_m: number | null;
+  /** JSON true/false come back as 1/0. */
+  res_on: number | null;
+  res_fee: number | null;
+  pri_on: number | null;
+  pri_fee: number | null;
+}
+
+const D = QUEUE_SETTINGS_DEFAULTS;
+
+/**
+ * The public join fields of a queue's settings, from the few keys the map
+ * statement extracts. Parsing every queue's whole settings JSON with zod
+ * would cost CPU on a 300-business answer; this applies the same defaults
+ * and the same legacy rule as `QueueSettings` (no switch stored: on when
+ * the fee is ≥ ₹1).
+ */
+export function mapJoinFields(
+  r: Pick<
+    MapRow,
+    "join_radius_m" | "res_on" | "res_fee" | "pri_on" | "pri_fee"
+  >,
+): Pick<MapQueue, "joinRadiusM" | "reserveFeePaise" | "priorityFeePaise"> {
+  const resFee = r.res_fee ?? D.reservationFeePaise;
+  const resOn =
+    r.res_on === null ? resFee >= RESERVATION_MIN_FEE_PAISE : r.res_on === 1;
+  const priOn = r.pri_on === null ? D.priorityEnabled : r.pri_on === 1;
+  return {
+    joinRadiusM: r.join_radius_m ?? D.joinRadiusM,
+    reserveFeePaise:
+      resOn && resFee >= RESERVATION_MIN_FEE_PAISE ? resFee : null,
+    priorityFeePaise: priOn ? (r.pri_fee ?? D.priorityFeePaise) : null,
+  };
 }
 
 /**
@@ -66,6 +104,7 @@ export async function mapQuery(
       waitHighMs: r.eta_high_ms,
       updatedAt: r.updated_at,
       inService: r.in_service ?? 0,
+      ...mapJoinFields(r),
     });
   }
 
@@ -132,7 +171,12 @@ export function mapSql(
     )
     SELECT l.id, l.name, l.category, l.address, l.lat, l.lng, l.hours_json,
            q.id AS queue_id, q.name AS queue_name,
-           s.is_open, s.is_paused, s.waiting, s.eta_low_ms, s.eta_high_ms, s.updated_at, s.in_service
+           s.is_open, s.is_paused, s.waiting, s.eta_low_ms, s.eta_high_ms, s.updated_at, s.in_service,
+           json_extract(q.settings_json, '$.joinRadiusM') AS join_radius_m,
+           json_extract(q.settings_json, '$.reservationsEnabled') AS res_on,
+           json_extract(q.settings_json, '$.reservationFeePaise') AS res_fee,
+           json_extract(q.settings_json, '$.priorityEnabled') AS pri_on,
+           json_extract(q.settings_json, '$.priorityFeePaise') AS pri_fee
     FROM listed l
     JOIN queues q ON q.business_id = l.id AND q.status = 'active'
     LEFT JOIN queue_snapshots s ON s.queue_id = q.id
@@ -146,6 +190,7 @@ function mapBusiness(
   now: number,
 ): MapBusiness {
   const hours = JSON.parse(row.hours_json) as WeeklyHours;
+  const isOpenNow = isOpenAt(hours, now);
   // Shortest wait among queues people can join right now.
   let best: MapQueue | null = null;
   for (const q of queues) {
@@ -158,7 +203,8 @@ function mapBusiness(
     category: row.category,
     address: row.address,
     location: { lat: row.lat, lng: row.lng },
-    isOpenNow: isOpenAt(hours, now),
+    isOpenNow,
+    opensAt: isOpenNow ? null : nextOpeningAt(hours, now),
     queues,
     summary: {
       waiting: queues.reduce((n, q) => n + q.waiting, 0),

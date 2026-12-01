@@ -7,6 +7,7 @@ import {
   isOpenAt,
   istDayStart,
   istLocalTime,
+  nextOpeningAt,
   todayHours,
   WeeklyHours,
 } from "./hours";
@@ -84,6 +85,63 @@ function issuePaths(result: { success: boolean; error?: unknown }): string[] {
   const err = result.error as { issues: { path: (string | number)[] }[] };
   return err.issues.map((i) => i.path.join("."));
 }
+
+describe("nextOpeningAt (map: 'Opens at …', 2026-12-01)", () => {
+  // Mon 09–13 and 17–21, Tue–Fri 09–18, Sat 09–18, Sun closed.
+  const hours: WeeklyHours = {
+    ...defaultWeeklyHours(),
+    mon: [
+      { from: "09:00", to: "13:00" },
+      { from: "17:00", to: "21:00" },
+    ],
+  };
+
+  it("is null while open by the hours", () => {
+    expect(nextOpeningAt(hours, ist(2026, 10, 12, 9, 0))).toBeNull();
+    expect(nextOpeningAt(hours, ist(2026, 10, 12, 20, 59))).toBeNull();
+  });
+
+  it("before opening, at a lunch break and after closing (IST, not UTC)", () => {
+    // Mon 07:30 IST is Sun 02:00 UTC (the UTC day differs).
+    expect(nextOpeningAt(hours, ist(2026, 10, 12, 7, 30))).toBe(
+      ist(2026, 10, 12, 9, 0),
+    );
+    expect(nextOpeningAt(hours, ist(2026, 10, 12, 13, 0))).toBe(
+      ist(2026, 10, 12, 17, 0),
+    );
+    expect(nextOpeningAt(hours, ist(2026, 10, 12, 21, 0))).toBe(
+      ist(2026, 10, 13, 9, 0),
+    );
+    // Mon 23:45 IST is already Mon 18:15 UTC; next is Tue 09:00 IST.
+    expect(nextOpeningAt(hours, ist(2026, 10, 12, 23, 45))).toBe(
+      ist(2026, 10, 13, 9, 0),
+    );
+  });
+
+  it("skips closed days (Sat evening → Mon morning)", () => {
+    expect(nextOpeningAt(hours, ist(2026, 10, 17, 19, 0))).toBe(
+      ist(2026, 10, 19, 9, 0),
+    );
+  });
+
+  it("finds a range a week ahead; null with no hours at all", () => {
+    const sundays: WeeklyHours = {
+      mon: [],
+      tue: [],
+      wed: [],
+      thu: [],
+      fri: [],
+      sat: [],
+      sun: [{ from: "10:00", to: "12:00" }],
+    };
+    // Sun 12:00 (just closed) → next Sunday 10:00.
+    expect(nextOpeningAt(sundays, ist(2026, 10, 18, 12, 0))).toBe(
+      ist(2026, 10, 25, 10, 0),
+    );
+    const never: WeeklyHours = { ...sundays, sun: [] };
+    expect(nextOpeningAt(never, ist(2026, 10, 18, 12, 0))).toBeNull();
+  });
+});
 
 describe("HoursRange", () => {
   it("accepts a valid range", () => {
