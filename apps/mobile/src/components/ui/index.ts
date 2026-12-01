@@ -14,6 +14,7 @@ export { IconButton } from "./icon-button";
 export { InfoRow } from "./info-row";
 export { ListItem } from "./list-item";
 export { ModeSwitch } from "./mode-switch";
+export { OptionCard } from "./option-card";
 export {
   type MenuItem,
   OverflowMenu,
@@ -22,10 +23,14 @@ export {
 export { AlertRow, NoteRow, SummaryRow, SummaryRows } from "./rows";
 export { Screen, type ScreenHandle } from "./screen";
 export { SectionHeader } from "./section-header";
+export { Segmented } from "./segmented";
 export { Sheet } from "./sheet";
+export { Snackbar } from "./snackbar";
 export { type Stat, StatRow } from "./stat-row";
 export { EmptyState, ErrorState, LoadingState } from "./states";
 export { StatusBanner, type StatusTone } from "./status-banner";
+export { StepHeader } from "./step-header";
+export { Stepper } from "./stepper";
 export { TextField } from "./text-field";
 export { TicketStub } from "./ticket-stub";
 export { TimeText } from "./time-text";
