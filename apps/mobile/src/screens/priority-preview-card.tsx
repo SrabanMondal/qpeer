@@ -10,8 +10,8 @@ const MINUTE_MS = 60_000;
 
 /**
  * PRI-02 honest preview (design guide §5a "Buy pass preview"): rows
- * "Priority wait", "Regular wait", "You save" (an Archivo figure in
- * `primary`). Waits are durations measured at `at`; `now` is the
+ * "Priority wait", "Regular wait", "You save" (a bold tabular
+ * figure). Waits are durations measured at `at`; `now` is the
  * server-corrected clock.
  */
 export function PriorityPreviewCard({

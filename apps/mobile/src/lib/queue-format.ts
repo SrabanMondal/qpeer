@@ -34,14 +34,61 @@ export function formatWaitRange(lowMs: number, highMs: number): string {
   return `about ${formatMinutes(low)} – ${formatMinutes(high)}`;
 }
 
-/** Epoch ms → "11:15 AM" (phone's clock, 12-hour, design guide §6). */
-export function formatClock(ms: number): string {
+/** Epoch ms → { "11:15", "AM" } (phone's clock, 12-hour). */
+export function clockParts(ms: number): { hm: string; meridiem: "AM" | "PM" } {
   const d = new Date(ms);
   const h = d.getHours();
   const m = d.getMinutes();
-  const suffix = h < 12 ? "AM" : "PM";
   const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12}:${String(m).padStart(2, "0")} ${suffix}`;
+  return {
+    hm: `${h12}:${String(m).padStart(2, "0")}`,
+    meridiem: h < 12 ? "AM" : "PM",
+  };
+}
+
+/**
+ * Epoch ms → "11:15 AM" (phone's clock, 12-hour, design guide §2 and §6).
+ * The one time formatter: on screen, render it with `TimeText`, which sets
+ * AM/PM at ~55% size beside the number.
+ */
+export function formatClock(ms: number): string {
+  const { hm, meridiem } = clockParts(ms);
+  return `${hm} ${meridiem}`;
+}
+
+/**
+ * A time range: "11:22–11:42 AM"; a range that crosses noon (or midnight)
+ * labels both ends: "11:50 AM–12:10 PM". Equal ends give one time.
+ */
+export function formatTimeRange(fromMs: number, toMs: number): string {
+  const a = clockParts(fromMs);
+  const b = clockParts(toMs);
+  if (a.hm === b.hm && a.meridiem === b.meridiem) return formatClock(fromMs);
+  return a.meridiem === b.meridiem
+    ? `${a.hm}–${b.hm} ${b.meridiem}`
+    : `${a.hm} ${a.meridiem}–${b.hm} ${b.meridiem}`;
+}
+
+/**
+ * Splits text into plain parts and AM/PM marks (after a time such as
+ * "11:22 " or "11:22–11:42 "), so `TimeText` can draw the marks small.
+ */
+export function splitMeridiem(
+  text: string,
+): { text: string; meridiem: boolean }[] {
+  const parts: { text: string; meridiem: boolean }[] = [];
+  const re = /(\d{1,2}:\d{2}) (AM|PM)\b/g;
+  let last = 0;
+  for (let m = re.exec(text); m !== null; m = re.exec(text)) {
+    const end = m.index + m[1].length;
+    parts.push({ text: text.slice(last, end), meridiem: false });
+    // The space stays in the small run, so the gap is small too.
+    parts.push({ text: ` ${m[2]}`, meridiem: true });
+    last = re.lastIndex;
+  }
+  if (last < text.length)
+    parts.push({ text: text.slice(last), meridiem: false });
+  return parts;
 }
 
 /** Epoch ms → "Mon 20 Oct, 5:30 PM". */

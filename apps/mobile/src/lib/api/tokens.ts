@@ -17,7 +17,7 @@ import { apiFetch } from "@/lib/api/client";
 import { queryKeys } from "@/lib/api/keys";
 import { useAuth } from "@/lib/auth";
 import { deviceHash } from "@/lib/device-id";
-import { saveTicketView } from "@/lib/storage";
+import { rememberJoinPlace, saveTicketView } from "@/lib/storage";
 
 const enc = encodeURIComponent;
 
@@ -141,6 +141,8 @@ export function useJoinQueue(queueId: string) {
   return useMutation({
     mutationFn: (body: JoinBody) => joinQueue(queueId, body),
     onSuccess: (token) => {
+      // "Moved up N since you joined" (design guide §4.1).
+      void rememberJoinPlace(uid, token);
       storeToken(queryClient, uid, token);
       void queryClient.invalidateQueries({
         queryKey: queryKeys.queue(uid, queueId),
@@ -181,6 +183,10 @@ export function useLocationCheck(id: string, action: "checkin" | "rejoin") {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: LocationCheckBody) => locationCheck(id, action, body),
-    onSuccess: (token) => storeToken(queryClient, uid, token),
+    onSuccess: (token) => {
+      // A check-in or rejoin puts the ticket in the line at a new place.
+      void rememberJoinPlace(uid, token, { rejoined: true });
+      storeToken(queryClient, uid, token);
+    },
   });
 }

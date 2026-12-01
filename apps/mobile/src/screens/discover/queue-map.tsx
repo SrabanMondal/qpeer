@@ -113,8 +113,8 @@ export function QueueMap({
     [],
   );
 
-  // Board-style pills (design guide §1): each pill is a React Native view
-  // (Doto LEDs on the board face) that Mapbox draws as an image, one image
+  // Map pills (design guide §3): each pill is a React Native view
+  // (`MapPill`) that Mapbox draws as an image, one image
   // per kind and label. The label is baked in, so the layer draws no text.
   const { shape, pills } = useMemo(() => {
     const seen = new Map<string, { kind: PillKind; label: string }>();

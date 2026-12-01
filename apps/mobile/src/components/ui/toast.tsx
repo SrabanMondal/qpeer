@@ -13,19 +13,18 @@ import {
 import { useTheme } from "@/hooks/use-theme";
 import { hideToast, type ToastTone, useToast } from "@/lib/toast";
 
-/** The icon names the tone; colours stay legible on `inverseSurface`. */
+/** The icon names the tone; colours stay legible on `inverse`. */
 const LOOK: Record<ToastTone, { icon: IconName; color: ThemeColor }> = {
-  info: { icon: "notifications_active", color: "inversePrimary" },
-  success: { icon: "check_circle", color: "inversePrimary" },
-  warning: { icon: "hourglass_top", color: "inversePrimary" },
-  danger: { icon: "error", color: "errorContainer" },
+  info: { icon: "notifications_active", color: "inverseAction" },
+  success: { icon: "check_circle", color: "inverseAction" },
+  warning: { icon: "hourglass_top", color: "onInverse" },
+  danger: { icon: "error", color: "errorSoft" },
 };
 
 /**
  * Renders the current toast (`lib/toast.ts`) over every screen, under the
- * status bar, as an M3 snackbar: `inverseSurface`, radius 4, elevation
- * level 3 (it floats). Tap runs its action (if any) and hides it; it also
- * hides itself.
+ * status bar, in the snackbar's look: `inverse`, radius 12, a shadow (it
+ * floats). Tap runs its action (if any) and hides it; it also hides itself.
  */
 export function ToastHost() {
   const toast = useToast();
@@ -44,7 +43,7 @@ export function ToastHost() {
         style={[
           styles.shadow,
           {
-            backgroundColor: theme.inverseSurface,
+            backgroundColor: theme.inverse,
             boxShadow: Elevation.level3,
           },
         ]}
@@ -58,22 +57,18 @@ export function ToastHost() {
             toast.onPress?.();
           }}
           android_ripple={{
-            color: theme.inverseOnSurface,
+            color: theme.onInverse,
             alpha: RIPPLE_ALPHA,
           }}
           style={styles.card}
         >
           <Icon name={look.icon} color={look.color} />
           <View style={styles.text}>
-            <ThemedText type="titleSmall" themeColor="inverseOnSurface">
+            <ThemedText type="bodyStrong" themeColor="onInverse">
               {toast.title}
             </ThemedText>
             {toast.message ? (
-              <ThemedText
-                type="bodyMedium"
-                themeColor="inverseOnSurface"
-                selectable
-              >
+              <ThemedText type="small" themeColor="onInverse" selectable>
                 {toast.message}
               </ThemedText>
             ) : null}
@@ -94,14 +89,14 @@ const styles = StyleSheet.create({
     // shadow is drawn from this).
     elevation: 10,
   },
-  shadow: { borderRadius: Radius.xs },
+  shadow: { borderRadius: Radius.field },
   card: {
     flexDirection: "row",
     alignItems: "center",
     gap: Spacing.twoHalf,
     paddingVertical: Spacing.twoHalf,
     paddingHorizontal: Spacing.three,
-    borderRadius: Radius.xs,
+    borderRadius: Radius.field,
     overflow: "hidden",
     minHeight: 48,
   },

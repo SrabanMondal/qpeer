@@ -3,25 +3,85 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ThemedText } from "@/components/themed-text";
 import { Icon } from "@/components/ui/icon";
 import {
-  DISABLED_CONTENT_ALPHA,
+  DISABLED_ALPHA,
   Radius,
   RIPPLE_ALPHA,
   Spacing,
+  Target,
   Type,
-  withAlpha,
 } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 
 export type Choice<T extends string> = { value: T; label: string };
 
-/** Visible chip height (M3 filter chip); the tap area is 48. */
-const CHIP_HEIGHT = 32;
-const TARGET = 48;
+/** Visible chip height (design guide §3); the tap area is 48. */
+const CHIP_HEIGHT = 40;
 
 /**
- * Single choice shown as wrapping M3 filter chips: radius 8, a check and
- * secondaryContainer when selected, an outline when not. Each chip is a
- * 48 dp tap target around the 32 dp chip.
+ * One chip (design guide §3): a 40 dp pill with an outline; selected =
+ * inverted (`action` fill, `onAction` text, a check). The tap area is a
+ * real 48 dp view around it; the ripple sits on the visible pill.
+ */
+export function Chip({
+  label,
+  selected = false,
+  onPress,
+  disabled = false,
+  role = "button",
+  accessibilityLabel,
+}: {
+  label: string;
+  selected?: boolean;
+  onPress: () => void;
+  disabled?: boolean;
+  /** `radio` inside a single-choice group, `button` for a suggestion. */
+  role?: "radio" | "button" | "checkbox";
+  accessibilityLabel?: string;
+}) {
+  const theme = useTheme();
+  const content = selected ? theme.onAction : theme.onSurface;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole={role}
+      accessibilityState={{
+        selected: role === "checkbox" ? undefined : selected,
+        checked: role === "checkbox" ? selected : undefined,
+        disabled,
+      }}
+      accessibilityLabel={accessibilityLabel ?? label}
+      style={[styles.target, disabled ? { opacity: DISABLED_ALPHA } : null]}
+    >
+      <View
+        style={[
+          styles.chip,
+          selected
+            ? { backgroundColor: theme.action, borderColor: theme.action }
+            : { borderColor: theme.outline },
+        ]}
+      >
+        <Pressable
+          onPress={onPress}
+          disabled={disabled}
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+          android_ripple={{ color: content, alpha: RIPPLE_ALPHA }}
+          style={styles.inner}
+        >
+          {selected ? (
+            <Icon name="check" size={18} colorValue={content} />
+          ) : null}
+          <Text style={[Type.smallStrong, { color: content }]}>{label}</Text>
+        </Pressable>
+      </View>
+    </Pressable>
+  );
+}
+
+/**
+ * Single choice shown as wrapping chips (presets, categories, sort), with
+ * a label above and an error line under them.
  */
 export function ChoiceChips<T extends string>({
   label,
@@ -38,61 +98,25 @@ export function ChoiceChips<T extends string>({
   error?: string | null;
   disabled?: boolean;
 }) {
-  const theme = useTheme();
   return (
     <View style={styles.wrap} accessibilityRole="radiogroup">
-      <ThemedText type="labelLarge" themeColor="onSurfaceVariant">
+      <ThemedText type="small" themeColor="muted">
         {label}
       </ThemedText>
       <View style={styles.row}>
-        {options.map((o) => {
-          const selected = o.value === value;
-          const content = disabled
-            ? withAlpha(theme.onSurface, DISABLED_CONTENT_ALPHA)
-            : selected
-              ? theme.onSecondaryContainer
-              : theme.onSurfaceVariant;
-          return (
-            <Pressable
-              key={o.value}
-              onPress={() => onChange(o.value)}
-              disabled={disabled}
-              accessibilityRole="radio"
-              accessibilityState={{ selected, disabled }}
-              accessibilityLabel={o.label}
-              style={styles.target}
-            >
-              <View
-                style={[
-                  styles.chip,
-                  selected
-                    ? { backgroundColor: theme.secondaryContainer }
-                    : { borderWidth: 1, borderColor: theme.outline },
-                ]}
-              >
-                {/* The ripple sits on the visible chip, not the 48 dp area. */}
-                <Pressable
-                  onPress={() => onChange(o.value)}
-                  disabled={disabled}
-                  accessible={false}
-                  importantForAccessibility="no-hide-descendants"
-                  android_ripple={{ color: content, alpha: RIPPLE_ALPHA }}
-                  style={styles.inner}
-                >
-                  {selected ? (
-                    <Icon name="check" size={18} colorValue={content} />
-                  ) : null}
-                  <Text style={[Type.labelLarge, { color: content }]}>
-                    {o.label}
-                  </Text>
-                </Pressable>
-              </View>
-            </Pressable>
-          );
-        })}
+        {options.map((o) => (
+          <Chip
+            key={o.value}
+            label={o.label}
+            role="radio"
+            selected={o.value === value}
+            disabled={disabled}
+            onPress={() => onChange(o.value)}
+          />
+        ))}
       </View>
       {error ? (
-        <ThemedText type="bodyMedium" themeColor="error">
+        <ThemedText type="small" themeColor="error">
           {error}
         </ThemedText>
       ) : null}
@@ -103,17 +127,18 @@ export function ChoiceChips<T extends string>({
 const styles = StyleSheet.create({
   wrap: { gap: Spacing.one },
   row: { flexDirection: "row", flexWrap: "wrap", columnGap: Spacing.two },
-  target: { minHeight: TARGET, justifyContent: "center" },
+  target: { minHeight: Target.min, justifyContent: "center" },
   chip: {
     minHeight: CHIP_HEIGHT,
-    borderRadius: Radius.chip,
+    borderRadius: Radius.full,
+    borderWidth: 1.5,
     overflow: "hidden",
   },
   inner: {
-    minHeight: CHIP_HEIGHT,
+    minHeight: CHIP_HEIGHT - 3,
     flexDirection: "row",
     alignItems: "center",
-    gap: Spacing.two,
-    paddingHorizontal: Spacing.twoHalf,
+    gap: Spacing.one + 2,
+    paddingHorizontal: Spacing.three - 2,
   },
 });

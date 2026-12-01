@@ -44,6 +44,7 @@ import {
 import { payRules } from "@/lib/pay-rules";
 import { useNow } from "@/lib/queue-format";
 import { openCheckout } from "@/lib/razorpay";
+import { rememberJoinPlace } from "@/lib/storage";
 import { showToast } from "@/lib/toast";
 import { PriorityPreviewCard } from "@/screens/priority-preview-card";
 
@@ -184,6 +185,8 @@ export default function PayScreen() {
       queryKey: queryKeys.myPayments(uid),
     });
     if (outcome.kind === "ticket") {
+      // A paid reservation joins the line now; an upgrade keeps its join.
+      void rememberJoinPlace(uid, outcome.token);
       storeToken(queryClient, uid, outcome.token);
       void queryClient.invalidateQueries({
         queryKey: queryKeys.queue(uid, current.queueId),

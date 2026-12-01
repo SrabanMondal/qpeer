@@ -40,9 +40,9 @@ export function AppSwitch({
       style={styles.row}
     >
       <View style={styles.text}>
-        <ThemedText type="bodyLarge">{label}</ThemedText>
+        <ThemedText type="body">{label}</ThemedText>
         {description ? (
-          <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+          <ThemedText type="small" themeColor="muted">
             {description}
           </ThemedText>
         ) : null}
@@ -86,10 +86,10 @@ export function ThemedSwitch({
         accessible={accessible}
         accessibilityLabel={accessibilityLabel}
         importantForAccessibility={accessible ? "auto" : "no-hide-descendants"}
-        // M3 switch colours. The off track is `outline` (not a surface
-        // container) so "off" stays visible on every surface (INC-044).
-        trackColor={{ true: theme.primary, false: theme.outline }}
-        thumbColor={value ? theme.onPrimary : theme.surfaceContainerHighest}
+        // On = `you` (an option that is on is "go"); off = an `outline`
+        // track with a `muted` knob, visible on every surface (INC-044).
+        trackColor={{ true: theme.you, false: theme.outline }}
+        thumbColor={value ? theme.onYou : theme.muted}
         ios_backgroundColor={theme.outline}
       />
     </View>

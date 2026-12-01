@@ -1,4 +1,4 @@
-import { approxDuration, isActiveState, type TokenView } from "@qpeer/shared";
+import { isActiveState, type TokenView } from "@qpeer/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Stack,
@@ -11,25 +11,28 @@ import { useCallback, useState } from "react";
 import { Linking, Platform, StyleSheet, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 
-import { PriorityChip } from "@/components/priority-chip";
 import { ThemedText } from "@/components/themed-text";
 import {
+  ArtMoment,
   Button,
-  Card,
   ConfirmDialog,
   EmptyState,
   ErrorState,
-  HeaderButton,
-  Icon,
-  type IconName,
   InfoRow,
   LoadingState,
+  NoteRow,
+  OverflowMenu,
   Screen,
   Sheet,
-  StatRow,
-  TokenBoard,
+  TicketStub,
+  TimeText,
 } from "@/components/ui";
-import { PrintColors, Radius, Spacing } from "@/constants/theme";
+import {
+  PrintColors,
+  Radius,
+  Spacing,
+  type ThemeColor,
+} from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import {
   mergeToken,
@@ -53,100 +56,73 @@ import {
   openBatterySettings,
 } from "@/lib/push";
 import {
-  formatAge,
   formatClock,
   formatDateTime,
-  formatWaitRange,
   peopleAheadText,
   ticketTitle,
   useNow,
 } from "@/lib/queue-format";
-import { useSavedTicket, useStored } from "@/lib/storage";
-import { ticketBoard } from "@/lib/ticket-board";
+import { useJoinPlace, useSavedTicket, useStored } from "@/lib/storage";
 import { showErrorToast, showToast } from "@/lib/toast";
 import {
-  BookedCard,
   CheckInAction,
   canRejoin,
+  checkInHint,
+  GpsProblem,
   MissedAction,
-  MissedCard,
+  missedHint,
   SkipAheadCard,
   useGpsAction,
 } from "@/screens/ticket-cards";
+import {
+  CalledBody,
+  endedText,
+  Group,
+  missedText,
+  SmallLine,
+  StateHead,
+  TicketLine,
+  ticketLook,
+  WaitingHead,
+  waitedText,
+} from "@/screens/ticket-states";
 
-function endCard(t: TokenView): {
-  icon: IconName;
+// Art moments (design guide §3), bundled; file names stay stable when the
+// art is replaced.
+const calledArt = require("../../../assets/art/called.webp");
+const doneArt = require("../../../assets/art/served.webp");
+
+/** The app bar title: the place, and the queue under it. */
+function HeaderTitle({
+  title,
+  sub,
+  color,
+  subColor,
+}: {
   title: string;
-  message: string;
-} {
-  switch (t.state) {
-    case "SERVED":
-      return {
-        icon: "check_circle",
-        title: "You have been served",
-        message: `Thanks for visiting ${t.businessName}.`,
-      };
-    case "LEFT":
-      return {
-        icon: "logout",
-        title: "You left the queue",
-        message: "Your place was given up. You can join again any time.",
-      };
-    case "CANCELLED":
-      return {
-        icon: "cancel",
-        title: t.cls === "priority" ? "Pass cancelled" : "Ticket cancelled",
-        message: t.paid
-          ? "This ticket was cancelled. Any refund shows in Profile → My payments."
-          : "This ticket was cancelled.",
-      };
-    default:
-      if (t.endReason === "closed") {
-        return {
-          icon: "event_busy",
-          title: "The queue closed for the day",
-          message: t.paid
-            ? "This ticket has ended. If you were not served, the fee is refunded automatically. You can join again when it opens."
-            : "This ticket has ended. You can join again when it opens.",
-        };
-      }
-      if (t.endReason === "validity") {
-        return {
-          icon: "event_busy",
-          title:
-            t.cls === "priority" && t.checkedInAt == null
-              ? "This pass ended before check-in"
-              : "This ticket's time ran out",
-          message:
-            "It was valid for a set time that has now passed. You can join again.",
-        };
-      }
-      // Second miss, or a missed turn never rejoined (QUE-24).
-      return {
-        icon: "event_busy",
-        title: t.rejoined
-          ? "Your turn passed again"
-          : "This ticket has expired",
-        message: t.rejoined
-          ? "You missed your turn after rejoining, so this ticket has ended. You're welcome to join again."
-          : "Your turn passed and the time to come back ran out. You're welcome to join again.",
-      };
-  }
-}
-
-/** "4:12" → "4 min 12 s" (the figure under the board while in GRACE). */
-function countdownFigure(ms: number): string {
-  const s = Math.max(0, Math.ceil(ms / 1000));
-  const m = Math.floor(s / 60);
-  return m > 0 ? `${m} min ${s % 60} s` : `${s % 60} s`;
+  sub: string;
+  color: ThemeColor;
+  subColor: ThemeColor;
+}) {
+  return (
+    <View style={styles.headerTitle} accessibilityRole="header">
+      <ThemedText type="title" themeColor={color} numberOfLines={1}>
+        {title}
+      </ThemedText>
+      <ThemedText type="small" themeColor={subColor} numberOfLines={1}>
+        {sub}
+      </ThemedText>
+    </View>
+  );
 }
 
 /**
- * M5 ticket screen (TOK-01–05, TOK-07; ALR-06 tip). A reading screen: the
- * hero is the token board (design guide §1, §5a). Under it the figures for
- * the state, then Directions and Leave queue. The state's one action ("I'm
- * here", "Check in", "Back to home") sits in the pinned bottom bar; the
- * ticket code opens in a sheet.
+ * Customer ticket (TOK-01–09, design guide §4.1, `flow-b.html`). The
+ * screen changes with the ticket's state: far (the time is the hero, then
+ * the line), near (people before you), paused or closed (place kept, the
+ * door shut), called and done (art moments), missed ("I'm here"), a
+ * booked Priority Pass ("Check in"), and ended. Offline it keeps the last
+ * state with the time it was saved.
  */
 export default function TicketScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -159,6 +135,7 @@ export default function TicketScreen() {
   const token = useToken(tokenId);
   // C1: the last view saved on the phone, for offline (also a cold start).
   const saved = useSavedTicket(uid, tokenId);
+  const place = useJoinPlace(uid, tokenId);
   const offline = useOffline();
   const t = token.data ?? saved?.view;
   const fromSaved = !token.data && saved !== undefined;
@@ -176,7 +153,7 @@ export default function TicketScreen() {
       title,
       message:
         fresh.state === "WAITING"
-          ? `${peopleAheadText(fresh.peopleAhead, fresh.peopleAheadHigh)} ahead of you.`
+          ? `${peopleAheadText(fresh.peopleAhead, fresh.peopleAheadHigh)} before you.`
           : undefined,
       tone: "success",
     });
@@ -188,7 +165,7 @@ export default function TicketScreen() {
     onPositionChange(
       fresh,
       checkIn
-        ? `Checked in — you're #${fresh.label} in the priority lane`
+        ? `Checked in: you're #${fresh.label} in the priority lane`
         : "You're back in the line",
     ),
   );
@@ -246,7 +223,7 @@ export default function TicketScreen() {
           />
         ) : token.isError ? (
           <ErrorState
-            title="Could not load your ticket"
+            title="Couldn't load your ticket"
             error={token.error}
             onRetry={() => token.refetch()}
             retrying={token.isFetching}
@@ -258,14 +235,18 @@ export default function TicketScreen() {
     );
   }
 
+  const look = ticketLook(t);
   const location = queue.data?.business.location ?? null;
   const address = queue.data?.business.address ?? null;
-  const grace = t.state === "GRACE";
+  const booked = look === "booked";
+  const waiting =
+    look === "far" || look === "near" || look === "paused" || look === "closed";
+  const headerSub = address ? `${t.queueName} · ${address}` : t.queueName;
 
   const onLeave = async () => {
     const ok = await ConfirmDialog.show({
       title: "Leave the queue?",
-      message: `You will lose your place (#${t.label}). This cannot be undone.`,
+      message: `You will lose your place (#${t.label}). This can't be undone.`,
       confirmLabel: "Leave queue",
       cancelLabel: "Stay",
     });
@@ -274,7 +255,7 @@ export default function TicketScreen() {
       await leave.mutateAsync();
       showToast({ title: "You left the queue", tone: "success" });
     } catch (e) {
-      showErrorToast("Could not leave the queue", e);
+      showErrorToast("Couldn't leave the queue", e);
       void token.refetch();
     }
   };
@@ -282,22 +263,21 @@ export default function TicketScreen() {
   // PAY-07 / PRI-09: paid tickets are cancelled; the refund is shown first.
   const onCancel = async () => {
     const pct = t.cancelRefundPct ?? 0;
-    const booked = t.state === "BOOKED";
     const what = booked ? "pass" : "ticket";
     const ok = await ConfirmDialog.show({
       title: booked ? "Cancel your Priority Pass?" : "Cancel your paid ticket?",
       message:
         pct >= 100
-          ? `You get the full fee back. Your place (${ticketTitle(t)}) is given up. This cannot be undone.`
+          ? `You get the full fee back. Your place (${ticketTitle(t)}) is given up. This can't be undone.`
           : pct > 0
-            ? `You get ${pct}% of the fee back. The rest is kept by the business and Qpeer. This cannot be undone.`
+            ? `You get ${pct}% of the fee back. The rest is kept by the business and Qpeer. This can't be undone.`
             : `No refund: ${
                 booked
                   ? "this pass can no longer be refunded"
                   : t.lane === "priority" || t.cls === "priority"
                     ? "a ticket in the priority lane keeps its fee"
                     : "it is too close to your turn"
-              }. Your place (${ticketTitle(t)}) is given up. This cannot be undone.`,
+              }. Your place (${ticketTitle(t)}) is given up. This can't be undone.`,
       confirmLabel: `Cancel ${what}`,
       cancelLabel: booked ? "Keep pass" : "Stay",
     });
@@ -312,56 +292,187 @@ export default function TicketScreen() {
         tone: "success",
       });
     } catch (e) {
-      showErrorToast(`Could not cancel the ${what}`, e);
+      showErrorToast(`Couldn't cancel the ${what}`, e);
       void token.refetch();
     }
   };
 
-  // One wait formula on every surface (coordinator report 2026-10-16): the
-  // DO's range, shown as its midpoint like the map, list and join screen.
-  // With the priority lane on a regular's people ahead is a range (C3):
-  // then the wait is shown as a range too.
-  const ranged = t.peopleAheadHigh != null && t.peopleAheadHigh > t.peopleAhead;
-  const etaText =
-    t.etaLowMs !== null && t.etaHighMs !== null
-      ? ranged
-        ? formatWaitRange(t.etaLowMs - now, t.etaHighMs - now)
-        : approxDuration(t.etaLowMs - now, t.etaHighMs - now)
-      : null;
-  const aheadText = peopleAheadText(t.peopleAhead, t.peopleAheadHigh);
-  const booked = t.state === "BOOKED";
-  const missed = t.state === "MISSED";
-  const waiting = t.state === "WAITING";
-  const carried = t.carriedOver === true;
-  const closedKept = active && t.queueStatus === "closed";
-  const paused = waiting && t.queueStatus === "paused";
-  // While offline (or showing a saved view) the time of the last update is
-  // what matters; the live line says "Last updated N min ago". The normal,
-  // live case needs no line at all.
+  const directions = location
+    ? () => openDirections(location.lat, location.lng, t.businessName)
+    : null;
+  // Leave (free) or Cancel (paid, with the refund line under it).
+  const leaveButton = (variant: "danger" | "flood-outlined") =>
+    t.paid ? (
+      <Button
+        title="Cancel ticket"
+        variant={variant}
+        size="large"
+        loading={cancel.isPending}
+        needsNetwork
+        onPress={() => void onCancel()}
+      />
+    ) : (
+      <Button
+        title="Leave queue"
+        variant={variant}
+        size="large"
+        loading={leave.isPending}
+        needsNetwork
+        onPress={() => void onLeave()}
+      />
+    );
+
+  const codeSheet = t.signedTicket ? (
+    <Sheet
+      visible={codeOpen}
+      onDismiss={() => setCodeOpen(false)}
+      title="Your ticket code"
+    >
+      <View style={styles.qrBlock}>
+        <View style={styles.qrBox}>
+          <QRCode value={t.signedTicket} size={200} quietZone={12} ecl="M" />
+        </View>
+        <ThemedText type="small" themeColor="muted" style={styles.centre}>
+          Staff can scan it to check your ticket. It works without internet.
+        </ThemedText>
+      </View>
+      <InfoRow label="Joined" value={formatClock(t.joinedAt)} />
+    </Sheet>
+  ) : null;
+
+  // ----- Art moments: called and done -----
+  if (look === "called" || look === "done") {
+    const called = look === "called";
+    return (
+      <>
+        <Stack.Screen
+          options={{
+            headerTransparent: true,
+            headerTintColor: theme.onArt,
+            headerStyle: { backgroundColor: "transparent" },
+            headerTitle: () => (
+              <HeaderTitle
+                title={t.businessName}
+                sub={headerSub}
+                color="onArt"
+                subColor="onArt"
+              />
+            ),
+            headerRight: undefined,
+          }}
+        />
+        <ArtMoment
+          source={called ? calledArt : doneArt}
+          contentPosition={called ? "center" : { left: "20%", top: "50%" }}
+          flood={called}
+          bottomBar={
+            called ? (
+              <View style={styles.row}>
+                {directions ? (
+                  <Button
+                    title="Directions"
+                    variant="flood"
+                    size="large"
+                    onPress={directions}
+                    style={styles.flex}
+                  />
+                ) : null}
+                {leaveButton("flood-outlined")}
+              </View>
+            ) : (
+              <Button
+                title="Back to home"
+                size="large"
+                onPress={() => goHome(mode)}
+              />
+            )
+          }
+        >
+          {called ? (
+            <CalledBody key={`${t.id}:${t.state}`} t={t} now={now} />
+          ) : (
+            <StateHead
+              overline={`Done${t.endedAt !== null ? ` · ${formatClock(t.endedAt)}` : ""}`}
+              title="You've been seen"
+              message={waitedText(t)}
+            />
+          )}
+        </ArtMoment>
+        {codeSheet}
+      </>
+    );
+  }
+
+  // ----- Everything else: plain screen with a pinned bar -----
+  const stale = active && (offline || fromSaved || live !== "live");
   const updatedAt = fromSaved
     ? (saved?.savedAt ?? null)
     : token.dataUpdatedAt || null;
-  const stale = offline || fromSaved || live !== "live";
-  const board = ticketBoard(t, now);
-  const graceEnds = t.graceEndsAt ?? t.graceUntil;
-  const graceLeft = graceEnds !== null ? graceEnds - now : 0;
   const showTip =
     active && Platform.OS === "android" && tip.ready && !tip.value;
+  const missed = look === "missed";
+  const ended = look === "ended";
 
-  // The pinned bar holds the state's one action.
   const bar =
     missed && canRejoin(t) ? (
       <MissedAction gps={gps} />
     ) : booked ? (
       <CheckInAction t={t} gps={gps} />
-    ) : !active ? (
-      <Button
-        title="Back to home"
-        size="large"
-        icon="home"
-        onPress={() => goHome(mode)}
-      />
-    ) : undefined;
+    ) : waiting ? (
+      <View style={styles.row}>
+        {directions ? (
+          <Button
+            title="Directions"
+            variant="outlined"
+            size="large"
+            onPress={directions}
+            style={styles.flex}
+          />
+        ) : null}
+        {leaveButton("danger")}
+      </View>
+    ) : (
+      <Button title="Back to home" size="large" onPress={() => goHome(mode)} />
+    );
+  const hint =
+    missed && canRejoin(t)
+      ? missedHint(gps, offline)
+      : booked
+        ? checkInHint(t, gps, offline)
+        : undefined;
+
+  const turnOnAlerts = async () => {
+    if (alerts === "denied") await Linking.openSettings();
+    else if (uid) await askForAlertsAfterJoin(uid);
+    setAlerts(await alertPermission());
+  };
+  const alertsOff =
+    active && alerts !== "granted" ? (
+      <NoteRow
+        icon="notifications_off"
+        iconColor="muted"
+        tone="surfaceLow"
+        title="Alerts are off"
+        message="Turn them on so we can tell you when to head back."
+      >
+        <Button
+          title="Turn on alerts"
+          variant="link"
+          accessibilityLabel={
+            alerts === "denied"
+              ? "Turn on alerts in the phone's settings"
+              : "Turn on alerts"
+          }
+          onPress={() => void turnOnAlerts()}
+          style={styles.linkStart}
+        />
+      </NoteRow>
+    ) : null;
+
+  const menuItems =
+    t.signedTicket && active
+      ? [{ label: "Show ticket QR code", onPress: () => setCodeOpen(true) }]
+      : [];
 
   return (
     <Screen
@@ -371,269 +482,166 @@ export default function TicketScreen() {
         void queue.refetch();
       }}
       bottomBar={bar}
+      bottomHint={hint}
     >
-      <Stack.Screen options={{ title: "Your ticket" }} />
-
-      {/* Where: the business and queue, then the address. */}
-      <View style={styles.place}>
-        <ThemedText type="titleMedium">
-          {`${t.businessName} · ${t.queueName}`}
-        </ThemedText>
-        {address ? (
-          <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
-            {address}
-          </ThemedText>
-        ) : null}
-        {active ? <PriorityChip priority={t.priority} /> : null}
-      </View>
-
-      {/* The hero: the token board (R2 check code on its top row). */}
-      <View style={styles.boardBlock}>
-        <TokenBoard
-          top={board.top}
-          number={board.number}
-          numberTone={board.numberTone}
-          bottom={board.bottom}
-          accessibilityLabel={board.label}
-          relightKey={board.relightKey}
-        />
-        {active && stale ? (
-          <ThemedText
-            type="bodySmall"
-            themeColor="onSurfaceVariant"
-            style={styles.centre}
-            accessibilityLiveRegion="polite"
-          >
-            {updatedAt !== null
-              ? `Last updated ${formatAge(updatedAt)}${offline ? " · offline · your place is kept" : " · reconnecting…"}`
-              : "Reconnecting… pull down to refresh"}
-          </ThemedText>
-        ) : null}
-        {active && alerts !== "granted" ? (
-          <View
-            style={[
-              styles.alertsRow,
-              { backgroundColor: theme.surfaceContainerLow },
-            ]}
-          >
-            <Icon name="notifications_off" color="onSurfaceVariant" />
-            <ThemedText type="bodyLarge" style={styles.flex}>
-              Alerts are off
-            </ThemedText>
-            <HeaderButton
-              title="Turn on"
-              accessibilityLabel={
-                alerts === "denied"
-                  ? "Turn on alerts in the phone's settings"
-                  : "Turn on alerts"
-              }
-              onPress={async () => {
-                if (alerts === "denied") {
-                  await Linking.openSettings();
-                } else if (uid) {
-                  await askForAlertsAfterJoin(uid);
-                }
-                setAlerts(await alertPermission());
-              }}
+      <Stack.Screen
+        options={{
+          // Back from an art moment (GRACE → MISSED): a plain bar again.
+          headerTransparent: false,
+          headerTintColor: theme.onSurface,
+          headerStyle: { backgroundColor: theme.surface },
+          headerTitle: () => (
+            <HeaderTitle
+              title={t.businessName}
+              sub={headerSub}
+              color="onSurface"
+              subColor="muted"
             />
-          </View>
-        ) : null}
-      </View>
+          ),
+          headerRight:
+            menuItems.length > 0
+              ? () => (
+                  <OverflowMenu
+                    items={menuItems}
+                    accessibilityLabel="More for this ticket"
+                  />
+                )
+              : undefined,
+        }}
+      />
 
-      {/* TOK-04: each state reads differently. Figures in Archivo. */}
-      {grace ? (
+      {stale ? (
+        <View style={styles.staleRow} accessibilityLiveRegion="polite">
+          <TimeText type="small" themeColor="muted">
+            {updatedAt !== null
+              ? offline
+                ? `Offline · saved at ${formatClock(updatedAt)}. Your place is kept.`
+                : `Updated at ${formatClock(updatedAt)} · reconnecting…`
+              : "Reconnecting… pull down to refresh"}
+          </TimeText>
+        </View>
+      ) : null}
+
+      {waiting ? (
         <>
-          <StatRow
-            stats={[
-              { label: "Your turn", value: "Now" },
-              {
-                label: "Time left",
-                value: graceLeft > 0 ? countdownFigure(graceLeft) : "Come now",
-              },
-            ]}
-          />
-          <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
-            Tell the staff your number. If the time runs out your turn is
-            missed; you can then rejoin once with I'm here.
-          </ThemedText>
+          <WaitingHead t={t} now={now} />
+          <TicketLine t={t} place={place} />
+          {look === "near" ? (
+            <NoteRow
+              icon="location_on"
+              iconColor="you"
+              tone="youSoft"
+              title="Stay near the counter"
+              message="We'll alert you the moment you're called."
+            />
+          ) : look === "paused" || look === "closed" ? (
+            <NoteRow
+              icon="notifications"
+              tone="surfaceLow"
+              title={
+                look === "paused"
+                  ? "We'll tell you when it restarts"
+                  : "We'll tell you when it opens"
+              }
+              message="No need to keep this screen open."
+            />
+          ) : t.beBackByMs !== null && alerts === "granted" ? (
+            <NoteRow
+              icon="schedule"
+              title={
+                <TimeText type="bodyStrong">
+                  {`Free until ${formatClock(t.beBackByMs)}`}
+                </TimeText>
+              }
+              message="Go out if you like. We'll alert you when it's time to head back."
+            />
+          ) : null}
+          {alertsOff}
+          {(look === "far" || look === "near") && !offline ? (
+            <SkipAheadCard
+              t={t}
+              onPress={() =>
+                router.push(
+                  payHref({
+                    kind: "upgrade",
+                    queueId: t.queueId,
+                    tokenId: t.id,
+                  }),
+                )
+              }
+            />
+          ) : null}
         </>
       ) : missed ? (
-        <MissedCard t={t} now={now} gps={gps} />
+        <>
+          <StateHead
+            overline="Turn missed"
+            overlineColor="paused"
+            {...missedText(t, now)}
+          />
+          <TicketLine t={t} place={place} />
+          <GpsProblem gps={gps} />
+        </>
       ) : booked ? (
-        <BookedCard
-          t={t}
-          gps={gps}
-          cancelling={cancel.isPending}
-          onCancel={() => void onCancel()}
-        />
-      ) : closedKept ? (
-        // The board says "QUEUE CLOSED · NUMBER KEPT".
-        <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
-          {`You go first when it opens again${t.expiresAt ? `, if that is before ${formatDateTime(t.expiresAt)}` : ""}.`}
-        </ThemedText>
-      ) : paused ? (
-        // The board says "QUEUE PAUSED · PLACE KEPT".
-        <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
-          Wait times update when it resumes.
-        </ThemedText>
-      ) : waiting ? (
-        <View style={styles.group}>
-          <StatRow
-            stats={[
-              { label: "People ahead", value: aheadText },
-              {
-                label: "Your turn in",
-                value: etaText ?? (t.peopleAhead === 0 ? "Next" : "—"),
-              },
-            ]}
+        <>
+          <StateHead
+            overline="Priority Pass"
+            title="Check in when you arrive"
+            message={`${t.validUntil ? `Valid until ${formatDateTime(t.validUntil)}. ` : ""}You're not in the line yet. At ${t.businessName}, tap Check in: you join the priority lane and get your P number.`}
           />
-          <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
-            {[
-              t.peopleAhead === 0 && !ranged ? "You are next." : null,
-              alerts === "granted"
-                ? "We will alert you when it's time to head back."
-                : null,
-              ranged
-                ? "The range allows for priority customers who may check in ahead of you."
-                : null,
-            ]
-              .filter(Boolean)
-              .join(" ")}
-          </ThemedText>
-        </View>
-      ) : null}
+          <GpsProblem gps={gps} />
+          {alertsOff}
+        </>
+      ) : (
+        <StateHead {...endedText(t)} />
+      )}
 
-      {waiting && !offline ? (
-        <SkipAheadCard
-          t={t}
-          onPress={() =>
-            router.push(
-              payHref({ kind: "upgrade", queueId: t.queueId, tokenId: t.id }),
-            )
-          }
-        />
-      ) : null}
-
-      {!active ? (
-        <Card style={styles.end} tone="surfaceContainerLow">
-          <Icon name={endCard(t).icon} size={40} color="onSurfaceVariant" />
-          <ThemedText type="titleLarge" style={styles.centre}>
-            {endCard(t).title}
-          </ThemedText>
-          <ThemedText
-            type="bodyLarge"
-            themeColor="onSurfaceVariant"
-            style={styles.centre}
-          >
-            {endCard(t).message}
-          </ThemedText>
-        </Card>
-      ) : null}
-
-      {active ? (
-        <View style={styles.actions}>
-          <Button
-            title="Directions"
-            variant="outlined"
-            icon="directions"
-            disabled={!location}
-            onPress={() => {
-              if (location) {
-                openDirections(location.lat, location.lng, t.businessName);
-              }
-            }}
-            style={styles.flex}
+      {!ended ? (
+        <Group>
+          <TicketStub
+            label={booked ? "Pass" : `#${t.label}`}
+            checkCode={t.checkCode}
+            onPress={t.signedTicket ? () => setCodeOpen(true) : undefined}
+            accessibilityHint={
+              t.signedTicket ? "Shows your ticket QR code" : undefined
+            }
           />
-          {booked ? null : t.paid ? (
-            <Button
-              title="Cancel ticket"
-              variant="danger"
-              icon="close"
-              loading={cancel.isPending}
-              disabled={offline}
-              onPress={() => void onCancel()}
-              style={styles.flex}
-            />
-          ) : (
-            <Button
-              title="Leave queue"
-              variant="danger"
-              icon="logout"
-              loading={leave.isPending}
-              disabled={offline}
-              onPress={() => void onLeave()}
-              style={styles.flex}
-            />
-          )}
-        </View>
-      ) : null}
-      {active && t.paid && !booked && t.cancelRefundPct != null ? (
-        <ThemedText type="bodySmall" themeColor="onSurfaceVariant">
-          {t.cancelRefundPct >= 100
-            ? "Cancelling now gives the full fee back."
-            : t.cancelRefundPct > 0
-              ? `Cancelling now gives ${t.cancelRefundPct}% of the fee back.`
-              : "Cancelling now gives no refund."}
-        </ThemedText>
-      ) : null}
-      {active && carried && !closedKept ? (
-        <ThemedText type="bodySmall" themeColor="onSurfaceVariant">
-          Kept from an earlier session: you keep number #{t.label} and are
-          served first.
-        </ThemedText>
+          {active && !booked && !missed && t.expiresAt ? (
+            <SmallLine>{`Valid until ${formatDateTime(t.expiresAt)}.`}</SmallLine>
+          ) : null}
+          {active && t.carriedOver === true && look !== "closed" ? (
+            <SmallLine>
+              {`Kept from an earlier session: you keep #${t.label} and are seen first.`}
+            </SmallLine>
+          ) : null}
+          {active && t.paid && t.cancelRefundPct != null ? (
+            <SmallLine>
+              {t.cancelRefundPct >= 100
+                ? "Cancelling now gives the full fee back."
+                : t.cancelRefundPct > 0
+                  ? `Cancelling now gives ${t.cancelRefundPct}% of the fee back.`
+                  : "Cancelling now gives no refund."}
+            </SmallLine>
+          ) : null}
+        </Group>
       ) : null}
 
-      {/* C3: the signed ticket staff can check, also without internet. */}
-      {active && t.signedTicket ? (
+      {booked ? (
         <Button
-          title="Show ticket code"
-          variant="tonal"
-          icon="qr_code_2"
-          onPress={() => setCodeOpen(true)}
+          title={
+            t.cancelRefundPct != null && t.cancelRefundPct > 0
+              ? `Cancel pass · ${t.cancelRefundPct}% back`
+              : "Cancel pass · no refund"
+          }
+          variant="danger"
+          loading={cancel.isPending}
+          needsNetwork
+          onPress={() => void onCancel()}
+          style={styles.linkStart}
         />
       ) : null}
 
-      {/* Times that are not on the board (the rest is shown above). */}
-      {active ? (
-        <View>
-          {waiting && t.beBackByMs !== null ? (
-            <InfoRow label="Be back by" value={formatClock(t.beBackByMs)} />
-          ) : null}
-          {!booked && !missed && t.expiresAt ? (
-            <InfoRow label="Valid until" value={formatDateTime(t.expiresAt)} />
-          ) : null}
-          {t.signedTicket ? null : (
-            <InfoRow label="Joined" value={formatClock(t.joinedAt)} />
-          )}
-        </View>
-      ) : null}
-
-      {active && t.signedTicket ? (
-        <Sheet
-          visible={codeOpen}
-          onDismiss={() => setCodeOpen(false)}
-          title="Your ticket code"
-        >
-          <View style={styles.qrBlock}>
-            <View style={styles.qrBox}>
-              <QRCode
-                value={t.signedTicket}
-                size={200}
-                quietZone={12}
-                ecl="M"
-              />
-            </View>
-            <ThemedText
-              type="bodyMedium"
-              themeColor="onSurfaceVariant"
-              style={styles.centre}
-            >
-              Staff can scan it to check your ticket. It works without internet.
-            </ThemedText>
-          </View>
-          <InfoRow label="Joined" value={formatClock(t.joinedAt)} />
-        </Sheet>
-      ) : null}
+      {codeSheet}
 
       {/* ALR-06: a one-time setup step, shown once as a sheet (Profile keeps
           a permanent "Alerts and battery" row). */}
@@ -642,47 +650,36 @@ export default function TicketScreen() {
         onDismiss={() => tip.set(true)}
         title="Let alerts arrive on time"
       >
-        <ThemedText type="bodyLarge">
+        <ThemedText type="body">
           Allow Qpeer to run in the background. In the list, find Qpeer and
           choose "Don't optimise" (or "Not optimised").
         </ThemedText>
         <Button
           title="Open battery settings"
           size="large"
-          icon="battery_saver"
           onPress={() => {
             tip.set(true);
             void openBatterySettings();
           }}
         />
-        <Button title="Not now" variant="text" onPress={() => tip.set(true)} />
+        <Button title="Not now" variant="link" onPress={() => tip.set(true)} />
       </Sheet>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  place: { gap: Spacing.half },
-  boardBlock: { gap: Spacing.two },
-  group: { gap: Spacing.two },
-  alertsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Spacing.twoHalf,
-    minHeight: 56,
-    paddingLeft: Spacing.three,
-    paddingRight: Spacing.one,
-    borderRadius: Radius.card,
-  },
-  end: { alignItems: "center", gap: Spacing.twoHalf },
-  centre: { textAlign: "center" },
-  actions: { flexDirection: "row", gap: Spacing.twoHalf },
+  headerTitle: { flexShrink: 1 },
+  row: { flexDirection: "row", gap: Spacing.twoHalf, alignItems: "center" },
   flex: { flex: 1 },
+  centre: { textAlign: "center" },
+  staleRow: { minHeight: 24, justifyContent: "center" },
+  linkStart: { alignSelf: "flex-start", paddingHorizontal: 0 },
   qrBlock: { alignItems: "center", gap: Spacing.two },
   // The QR's quiet zone stays pure white in both themes so scanners read it.
   qrBox: {
     backgroundColor: PrintColors.paper,
-    borderRadius: Radius.card,
+    borderRadius: Radius.alert,
     overflow: "hidden",
   },
 });

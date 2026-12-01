@@ -22,8 +22,9 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { ThemedText } from "@/components/themed-text";
 import { ConnectionBanner } from "@/components/ui/connection-banner";
-import { Spacing } from "@/constants/theme";
+import { Spacing, type ThemeColor } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 
 /** Room kept visible under a focused field, so the button below it shows too. */
@@ -55,6 +56,13 @@ type ScreenProps = {
    * takes the bottom inset when `bottomInset` is on.
    */
   bottomBar?: ReactNode;
+  /**
+   * One muted line above the bar's action that says what the tap does
+   * ("#6 will count as served"), design guide §3.
+   */
+  bottomHint?: string;
+  /** Background of the screen and bar; default `surface`. */
+  background?: ThemeColor;
   /** Imperative scrolling for scroll screens (e.g. to the first invalid field). */
   ref?: Ref<ScreenHandle>;
 };
@@ -77,9 +85,12 @@ export function Screen({
   connectionBanner = true,
   contentStyle,
   bottomBar,
+  bottomHint,
+  background = "surface",
   ref,
 }: ScreenProps) {
   const theme = useTheme();
+  const bg = theme[background];
   const insets = useSafeAreaInsets();
   // The KeyboardAvoidingView measures itself relative to the screen body, so
   // it needs the header's height to know where the keyboard starts.
@@ -151,13 +162,23 @@ export function Screen({
       style={[
         styles.bar,
         {
-          backgroundColor: theme.surfaceContainer,
-          paddingBottom: bottomPad + Spacing.twoHalf,
+          backgroundColor: bg,
+          paddingBottom: bottomPad + Spacing.two,
           paddingLeft: insets.left + Spacing.three,
           paddingRight: insets.right + Spacing.three,
         },
       ]}
     >
+      {bottomHint ? (
+        <ThemedText
+          type="small"
+          themeColor="muted"
+          style={styles.hint}
+          accessibilityLiveRegion="polite"
+        >
+          {bottomHint}
+        </ThemedText>
+      ) : null}
       {bottomBar}
     </View>
   ) : null;
@@ -169,7 +190,7 @@ export function Screen({
           styles.fill,
           styles.content,
           padding,
-          { backgroundColor: theme.surface },
+          { backgroundColor: bg },
           contentStyle,
         ]}
       >
@@ -179,7 +200,7 @@ export function Screen({
     );
     if (!bar) return body;
     return (
-      <View style={[styles.fill, { backgroundColor: theme.surface }]}>
+      <View style={[styles.fill, { backgroundColor: bg }]}>
         {body}
         {bar}
       </View>
@@ -188,7 +209,7 @@ export function Screen({
 
   return (
     <KeyboardAvoidingView
-      style={[styles.fill, { backgroundColor: theme.surface }]}
+      style={[styles.fill, { backgroundColor: bg }]}
       behavior={Platform.OS === "web" ? undefined : "padding"}
       keyboardVerticalOffset={headerHeight}
     >
@@ -208,9 +229,9 @@ export function Screen({
             <RefreshControl
               refreshing={refreshing ?? false}
               onRefresh={onRefresh}
-              colors={[theme.primary]}
-              tintColor={theme.primary}
-              progressBackgroundColor={theme.surfaceContainerHigh}
+              colors={[theme.action]}
+              tintColor={theme.action}
+              progressBackgroundColor={theme.surfaceHigh}
             />
           ) : undefined
         }
@@ -227,4 +248,5 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   content: { paddingTop: Spacing.three, gap: Spacing.three },
   bar: { paddingTop: Spacing.twoHalf, gap: Spacing.two },
+  hint: { textAlign: "center" },
 });

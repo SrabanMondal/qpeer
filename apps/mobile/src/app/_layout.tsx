@@ -1,7 +1,7 @@
-import { Archivo_700Bold } from "@expo-google-fonts/archivo/700Bold";
-import { Archivo_800ExtraBold } from "@expo-google-fonts/archivo/800ExtraBold";
-import { Doto_900Black } from "@expo-google-fonts/doto/900Black";
 import { MaterialSymbols_400Regular_Filled } from "@expo-google-fonts/material-symbols/400Regular_Filled";
+import { Mukta_400Regular } from "@expo-google-fonts/mukta/400Regular";
+import { Mukta_600SemiBold } from "@expo-google-fonts/mukta/600SemiBold";
+import { Mukta_800ExtraBold } from "@expo-google-fonts/mukta/800ExtraBold";
 import Mapbox from "@rnmapbox/maps";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
@@ -34,19 +34,19 @@ if (config.mapboxToken) {
 // need them (each read is also safe on its own).
 void preloadStorage();
 
-// The splash stays up until the board and figure fonts are ready, so no
-// text ever renders in the wrong face first.
+// The splash stays up until Mukta is ready, so no text ever renders in the
+// wrong face first.
 void SplashScreen.preventAutoHideAsync();
 
 /**
- * Token board type (design guide §2). Release builds embed these files with
- * the expo-font config plugin (app.config.ts); loading them here as well
- * covers builds made before the plugin was added. Same family names.
+ * Mukta (design guide §2). Release builds embed these files with the
+ * expo-font config plugin (app.config.ts); loading them here as well covers
+ * builds made before the plugin entry changed. Same family names.
  */
 const APP_FONTS = {
-  [FontFamily.board]: Doto_900Black,
-  [FontFamily.figure]: Archivo_700Bold,
-  [FontFamily.figureHeavy]: Archivo_800ExtraBold,
+  [FontFamily.regular]: Mukta_400Regular,
+  [FontFamily.semibold]: Mukta_600SemiBold,
+  [FontFamily.extrabold]: Mukta_800ExtraBold,
   // Filled Material Symbols, for the selected tab (no blank first frame).
   [FILLED_SYMBOLS_FONT]: MaterialSymbols_400Regular_Filled,
 };
@@ -89,11 +89,11 @@ export default function RootLayout() {
     ...base,
     colors: {
       ...base.colors,
-      primary: colors.primary,
+      primary: colors.action,
       background: colors.surface,
       card: colors.surface,
       text: colors.onSurface,
-      border: colors.outlineVariant,
+      border: colors.outline,
       notification: colors.error,
     },
   };
@@ -105,12 +105,11 @@ export default function RootLayout() {
           <ThemeProvider value={navTheme}>
             <Stack
               screenOptions={{
-                // M3 top app bar: surface, no shadow line, title large in
-                // Archivo (screen titles are figures of the brand).
+                // Top app bar: surface, no shadow line, the title role.
                 headerStyle: { backgroundColor: colors.surface },
                 headerShadowVisible: false,
                 headerTintColor: colors.onSurface,
-                headerTitleStyle: { ...Type.appTitle },
+                headerTitleStyle: { ...Type.title },
                 contentStyle: { backgroundColor: colors.surface },
               }}
             >

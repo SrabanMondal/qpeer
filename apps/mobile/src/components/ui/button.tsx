@@ -11,63 +11,89 @@ import {
 
 import { Icon, type IconName } from "@/components/ui/icon";
 import {
-  DISABLED_CONTAINER_ALPHA,
-  DISABLED_CONTENT_ALPHA,
+  DISABLED_ALPHA,
   Radius,
   RIPPLE_ALPHA,
   Spacing,
+  Target,
   type ThemeColor,
   Type,
-  withAlpha,
 } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { OFFLINE_ACTION_TEXT, useOffline } from "@/lib/network";
 
 /**
- * Material 3 buttons (design guide §3), all full-round:
- * - `filled`: primary / onPrimary. The screen's one main action.
- * - `tonal`: secondaryContainer. A second action beside it.
- * - `outlined`: outline border, primary text.
- * - `text`: primary text only. Low emphasis.
- * - `danger`: a text button in `error` ("Leave queue").
- * - `danger-tonal`: errorContainer fill, for a destructive action in a row
- *   of tonal ones ("No-show").
+ * Buttons (design guide §3), all full pills:
+ * - `ink`: `action` fill. The state's one primary action, in the pinned bar.
+ * - `green`: `you` fill. Only "go / done" actions (Resume calling, Open
+ *   queue, Directions on the called screen).
+ * - `outlined`: 1.5 dp `outline`, `onSurface` text (Directions while
+ *   waiting, Pause, QR code).
+ * - `link`: underlined 600 text, 48 dp tall ("See all", "Edit").
+ * - `danger`: red text ("Leave queue", "Didn't come").
+ * - `danger-soft`: `errorSoft` fill, red text (a destructive action in a row).
+ * - `flood` / `flood-outlined`: the two buttons on the called screen's
+ *   green flood.
+ *
+ * `filled`, `tonal`, `text` and `danger-tonal` are the old names, mapped to
+ * the nearest new look for screens not yet redone (part B removes them).
  */
 export type ButtonVariant =
-  | "filled"
-  | "tonal"
+  | "ink"
+  | "green"
   | "outlined"
-  | "text"
+  | "link"
   | "danger"
+  | "danger-soft"
+  | "flood"
+  | "flood-outlined"
+  /** @deprecated use `ink` */
+  | "filled"
+  /** @deprecated use `outlined` */
+  | "tonal"
+  /** @deprecated use `link` */
+  | "text"
+  /** @deprecated use `danger-soft` */
   | "danger-tonal";
 
 type Look = {
   fill: ThemeColor | null;
   content: ThemeColor;
   border?: ThemeColor;
+  underline?: boolean;
 };
 
 const LOOK: Record<ButtonVariant, Look> = {
-  filled: { fill: "primary", content: "onPrimary" },
-  tonal: { fill: "secondaryContainer", content: "onSecondaryContainer" },
-  outlined: { fill: null, content: "primary", border: "outline" },
-  text: { fill: null, content: "primary" },
+  ink: { fill: "action", content: "onAction" },
+  green: { fill: "you", content: "onYou" },
+  outlined: { fill: null, content: "onSurface", border: "outline" },
+  link: { fill: null, content: "onSurface", underline: true },
   danger: { fill: null, content: "error" },
-  "danger-tonal": { fill: "errorContainer", content: "onErrorContainer" },
+  "danger-soft": { fill: "errorSoft", content: "error" },
+  flood: { fill: "floodAction", content: "onFloodAction" },
+  "flood-outlined": { fill: null, content: "onFlood", border: "floodOutline" },
+  filled: { fill: "action", content: "onAction" },
+  tonal: { fill: null, content: "onSurface", border: "outline" },
+  text: { fill: null, content: "onSurface", underline: true },
+  "danger-tonal": { fill: "errorSoft", content: "error" },
 };
 
 /**
- * Heights: `medium` 48 (every button keeps a 48 dp target), `large` 56 for a
- * screen's primary action, `hero` 72 for NEXT.
+ * Heights: `medium` 48 (every button keeps a 48 dp target), `large` 56 for
+ * the state's primary action, `hero` 72 for the console's Call.
  */
 export type ButtonSize = "medium" | "large" | "hero";
 
-const HEIGHT: Record<ButtonSize, number> = { medium: 48, large: 56, hero: 72 };
-const ICON: Record<ButtonSize, number> = { medium: 18, large: 24, hero: 28 };
+const HEIGHT: Record<ButtonSize, number> = {
+  medium: Target.min,
+  large: Target.primary,
+  hero: Target.hero,
+};
+const ICON: Record<ButtonSize, number> = { medium: 18, large: 20, hero: 28 };
 const LABEL: Record<ButtonSize, TextStyle> = {
-  medium: Type.labelLarge,
-  large: Type.titleMedium,
-  hero: Type.nextLabel,
+  medium: Type.bodyStrong,
+  large: Type.label,
+  hero: Type.labelHero,
 };
 
 type ButtonProps = {
@@ -76,6 +102,10 @@ type ButtonProps = {
   variant?: ButtonVariant;
   size?: ButtonSize;
   icon?: IconName;
+  /**
+   * Disabled: 38% opacity. Show the reason next to its cause (never a
+   * silent disabled button).
+   */
   disabled?: boolean;
   /** Busy: a spinner on the button itself, which ignores taps meanwhile. */
   loading?: boolean;
@@ -89,11 +119,11 @@ type ButtonProps = {
   needsNetwork?: boolean;
 };
 
-/** A full-round Material 3 button with ripple, busy and disabled states. */
+/** A pill button with ripple, busy and disabled states. */
 export function Button({
   title,
   onPress,
-  variant = "filled",
+  variant = "ink",
   size = "medium",
   icon,
   disabled = false,
@@ -109,21 +139,8 @@ export function Button({
   const off = disabled || blocked;
   const inactive = off || loading;
   const label = blocked ? `${title} (offline)` : title;
-
-  // M3 disabled: container onSurface 10 %, content onSurface 38 %.
-  const content = off
-    ? withAlpha(theme.onSurface, DISABLED_CONTENT_ALPHA)
-    : theme[look.content];
-  const fill = look.fill
-    ? off
-      ? withAlpha(theme.onSurface, DISABLED_CONTAINER_ALPHA)
-      : theme[look.fill]
-    : "transparent";
-  const border = look.border
-    ? off
-      ? withAlpha(theme.onSurface, DISABLED_CONTAINER_ALPHA)
-      : theme[look.border]
-    : undefined;
+  const content = theme[look.content];
+  const boxed = look.fill !== null || look.border !== undefined;
 
   return (
     <Pressable
@@ -133,16 +150,18 @@ export function Button({
       accessibilityState={{ disabled: inactive, busy: loading }}
       onPress={onPress}
       disabled={inactive}
-      android_ripple={{ color: theme[look.content], alpha: RIPPLE_ALPHA }}
+      android_ripple={{ color: content, alpha: RIPPLE_ALPHA }}
       style={[
         styles.base,
         {
           minHeight: HEIGHT[size],
-          backgroundColor: fill,
-          paddingHorizontal:
-            look.fill || look.border ? Spacing.four : Spacing.twoHalf,
+          backgroundColor: look.fill ? theme[look.fill] : "transparent",
+          paddingHorizontal: boxed ? Spacing.four : Spacing.twoHalf,
         },
-        border ? { borderWidth: 1, borderColor: border } : null,
+        look.border
+          ? { borderWidth: 1.5, borderColor: theme[look.border] }
+          : null,
+        off ? { opacity: DISABLED_ALPHA } : null,
         style,
       ]}
     >
@@ -152,7 +171,14 @@ export function Button({
         <Icon name={icon} size={ICON[size]} colorValue={content} />
       ) : null}
       <View style={styles.labelWrap}>
-        <Text style={[LABEL[size], styles.label, { color: content }]}>
+        <Text
+          style={[
+            LABEL[size],
+            styles.label,
+            { color: content },
+            look.underline ? styles.underline : null,
+          ]}
+        >
           {label}
         </Text>
       </View>
@@ -173,4 +199,5 @@ const styles = StyleSheet.create({
   },
   labelWrap: { flexShrink: 1 },
   label: { textAlign: "center" },
+  underline: { textDecorationLine: "underline" },
 });
