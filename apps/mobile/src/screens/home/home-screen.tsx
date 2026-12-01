@@ -158,8 +158,10 @@ export function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
+  // Side margin 20 (design guide §2); Screen sets 16 with paddingLeft/Right.
   content: {
-    paddingHorizontal: Spacing.side,
+    paddingLeft: Spacing.side,
+    paddingRight: Spacing.side,
     gap: Spacing.four,
   },
   group: { gap: Spacing.two },

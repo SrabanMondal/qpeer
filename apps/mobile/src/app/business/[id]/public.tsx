@@ -486,7 +486,12 @@ function WaysSheet({
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: Spacing.side, gap: Spacing.four },
+  // Side margin 20 (design guide §2); Screen sets 16 with paddingLeft/Right.
+  content: {
+    paddingLeft: Spacing.side,
+    paddingRight: Spacing.side,
+    gap: Spacing.four,
+  },
   head: { gap: Spacing.one },
   facts: { gap: Spacing.twoHalf },
   start: { alignItems: "flex-start" },
