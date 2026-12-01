@@ -1,14 +1,16 @@
 import { StyleSheet, View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
-import { Button, Card, Icon } from "@/components/ui";
-import { Spacing } from "@/constants/theme";
+import { Button, Icon } from "@/components/ui";
+import { Radius, Spacing } from "@/constants/theme";
+import { useTheme } from "@/hooks/use-theme";
 import type { JoinProblem } from "@/lib/join-errors";
 
 /**
  * What went wrong and the one fix the app can offer (join, check-in,
  * "I'm here", payments). `retry` is left to the screen's main button.
- * An error-container card with an icon, so it sits next to what failed.
+ * An `errorSoft` panel with an icon and words (design guide §2: colour
+ * never alone), so it sits next to what failed.
  */
 export function ProblemCard({
   problem,
@@ -17,6 +19,7 @@ export function ProblemCard({
   problem: JoinProblem;
   onFix: (p: JoinProblem) => void;
 }) {
+  const theme = useTheme();
   const fix =
     problem.fix === "open_settings"
       ? { title: "Open settings", icon: "settings" as const }
@@ -28,38 +31,44 @@ export function ProblemCard({
             ? { title: "Sign in", icon: "login" as const }
             : null;
   return (
-    <Card tone="errorContainer">
+    <View
+      style={[styles.panel, { backgroundColor: theme.errorSoft }]}
+      accessibilityRole="alert"
+    >
       <View style={styles.head}>
-        <Icon name="error" color="onErrorContainer" />
-        <ThemedText
-          type="titleMedium"
-          themeColor="onErrorContainer"
-          style={styles.flex}
-        >
+        <Icon name="error" size={22} color="error" />
+        <ThemedText type="bodyStrong" themeColor="error" style={styles.flex}>
           {problem.title}
         </ThemedText>
       </View>
-      <ThemedText type="bodyLarge" themeColor="onErrorContainer">
-        {problem.message}
-      </ThemedText>
+      <ThemedText type="body">{problem.message}</ThemedText>
       {problem.support ? (
-        <ThemedText type="bodySmall" themeColor="onErrorContainer" selectable>
+        <ThemedText type="small" themeColor="muted" selectable>
           {problem.support}
         </ThemedText>
       ) : null}
       {fix ? (
-        <Button
-          title={fix.title}
-          variant="outlined"
-          icon={fix.icon}
-          onPress={() => onFix(problem)}
-        />
+        <View style={styles.action}>
+          <Button
+            title={fix.title}
+            variant="outlined"
+            icon={fix.icon}
+            onPress={() => onFix(problem)}
+            style={{ backgroundColor: theme.surface }}
+          />
+        </View>
       ) : null}
-    </Card>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  panel: {
+    borderRadius: Radius.alert,
+    padding: Spacing.three,
+    gap: Spacing.two,
+  },
   head: { flexDirection: "row", alignItems: "center", gap: Spacing.two },
   flex: { flex: 1 },
+  action: { alignItems: "flex-start", marginTop: Spacing.one },
 });

@@ -7,9 +7,9 @@ import { Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 
 /**
- * PRI-07 (design guide §5a): "Priority lane on · 1 in N" as a small
- * `primaryContainer` chip (radius 8). Never hidden while the lane is on;
- * nothing when off.
+ * PRI-07: "Priority lane on · 1 in N" as a small `surfaceHigh` tag with a
+ * bolt. Never hidden while the lane is on; nothing when off. Information,
+ * not a control.
  */
 export function PriorityChip({
   priority,
@@ -21,14 +21,12 @@ export function PriorityChip({
   if (!label) return null;
   return (
     <View
-      style={[styles.pill, { backgroundColor: theme.primaryContainer }]}
+      style={[styles.pill, { backgroundColor: theme.surfaceHigh }]}
       accessibilityRole="text"
       accessibilityLabel={`${label}: one priority customer for every ${priority?.perRegular} regular customers`}
     >
-      <Icon name="bolt" size={18} color="onPrimaryContainer" />
-      <ThemedText type="labelLarge" themeColor="onPrimaryContainer">
-        {label}
-      </ThemedText>
+      <Icon name="bolt" size={18} />
+      <ThemedText type="smallStrong">{label}</ThemedText>
     </View>
   );
 }
@@ -40,8 +38,9 @@ const styles = StyleSheet.create({
     gap: Spacing.one,
     alignSelf: "flex-start",
     minHeight: 32,
-    borderRadius: Radius.chip,
-    paddingHorizontal: Spacing.two,
+    borderRadius: Radius.full,
+    paddingLeft: Spacing.two,
+    paddingRight: Spacing.twoHalf,
     paddingVertical: Spacing.one,
   },
 });
