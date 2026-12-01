@@ -3,7 +3,7 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
-import { Button, Card, Screen, TextField } from "@/components/ui";
+import { Button, Icon, Screen, TextField } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { useUpdateMe } from "@/lib/api";
@@ -14,6 +14,10 @@ import { showToast } from "@/lib/toast";
 
 type Busy = "google" | "send" | "confirm" | null;
 
+/**
+ * Sign in (guide §4.5): the phone code is the main way (ink), Google is
+ * the other (outlined). Errors sit under the field they are about.
+ */
 export default function SignInScreen() {
   const router = useRouter();
   // `mode=business`: the user picked Business mode while anonymous (IDN-08).
@@ -94,57 +98,38 @@ export default function SignInScreen() {
   };
 
   return (
-    <Screen>
+    <Screen contentStyle={styles.content}>
       {toBusiness ? (
-        <>
-          <Stack.Screen options={{ title: "Sign in for Business mode" }} />
-          <ThemedText type="bodyLarge">
-            Business mode needs an account. Sign in with Google or your phone,
-            and the app switches to Business mode for you.
-          </ThemedText>
-        </>
+        <Stack.Screen options={{ title: "Sign in for Business mode" }} />
       ) : null}
+      <View style={styles.head}>
+        <ThemedText type="question" accessibilityRole="header">
+          {codeSent ? "Enter the code we sent" : "Sign in with your phone"}
+        </ThemedText>
+        <ThemedText type="body" themeColor="muted">
+          {codeSent
+            ? `We sent a 6-digit code by SMS to ${phone}.`
+            : toBusiness
+              ? "Business mode needs an account. Once you're in, the app switches to Business mode for you."
+              : "We send a 6-digit code by SMS. No password to remember."}
+        </ThemedText>
+      </View>
 
-      {/* One surface, one choice: Google, or the phone code (the main way). */}
-      <Card>
-        {googleSignInConfigured ? (
-          <>
-            <Button
-              title="Continue with Google"
-              variant="tonal"
-              icon="login"
-              onPress={onGoogle}
-              loading={busy === "google"}
-              disabled={busy !== null}
-            />
-            {googleError ? (
-              <ThemedText type="bodyMedium" themeColor="error">
-                {googleError}
-              </ThemedText>
-            ) : null}
-            <View style={styles.or} accessibilityElementsHidden>
-              <View
-                style={[styles.rule, { backgroundColor: theme.outlineVariant }]}
-              />
-              <ThemedText type="labelLarge" themeColor="onSurfaceVariant">
-                or
-              </ThemedText>
-              <View
-                style={[styles.rule, { backgroundColor: theme.outlineVariant }]}
-              />
-            </View>
-          </>
-        ) : null}
-        <TextField
-          label="Phone number"
-          value={phone}
-          onChangeText={setPhone}
-          placeholder="+91 98765 43210"
-          keyboardType="phone-pad"
-          autoComplete="tel"
-          editable={!codeSent && busy === null}
-        />
-        {!codeSent ? (
+      {!codeSent ? (
+        <>
+          <TextField
+            label="Phone number"
+            value={phone}
+            onChangeText={(v) => {
+              setPhone(v);
+              if (phoneError) setPhoneError(null);
+            }}
+            placeholder="+91 98765 43210"
+            keyboardType="phone-pad"
+            autoComplete="tel"
+            editable={busy === null}
+            error={phoneError}
+          />
           <Button
             title="Send code"
             size="large"
@@ -152,56 +137,86 @@ export default function SignInScreen() {
             loading={busy === "send"}
             disabled={busy !== null}
           />
-        ) : (
-          <>
-            <TextField
-              label="Code from the SMS"
-              value={code}
-              onChangeText={setCode}
-              placeholder="6-digit code"
-              keyboardType="number-pad"
-              autoComplete="sms-otp"
-              textContentType="oneTimeCode"
-              maxLength={6}
-            />
-            <View style={styles.textActions}>
-              <Button
-                title="Resend code"
-                variant="text"
-                onPress={onSendCode}
-                loading={busy === "send"}
-                disabled={busy !== null}
-              />
-              <Button
-                title="Change number"
-                variant="text"
-                onPress={() => {
-                  setCodeSent(false);
-                  setPhoneError(null);
-                }}
-                disabled={busy !== null}
-              />
-            </View>
+        </>
+      ) : (
+        <>
+          <TextField
+            label="Code from the SMS"
+            value={code}
+            onChangeText={(v) => {
+              setCode(v);
+              if (phoneError) setPhoneError(null);
+            }}
+            placeholder="6-digit code"
+            keyboardType="number-pad"
+            autoComplete="sms-otp"
+            textContentType="oneTimeCode"
+            maxLength={6}
+            error={phoneError}
+          />
+          <Button
+            title="Confirm code"
+            size="large"
+            onPress={onConfirm}
+            loading={busy === "confirm"}
+            disabled={busy !== null}
+          />
+          <View style={styles.textActions}>
             <Button
-              title="Confirm code"
-              size="large"
-              onPress={onConfirm}
-              loading={busy === "confirm"}
+              title="Send it again"
+              variant="link"
+              onPress={onSendCode}
+              loading={busy === "send"}
               disabled={busy !== null}
             />
-          </>
-        )}
-        {phoneError ? (
-          <ThemedText type="bodyMedium" themeColor="error">
-            {phoneError}
-          </ThemedText>
-        ) : null}
-      </Card>
+            <Button
+              title="Change number"
+              variant="link"
+              onPress={() => {
+                setCodeSent(false);
+                setPhoneError(null);
+              }}
+              disabled={busy !== null}
+            />
+          </View>
+        </>
+      )}
+
+      {googleSignInConfigured ? (
+        <>
+          <View style={styles.or} accessibilityElementsHidden>
+            <View style={[styles.rule, { backgroundColor: theme.outline }]} />
+            <ThemedText type="smallStrong" themeColor="muted">
+              or
+            </ThemedText>
+            <View style={[styles.rule, { backgroundColor: theme.outline }]} />
+          </View>
+          <Button
+            title="Continue with Google"
+            variant="outlined"
+            size="large"
+            icon="login"
+            onPress={onGoogle}
+            loading={busy === "google"}
+            disabled={busy !== null}
+          />
+          {googleError ? (
+            <View style={styles.errorLine} accessibilityLiveRegion="polite">
+              <Icon name="error" size={18} color="error" />
+              <ThemedText type="small" themeColor="error" style={styles.flex}>
+                {googleError}
+              </ThemedText>
+            </View>
+          ) : null}
+        </>
+      ) : null}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  content: { paddingLeft: Spacing.side, paddingRight: Spacing.side },
+  head: { gap: Spacing.two, paddingBottom: Spacing.two },
   or: {
     flexDirection: "row",
     alignItems: "center",
@@ -214,4 +229,6 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     justifyContent: "space-between",
   },
+  errorLine: { flexDirection: "row", gap: Spacing.two },
+  flex: { flex: 1 },
 });

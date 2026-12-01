@@ -150,8 +150,8 @@ export default function QueueQrScreen() {
         </Text>
       </View>
       <ThemedText
-        type="bodyMedium"
-        themeColor="onSurfaceVariant"
+        type="small"
+        themeColor="muted"
         selectable
         style={styles.centred}
       >
@@ -169,7 +169,7 @@ export default function QueueQrScreen() {
       <Button
         title="Save to photos"
         icon="download"
-        variant="tonal"
+        variant="outlined"
         loading={busy === "save"}
         disabled={busy !== null}
         onPress={() => void saveImage()}
@@ -178,7 +178,7 @@ export default function QueueQrScreen() {
       <Button
         title="Share link"
         icon="link"
-        variant="text"
+        variant="link"
         onPress={() => void shareLink()}
         style={styles.button}
       />
@@ -191,15 +191,15 @@ const styles = StyleSheet.create({
   // The QR's quiet zone stays pure white in both themes so every scanner reads it.
   card: {
     backgroundColor: PRINT_PAPER,
-    borderRadius: Radius.card,
+    borderRadius: Radius.panel,
     overflow: "hidden",
     alignItems: "center",
     paddingBottom: Spacing.three,
   },
-  printTitle: { ...Type.headlineSmall, textAlign: "center" },
-  printQueue: { ...Type.titleMedium, textAlign: "center" },
+  printTitle: { ...Type.count, textAlign: "center" },
+  printQueue: { ...Type.bodyStrong, textAlign: "center" },
   printHint: {
-    ...Type.bodyMedium,
+    ...Type.small,
     textAlign: "center",
     marginTop: Spacing.one,
   },

@@ -17,7 +17,6 @@ import { ThemedText } from "@/components/themed-text";
 import {
   Badge,
   Button,
-  Card,
   EmptyState,
   InfoRow,
   LoadingState,
@@ -35,6 +34,7 @@ import {
 } from "@/lib/queue-format";
 import { useTicketKeys } from "@/lib/ticket-keys";
 import { showToast } from "@/lib/toast";
+import { shownLabel } from "@/screens/console-parts";
 import { staffRejoinError } from "@/screens/staff-rejoin";
 
 type Live =
@@ -138,10 +138,10 @@ export default function VerifyTicketScreen() {
       const r = await rejoin.mutateAsync({ signedTicket: scanned });
       setLive({ kind: "ok", token: r.token });
       showToast({
-        title: `#${r.token.label} is back in the line`,
+        title: `${shownLabel(r.token.label)} is back in line`,
         message:
           r.token.state === "WAITING"
-            ? `${peopleAheadText(r.token.peopleAhead, r.token.peopleAheadHigh)} ahead of them.`
+            ? `${peopleAheadText(r.token.peopleAhead, r.token.peopleAheadHigh)} before them.`
             : undefined,
         tone: "success",
       });
@@ -191,7 +191,7 @@ export default function VerifyTicketScreen() {
     const scanAgain = (
       <Button
         title="Scan another ticket"
-        variant={canRejoin ? "tonal" : "filled"}
+        variant={canRejoin ? "outlined" : "ink"}
         size={canRejoin ? "medium" : "large"}
         icon="qr_code_scanner"
         onPress={again}
@@ -203,7 +203,11 @@ export default function VerifyTicketScreen() {
         bottomBar={
           canRejoin ? (
             <Button
-              title="Rejoin for customer"
+              title={
+                p
+                  ? `Put ${shownLabel(tokenLabel(p.s, p.n))} back in line`
+                  : "Put them back in line"
+              }
               size="large"
               icon="restart_alt"
               loading={rejoin.isPending}
@@ -222,16 +226,16 @@ export default function VerifyTicketScreen() {
           detail={look.detail}
         />
         {p ? (
-          <Card>
-            <ThemedText type="headlineSmall">
-              #{tokenLabel(p.s, p.n)}
+          <View style={[styles.panel, { backgroundColor: theme.surfaceLow }]}>
+            <ThemedText type="heroNumber">
+              {shownLabel(tokenLabel(p.s, p.n))}
             </ThemedText>
             <InfoRow label="Valid until" value={formatDateTime(p.exp)} />
             {live.kind === "ok" ? (
               <>
                 <InfoRow label="Queue" value={live.token.queueName} />
                 <View style={styles.row}>
-                  <ThemedText type="bodyLarge" themeColor="onSurfaceVariant">
+                  <ThemedText type="body" themeColor="muted">
                     Status now
                   </ThemedText>
                   {badge ? (
@@ -239,19 +243,19 @@ export default function VerifyTicketScreen() {
                   ) : null}
                 </View>
                 {live.token.carriedOver ? (
-                  <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+                  <ThemedText type="small" themeColor="muted">
                     Kept from an earlier session.
                   </ThemedText>
                 ) : null}
                 {live.token.state === "MISSED" ? (
                   <>
-                    <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+                    <ThemedText type="small" themeColor="muted">
                       {live.token.rejoinAvailable === false
                         ? "This ticket missed its turn and can't rejoin again."
                         : "This ticket missed its turn. It can rejoin once, by the same rule as I'm here."}
                     </ThemedText>
                     {rejoinError ? (
-                      <ThemedText type="bodyMedium" themeColor="error">
+                      <ThemedText type="small" themeColor="error">
                         {rejoinError}
                       </ThemedText>
                     ) : null}
@@ -259,7 +263,7 @@ export default function VerifyTicketScreen() {
                 ) : null}
               </>
             ) : (
-              <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+              <ThemedText type="small" themeColor="muted">
                 {live.kind === "loading"
                   ? "Checking the live status…"
                   : live.kind === "offline"
@@ -269,7 +273,7 @@ export default function VerifyTicketScreen() {
                       : ""}
               </ThemedText>
             )}
-          </Card>
+          </View>
         ) : null}
         {canRejoin ? scanAgain : null}
       </Screen>
@@ -289,7 +293,7 @@ export default function VerifyTicketScreen() {
           />
         ) : null}
       </View>
-      <ThemedText type="bodyLarge" style={styles.hint}>
+      <ThemedText type="body" style={styles.hint}>
         Scan the customer's ticket code. It is on their ticket screen in the
         Qpeer app. Works without internet.
       </ThemedText>
@@ -298,9 +302,14 @@ export default function VerifyTicketScreen() {
 }
 
 const styles = StyleSheet.create({
+  panel: {
+    borderRadius: Radius.panel,
+    padding: Spacing.three,
+    gap: Spacing.two,
+  },
   cameraWrap: {
     flex: 1,
-    borderRadius: Radius.card,
+    borderRadius: Radius.panel,
     overflow: "hidden",
     minHeight: 280,
     marginBottom: Spacing.one,

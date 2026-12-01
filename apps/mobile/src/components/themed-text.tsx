@@ -15,8 +15,6 @@ const CAPPED: ReadonlySet<TypeToken> = new Set<TypeToken>([
   "hero",
   "heroLong",
   "heroNumber",
-  "displayLarge",
-  "displayMedium",
 ]);
 
 /** Text in a type role and a colour token. Scales with the phone's font size. */

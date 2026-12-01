@@ -1,20 +1,21 @@
 import { CreateQueueBody, defaultQueueSettings } from "@qpeer/shared";
 import { type Href, Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useRef, useState } from "react";
+import { StyleSheet, View } from "react-native";
 
+import { ThemedText } from "@/components/themed-text";
 import {
   Button,
-  Card,
   ConfirmDialog,
   ErrorState,
   ListItem,
   LoadingState,
   OverflowMenu,
   Screen,
-  SectionHeader,
   StatusBanner,
   TextField,
 } from "@/components/ui";
+import { Spacing } from "@/constants/theme";
 import { ApiError, useArchiveQueue, useQueue, useUpdateQueue } from "@/lib/api";
 import { errorText } from "@/lib/error-messages";
 import { apiFieldErrors, type FieldErrors, useFieldErrors } from "@/lib/form";
@@ -26,17 +27,21 @@ import {
   type QueueSettingsFormHandle,
 } from "@/screens/queue-settings-form";
 
+/** Settings of a queue saved before the server sent them (never in practice). */
+const FALLBACK_SETTINGS = defaultQueueSettings();
+
 function validateQueueName(name: string): FieldErrors {
   const parsed = CreateQueueBody.shape.name.safeParse(name);
   return parsed.success
     ? {}
-    : { name: "Enter a queue name of 1 to 40 characters." };
+    : { name: "Give the queue a name of 1 to 40 letters, such as OPD." };
 }
 
 /**
- * BIZ-11 rename/archive, BIZ-12 settings, BIZ-14 QR entry point. Job: an
- * owner shows the queue's QR, renames it or changes its rules (one Save in
- * the pinned bar while anything is unsaved), or archives it (app bar ⋮).
+ * BIZ-11 rename/archive, BIZ-12 settings, BIZ-14 QR (guide §4.3, §4.5).
+ * Job: an owner runs the queue, shows its QR, renames it or changes how
+ * people join and its fair-play rules. One Save sits in the pinned bar
+ * only while something changed; Archive is behind ⋮.
  */
 export default function QueueScreen() {
   const router = useRouter();
@@ -70,7 +75,7 @@ export default function QueueScreen() {
     );
   }
 
-  const { queue: q } = queue.data;
+  const { queue: q, business } = queue.data;
   const archived = q.status === "archived";
   const editedName = name ?? q.name;
 
@@ -85,12 +90,9 @@ export default function QueueScreen() {
         ...(settings ? { settings } : {}),
       });
       setName(null);
-      showToast({
-        title: settings ? "Settings saved" : "Name saved",
-        tone: "success",
-      });
+      showToast({ title: "Changes saved", tone: "success" });
     } catch (e) {
-      // The typed values stay; errors go next to their fields.
+      // The values stay; errors go under their fields.
       const nameError =
         e instanceof ApiError ? apiFieldErrors(e.issues).name : undefined;
       if (nameError) nameForm.showErrors({ name: nameError });
@@ -114,7 +116,7 @@ export default function QueueScreen() {
         title: "Could not archive the queue",
         message:
           e instanceof ApiError && e.status === 409
-            ? `${errorText(e)} If people are still waiting, serve or close the queue first.`
+            ? `${errorText(e)} If people are still waiting, serve them or close the queue first.`
             : errorText(e),
         tone: "danger",
         durationMs: 8000,
@@ -138,9 +140,8 @@ export default function QueueScreen() {
       bottomBar={
         !archived && (nameDirty || settingsDirty) ? (
           <Button
-            title="Save"
+            title="Save changes"
             size="large"
-            icon="check"
             onPress={() => void save()}
             loading={update.isPending}
             needsNetwork
@@ -173,14 +174,14 @@ export default function QueueScreen() {
         <StatusBanner
           tone="closed"
           title="Archived"
-          detail="Archived queues cannot be edited or joined."
+          detail="Archived queues cannot be changed or joined."
         />
       ) : (
-        <>
+        <View style={styles.rows}>
           <ListItem
             icon="play_circle"
             title="Run this queue"
-            subtitle="Open, pause, call next and close it in the console"
+            subtitle="Open it, call people and close it in the console"
             onPress={runQueue}
           />
           <ListItem
@@ -191,11 +192,17 @@ export default function QueueScreen() {
               router.push({ pathname: "/queue/[id]/qr", params: { id } })
             }
           />
-        </>
+        </View>
       )}
 
-      <SectionHeader title="Name" />
-      <Card>
+      <View style={styles.name}>
+        <ThemedText
+          type="overline"
+          themeColor="muted"
+          accessibilityRole="header"
+        >
+          Name
+        </ThemedText>
         <TextField
           label="Queue name"
           value={editedName}
@@ -207,17 +214,23 @@ export default function QueueScreen() {
           editable={!archived}
           maxLength={40}
           autoCapitalize="words"
+          hint="Customers see it on the map and on their ticket."
         />
-      </Card>
+      </View>
 
-      <SectionHeader title="Settings" />
       <QueueSettingsForm
         key={q.id}
         ref={settingsForm}
-        settings={q.settings ?? defaultQueueSettings()}
+        settings={q.settings ?? FALLBACK_SETTINGS}
+        category={business.category}
         disabled={archived}
         onDirtyChange={setSettingsDirty}
       />
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  rows: { gap: Spacing.two },
+  name: { gap: Spacing.one, paddingTop: Spacing.three },
+});

@@ -1,4 +1,6 @@
 import {
+  type AddPersonBody,
+  AddPersonResponse,
   ConsoleState,
   type ConsoleToken,
   type StaffRejoinBody,
@@ -156,6 +158,27 @@ export function useStaffRejoin(queueId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: StaffRejoinBody) => staffRejoin(queueId, body),
+    onSuccess: (r) => storeConsole(queryClient, uid, r.console),
+  });
+}
+
+/**
+ * POST /v1/queues/:id/add-person (2026-12-01): staff add someone without a
+ * phone at the end of the regular line, with an optional name. Answers the
+ * new ticket (its number and check code, to write down) and the console.
+ */
+export function addPerson(queueId: string, body: AddPersonBody) {
+  return apiFetch(`/v1/queues/${enc(queueId)}/add-person`, AddPersonResponse, {
+    method: "POST",
+    body,
+  });
+}
+
+export function useAddPerson(queueId: string) {
+  const uid = useAuth().user?.uid ?? null;
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: AddPersonBody) => addPerson(queueId, body),
     onSuccess: (r) => storeConsole(queryClient, uid, r.console),
   });
 }

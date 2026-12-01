@@ -2,17 +2,17 @@ import type { BusinessPaymentView, PaymentView } from "@qpeer/shared";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
-import { Badge, Icon } from "@/components/ui";
-import { Radius, RIPPLE_ALPHA, Spacing } from "@/constants/theme";
+import { Badge, Icon, TimeText } from "@/components/ui";
+import { RIPPLE_ALPHA, Spacing, Target } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { formatRupees } from "@/lib/format";
 import { PAYMENT_KIND_LABELS, paymentStatus } from "@/lib/payment-format";
 import { formatDateTime } from "@/lib/queue-format";
 
 /**
- * One payment (PAY-11): what, where, when, amount and status, on a tonal
- * row (radius 16). With a ticket the whole row opens it (ripple and a
- * chevron).
+ * One payment (PAY-11) as a plain list row with a hairline under it: what
+ * and where, the amount, when (small AM/PM) and its status. With a ticket
+ * the whole row opens it (ripple and a chevron).
  */
 export function PaymentRow({
   payment: p,
@@ -37,44 +37,40 @@ export function PaymentRow({
       android_ripple={
         onPress ? { color: theme.onSurface, alpha: RIPPLE_ALPHA } : undefined
       }
-      style={[styles.row, { backgroundColor: theme.surfaceContainer }]}
+      style={[styles.row, { borderBottomColor: theme.outline }]}
     >
       <View style={styles.body}>
         <View style={styles.top}>
           <View style={styles.flex}>
-            <ThemedText type="titleMedium">{kind}</ThemedText>
-            <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+            <ThemedText type="bodyStrong">{kind}</ThemedText>
+            <ThemedText type="small" themeColor="muted">
               {showBusiness
                 ? `${p.businessName} · ${p.queueName}`
                 : p.queueName}
             </ThemedText>
           </View>
-          <ThemedText type="titleMedium" style={styles.amount}>
+          <ThemedText type="bodyStrong" style={styles.amount}>
             {formatRupees(p.amountPaise)}
           </ThemedText>
         </View>
         <View style={styles.top}>
-          <ThemedText
-            type="bodyMedium"
-            themeColor="onSurfaceVariant"
-            style={styles.flex}
-          >
+          <TimeText type="small" themeColor="muted" style={styles.flex}>
             {formatDateTime(p.createdAt)}
-          </ThemedText>
+          </TimeText>
           <Badge label={status.label} tone={status.tone} />
         </View>
         {status.detail && !net ? (
-          <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+          <ThemedText type="small" themeColor="muted">
             {status.detail}
           </ThemedText>
         ) : null}
         {net ? (
-          <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+          <ThemedText type="small" themeColor="muted">
             {`Your share ${formatRupees(net.businessSharePaise)} · Qpeer ${formatRupees(net.platformSharePaise)}`}
           </ThemedText>
         ) : null}
       </View>
-      {onPress ? <Icon name="chevron_right" color="onSurfaceVariant" /> : null}
+      {onPress ? <Icon name="chevron_right" color="muted" /> : null}
     </Pressable>
   );
 }
@@ -84,11 +80,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: Spacing.two,
-    padding: Spacing.three,
-    borderRadius: Radius.card,
-    overflow: "hidden",
+    minHeight: Target.primary,
+    paddingVertical: Spacing.twoHalf,
+    borderBottomWidth: 1,
   },
-  body: { flex: 1, gap: Spacing.two },
+  body: { flex: 1, gap: Spacing.one },
   top: {
     flexDirection: "row",
     alignItems: "center",

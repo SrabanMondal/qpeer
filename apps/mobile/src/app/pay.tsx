@@ -4,22 +4,22 @@ import { type Href, Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { PlainSection } from "@/components/plain-section";
 import { PriorityChip } from "@/components/priority-chip";
 import { ProblemCard } from "@/components/problem-card";
 import { ThemedText } from "@/components/themed-text";
 import {
+  AlertRow,
   Button,
-  Card,
   EmptyState,
   ErrorState,
   Icon,
   InfoRow,
   LoadingState,
+  NoteRow,
   Screen,
-  SectionHeader,
-  StatusBanner,
 } from "@/components/ui";
-import { Spacing } from "@/constants/theme";
+import { Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import {
   orderFor,
@@ -152,7 +152,7 @@ export default function PayScreen() {
         email: profile?.email,
         phone: profile?.phone,
       },
-      theme.primary,
+      theme.action,
     );
     if (result.kind === "unavailable") {
       setPhase({
@@ -255,6 +255,11 @@ export default function PayScreen() {
       bottomBar={
         ready && o ? (
           <>
+            <ThemedText type="small" themeColor="muted" style={styles.centre}>
+              {phase.kind === "confirming"
+                ? "Keep this screen open for a few seconds."
+                : "Paid through Razorpay (test mode: no real money). Qpeer never sees your card or UPI details."}
+            </ThemedText>
             <Button
               title={
                 phase.kind === "confirming"
@@ -269,11 +274,6 @@ export default function PayScreen() {
               onPress={() => void pay(o)}
               needsNetwork
             />
-            <ThemedText type="bodySmall" themeColor="onSurfaceVariant">
-              {phase.kind === "confirming"
-                ? "Keep this screen open for a few seconds."
-                : "Payments run through Razorpay (test mode in this version: no real money). Qpeer never sees your card or UPI details."}
-            </ThemedText>
           </>
         ) : undefined
       }
@@ -281,13 +281,13 @@ export default function PayScreen() {
       <Stack.Screen options={{ title: TITLES[kind] }} />
 
       <View style={styles.head}>
-        <ThemedText type="headlineSmall">
+        <ThemedText type="title">
           {o?.businessName ??
             queue.data?.business.name ??
             ticket.data?.businessName ??
             " "}
         </ThemedText>
-        <ThemedText type="titleMedium" themeColor="onSurfaceVariant">
+        <ThemedText type="body" themeColor="muted">
           {o?.queueName ?? queue.data?.queue.name ?? ticket.data?.queueName}
         </ThemedText>
         <PriorityChip priority={priority} />
@@ -298,9 +298,10 @@ export default function PayScreen() {
       ) : null}
 
       {kind === "upgrade" && ticket.data?.upgrade ? (
-        <Card>
-          <ThemedText type="titleMedium">
-            {`Skip ahead · about ${ticket.data.upgrade.savingMin} min faster`}
+        <View style={[styles.panel, { backgroundColor: theme.surfaceLow }]}>
+          {/* The saving is the server's estimate, shown only when offered. */}
+          <ThemedText type="bodyStrong">
+            {`Be seen about ${ticket.data.upgrade.savingMin} min sooner`}
           </ThemedText>
           <InfoRow label="Your ticket" value={`#${ticket.data.label}`} />
           {ticket.data.etaLowMs !== null && ticket.data.etaHighMs !== null ? (
@@ -312,14 +313,14 @@ export default function PayScreen() {
               )}
             />
           ) : null}
-          <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
-            No new check-in needed.
+          <ThemedText type="small" themeColor="muted">
+            You keep your number. No new check-in needed.
           </ThemedText>
-        </Card>
+        </View>
       ) : null}
 
       {kind === "reservation" && queue.data ? (
-        <Card>
+        <View style={[styles.panel, { backgroundColor: theme.surfaceLow }]}>
           <InfoRow
             label="People waiting"
             value={String(queue.data.live.waiting)}
@@ -332,11 +333,11 @@ export default function PayScreen() {
                 : "—"
             }
           />
-          <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
-            Your place is held from now. We alert you when it's time to head to
-            the business.
+          <ThemedText type="small" themeColor="muted">
+            Your place is held from now. We alert you when it's time to head
+            there.
           </ThemedText>
-        </Card>
+        </View>
       ) : null}
 
       {!registered ? (
@@ -350,10 +351,12 @@ export default function PayScreen() {
           onFix={onFix}
         />
       ) : soldOut ? (
-        <StatusBanner
-          tone="closed"
+        <NoteRow
+          icon="do_not_disturb_on"
+          iconColor="muted"
+          tone="surfaceLow"
           title="Sold out for today"
-          detail="All of today's Priority Passes for this queue are sold. You can still join the regular queue."
+          message="All of today's Priority Passes for this queue are sold. You can still join the regular line."
         />
       ) : existing ? (
         <LoadingState label="Opening your ticket…" />
@@ -363,7 +366,7 @@ export default function PayScreen() {
           {payErrorView(order.error).fix === "retry" ? (
             <Button
               title="Try again"
-              variant="tonal"
+              variant="outlined"
               icon="refresh"
               loading={order.isFetching}
               onPress={() => void order.refetch()}
@@ -384,56 +387,53 @@ export default function PayScreen() {
         )
       ) : (
         <>
-          <SectionHeader title="Before you pay" />
-          <Card>
-            {payRules(o).map((line) => (
-              <View key={line} style={styles.rule}>
-                <Icon name="check_circle" size={18} color="primary" />
-                <ThemedText type="bodyMedium" style={styles.flex}>
-                  {line}
-                </ThemedText>
-              </View>
-            ))}
-          </Card>
+          <PlainSection title="Before you pay">
+            <View style={styles.rules}>
+              {payRules(o).map((line) => (
+                <View key={line} style={styles.rule}>
+                  <Icon name="check" size={18} color="muted" />
+                  <ThemedText type="body" style={styles.flex}>
+                    {line}
+                  </ThemedText>
+                </View>
+              ))}
+            </View>
+          </PlainSection>
 
           {phase.kind === "not_paid" ? (
-            <StatusBanner
-              tone="paused"
-              title="Not paid"
-              detail={phase.message}
-            />
+            <AlertRow icon="info" title="Not paid." message={phase.message} />
           ) : null}
 
           {phase.kind === "done" && phase.outcome.kind === "refunded" ? (
-            <Card>
-              <ThemedText type="titleMedium" themeColor="error">
+            <View style={[styles.panel, { backgroundColor: theme.errorSoft }]}>
+              <ThemedText type="bodyStrong" themeColor="error">
                 {phase.outcome.title}
               </ThemedText>
-              <ThemedText type="bodyLarge">{phase.outcome.message}</ThemedText>
+              <ThemedText type="body">{phase.outcome.message}</ThemedText>
               <Button
                 title="See my payments"
-                variant="tonal"
+                variant="outlined"
                 icon="receipt_long"
                 onPress={() => router.push("/payments" as Href)}
               />
-            </Card>
+            </View>
           ) : phase.kind === "done" ? (
-            <Card>
-              <ThemedText type="titleMedium">
-                Payment received — confirming
+            <View style={[styles.panel, { backgroundColor: theme.surfaceLow }]}>
+              <ThemedText type="bodyStrong">
+                Payment received, still confirming
               </ThemedText>
-              <ThemedText type="bodyLarge">
+              <ThemedText type="body">
                 Razorpay took the payment and Qpeer is still confirming it. Your
                 ticket appears in the Queue tab as soon as it is confirmed. If
                 no ticket can be made, the full fee is refunded automatically.
               </ThemedText>
               <Button
                 title="See my payments"
-                variant="tonal"
+                variant="outlined"
                 icon="receipt_long"
                 onPress={() => router.push("/payments" as Href)}
               />
-            </Card>
+            </View>
           ) : null}
         </>
       )}
@@ -443,6 +443,13 @@ export default function PayScreen() {
 
 const styles = StyleSheet.create({
   head: { gap: Spacing.half },
+  panel: {
+    borderRadius: Radius.panel,
+    padding: Spacing.three,
+    gap: Spacing.two,
+  },
+  rules: { gap: Spacing.twoHalf },
   rule: { flexDirection: "row", gap: Spacing.two, alignItems: "flex-start" },
+  centre: { textAlign: "center" },
   flex: { flex: 1 },
 });

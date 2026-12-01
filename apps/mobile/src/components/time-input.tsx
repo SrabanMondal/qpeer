@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 
-import { ThemedText } from "@/components/themed-text";
-import { Icon } from "@/components/ui";
+import { Icon, TimeText } from "@/components/ui";
 import {
   Radius,
   RIPPLE_ALPHA,
@@ -61,8 +60,9 @@ export function normalizeTime(text: string): string {
 /**
  * A 24-hour time field: type "HH:MM" or step by 30 minutes with the tonal
  * − / + icon buttons (real 48 dp targets with a ripple). The field is the
- * app's outlined input (radius 12, 2 dp `primary` while focused, `error`
- * when invalid). No native date picker needed.
+ * app's outlined input (radius 12, 2 dp `onSurface` while focused, `error`
+ * when invalid); the label shows the time with a small AM/PM. No native
+ * date picker needed.
  */
 export function TimeInput({
   label,
@@ -102,12 +102,12 @@ export function TimeInput({
       accessibilityRole="button"
       accessibilityLabel={`${spoken} ${label}`}
       android_ripple={{
-        color: theme.onSecondaryContainer,
+        color: theme.onSurface,
         alpha: RIPPLE_ALPHA,
       }}
-      style={[styles.step, { backgroundColor: theme.secondaryContainer }]}
+      style={[styles.step, { backgroundColor: theme.surfaceHigh }]}
     >
-      <Icon name={icon} color="onSecondaryContainer" />
+      <Icon name={icon} color="onSurface" />
     </Pressable>
   );
 
@@ -115,15 +115,12 @@ export function TimeInput({
   const thick = focused || invalid;
   return (
     <View style={styles.wrap}>
-      <ThemedText
-        type="labelLarge"
-        themeColor={
-          invalid ? "error" : focused ? "primary" : "onSurfaceVariant"
-        }
+      <TimeText
+        type="smallStrong"
+        themeColor={invalid ? "error" : focused ? "onSurface" : "muted"}
       >
-        {label}
-        {toMinutes(normalized) !== null ? ` · ${formatTime12(normalized)}` : ""}
-      </ThemedText>
+        {`${label}${toMinutes(normalized) !== null ? ` · ${formatTime12(normalized)}` : ""}`}
+      </TimeText>
       <View style={styles.row}>
         {stepButton(-STEP_MIN, "remove", "30 minutes earlier,")}
         <TextInput
@@ -138,9 +135,9 @@ export function TimeInput({
           keyboardType="numbers-and-punctuation"
           maxLength={5}
           placeholder="HH:MM"
-          placeholderTextColor={theme.onSurfaceVariant}
-          cursorColor={theme.primary}
-          selectionColor={withAlpha(theme.primary, 0.4)}
+          placeholderTextColor={theme.muted}
+          cursorColor={theme.you}
+          selectionColor={withAlpha(theme.you, 0.35)}
           style={[
             styles.input,
             {
@@ -148,9 +145,9 @@ export function TimeInput({
               borderColor: invalid
                 ? theme.error
                 : focused
-                  ? theme.primary
+                  ? theme.onSurface
                   : theme.outline,
-              borderWidth: thick ? 2 : 1,
+              borderWidth: thick ? 2 : 1.5,
             },
           ]}
         />
@@ -173,12 +170,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   input: {
-    ...Type.bodyLarge,
+    ...Type.body,
     fontVariant: ["tabular-nums"],
     flex: 1,
     minHeight: 48,
     minWidth: 64,
-    borderRadius: Radius.input,
+    borderRadius: Radius.field,
     textAlign: "center",
     paddingHorizontal: Spacing.one,
   },

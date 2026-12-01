@@ -1,19 +1,17 @@
 import { type Href, Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 
+import { PlainSection } from "@/components/plain-section";
 import {
   AppSwitch,
   Button,
-  Card,
   ConfirmDialog,
-  EmptyState,
   ErrorState,
   ExpandableSection,
   ListItem,
   LoadingState,
   OverflowMenu,
   Screen,
-  SectionHeader,
   StatusBanner,
 } from "@/components/ui";
 import {
@@ -151,66 +149,70 @@ export default function BusinessScreen() {
         />
       )}
 
-      <SectionHeader title="Set up" />
-      <ListItem
-        icon="edit"
-        title="Edit profile"
-        subtitle={profileLine || "Name, category, address, phone"}
-        onPress={() =>
-          router.push({ pathname: "/business/[id]/edit", params: { id } })
-        }
-      />
-      <ListItem
-        icon="location_on"
-        title={b.location ? "Move pin" : "Set pin"}
-        subtitle={
-          b.location
-            ? formatLatLng(b.location.lat, b.location.lng)
-            : "No pin yet. Needed to show on the map."
-        }
-        onPress={() =>
-          router.push({ pathname: "/business/[id]/location", params: { id } })
-        }
-      />
-      <ListItem
-        icon="schedule"
-        title="Opening hours"
-        subtitle={todayText(b.hours)}
-        onPress={() =>
-          router.push({ pathname: "/business/[id]/hours", params: { id } })
-        }
-      />
-
-      <SectionHeader title={`Queues · ${activeQueues.length} active`} />
-      {activeQueues.length === 0 ? (
-        <EmptyState
-          icon="queue"
-          title="No queues yet"
-          message="Create a queue, such as “OPD” or “Sample collection”. You need at least one to show on the map."
-          action={
-            <Button title="Create queue" icon="add" onPress={createQueue} />
+      <PlainSection title="Set up">
+        <ListItem
+          icon="edit"
+          title="Edit profile"
+          subtitle={profileLine || "Name, category, address, phone"}
+          onPress={() =>
+            router.push({ pathname: "/business/[id]/edit", params: { id } })
           }
         />
-      ) : (
-        <>
-          {activeQueues.map((q) => (
-            <ListItem
-              key={q.id}
-              icon="queue"
-              title={q.name}
-              onPress={() =>
-                router.push({ pathname: "/queue/[id]", params: { id: q.id } })
-              }
-            />
-          ))}
-          <Button
-            title="Create queue"
-            icon="add"
-            variant="tonal"
-            onPress={createQueue}
+        <ListItem
+          icon="location_on"
+          title={b.location ? "Move pin" : "Set pin"}
+          subtitle={
+            b.location
+              ? formatLatLng(b.location.lat, b.location.lng)
+              : "No pin yet. Needed to show on the map."
+          }
+          onPress={() =>
+            router.push({
+              pathname: "/business/[id]/location",
+              params: { id },
+            })
+          }
+        />
+        <ListItem
+          icon="schedule"
+          title="Opening hours"
+          subtitle={todayText(b.hours)}
+          onPress={() =>
+            router.push({ pathname: "/business/[id]/hours", params: { id } })
+          }
+        />
+      </PlainSection>
+
+      <PlainSection
+        title={`Queues · ${activeQueues.length} active`}
+        sub={
+          activeQueues.length === 0
+            ? "You need at least one to show on the map."
+            : undefined
+        }
+      >
+        {activeQueues.map((q) => (
+          <ListItem
+            key={q.id}
+            icon="queue"
+            title={q.name}
+            onPress={() =>
+              router.push({ pathname: "/queue/[id]", params: { id: q.id } })
+            }
           />
-        </>
-      )}
+        ))}
+        <Button
+          title={
+            activeQueues.length === 0
+              ? "Create your first queue"
+              : "Create queue"
+          }
+          icon="add"
+          variant={activeQueues.length === 0 ? "ink" : "outlined"}
+          size={activeQueues.length === 0 ? "large" : "medium"}
+          onPress={createQueue}
+        />
+      </PlainSection>
       {archivedQueues.length > 0 ? (
         <ExpandableSection
           title={`Archived (${archivedQueues.length})`}
@@ -232,8 +234,7 @@ export default function BusinessScreen() {
       ) : null}
 
       {b.myRole === "owner" ? (
-        <>
-          <SectionHeader title="Money" />
+        <PlainSection title="Money">
           <ListItem
             icon="receipt_long"
             title="Payments"
@@ -244,12 +245,11 @@ export default function BusinessScreen() {
               )
             }
           />
-        </>
+        </PlainSection>
       ) : null}
 
-      <SectionHeader title="Public page" />
-      {b.myRole === "owner" ? (
-        <Card>
+      <PlainSection title="Public page">
+        {b.myRole === "owner" ? (
           <AppSwitch
             label="Show public stats"
             description="Average wait and service time on your public page. Shown automatically after 14 days on the map."
@@ -257,16 +257,16 @@ export default function BusinessScreen() {
             onValueChange={(v) => void onPublicStats(v)}
             disabled={update.isPending || offline}
           />
-        </Card>
-      ) : null}
-      <ListItem
-        icon="storefront"
-        title="View public page"
-        subtitle="What customers see on the map"
-        onPress={() =>
-          router.push({ pathname: "/business/[id]/public", params: { id } })
-        }
-      />
+        ) : null}
+        <ListItem
+          icon="storefront"
+          title="View public page"
+          subtitle="What customers see on the map"
+          onPress={() =>
+            router.push({ pathname: "/business/[id]/public", params: { id } })
+          }
+        />
+      </PlainSection>
     </Screen>
   );
 }

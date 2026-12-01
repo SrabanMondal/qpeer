@@ -12,36 +12,35 @@ import { StyleSheet, View } from "react-native";
 import { ThemedText } from "@/components/themed-text";
 import {
   Button,
-  Card,
   ChoiceChips,
   EmptyState,
   ErrorState,
-  Icon,
   type IconName,
   InfoRow,
   LoadingState,
+  NoteRow,
   Screen,
-  SectionHeader,
+  Segmented,
 } from "@/components/ui";
-import { Spacing, type ThemeColor } from "@/constants/theme";
+import { Radius, Spacing } from "@/constants/theme";
+import { useTheme } from "@/hooks/use-theme";
 import { useAnalytics, useEarnings, useMyBusinesses } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { kpis, pctText, periodText } from "@/lib/insights-format";
 import { useOffline } from "@/lib/network";
 import { formatAge } from "@/lib/queue-format";
 import { readStored, useStored, writeStored } from "@/lib/storage";
-import { PeakStrip, TrendCharts } from "@/screens/insights/charts";
+import {
+  InsightSection,
+  PeakStrip,
+  TrendCharts,
+  UnitText,
+} from "@/screens/insights/charts";
 import { EarningsSection } from "@/screens/insights/earnings-section";
 
 /** Saved Insights answers kept on the phone (newest first). */
 const MAX_SAVED = 6;
 
-/** Better = tertiary (success), worse = error; the words say which, too. */
-const TONE_COLOR: Record<Insight["tone"], ThemeColor> = {
-  good: "tertiary",
-  bad: "error",
-  neutral: "onSurfaceVariant",
-};
 const KIND_ICON: Record<Insight["kind"], IconName> = {
   busiest: "schedule",
   waits: "hourglass_top",
@@ -62,84 +61,88 @@ async function saveInsights(
   await writeStored("insightsCache", Object.fromEntries(keep));
 }
 
+/**
+ * The hero numbers: each a soft tile with the number big and its unit
+ * small ("12 min", "8 %"), and the change since the period before in
+ * words (colour never carries it alone).
+ */
 function KpiGrid({ data }: { data: AnalyticsResponse }) {
+  const theme = useTheme();
   return (
     <View style={styles.grid}>
       {kpis(data.totals, data.previous, data.rangeDays).map((k) => (
-        <Card key={k.key} style={styles.tile}>
-          <View
-            accessible
-            accessibilityLabel={`${k.label}: ${k.value}${k.delta ? `, ${k.delta.text}` : ""}`}
-            style={styles.tileInner}
-          >
-            <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
-              {k.label}
+        <View
+          key={k.key}
+          style={[styles.tile, { backgroundColor: theme.surfaceLow }]}
+          accessible
+          accessibilityLabel={`${k.label}: ${k.value}${k.delta ? `, ${k.delta.text}` : ""}`}
+        >
+          <ThemedText type="small" themeColor="muted">
+            {k.label}
+          </ThemedText>
+          <UnitText value={k.value} />
+          {k.delta ? (
+            <ThemedText
+              type="small"
+              themeColor={k.delta.tone === "bad" ? "onSurface" : "muted"}
+            >
+              {k.delta.text}
             </ThemedText>
-            <ThemedText type="figure">{k.value}</ThemedText>
-            {k.delta ? (
-              <ThemedText
-                type="bodySmall"
-                themeColor={TONE_COLOR[k.delta.tone]}
-              >
-                {k.delta.text}
-              </ThemedText>
-            ) : null}
-          </View>
-        </Card>
+          ) : null}
+        </View>
       ))}
     </View>
   );
 }
 
-function InsightCards({ insights }: { insights: Insight[] }) {
+function InsightRows({ insights }: { insights: Insight[] }) {
   if (insights.length === 0) {
     return (
-      <Card tone="surfaceContainerLow">
-        <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
-          No clear patterns yet. Tips appear here once there are enough visits
-          to be sure.
-        </ThemedText>
-      </Card>
+      <ThemedText type="body" themeColor="muted">
+        No clear patterns yet. Tips appear here once there are enough visits to
+        be sure.
+      </ThemedText>
     );
   }
   return (
-    <>
+    <View style={styles.list}>
       {insights.map((i) => (
-        <Card key={i.kind} style={styles.insight}>
-          <Icon name={KIND_ICON[i.kind]} size={24} color={TONE_COLOR[i.tone]} />
-          <ThemedText type="bodyLarge" style={styles.flex}>
-            {i.text}
-          </ThemedText>
-        </Card>
+        <NoteRow
+          key={i.kind}
+          icon={KIND_ICON[i.kind]}
+          title={<ThemedText type="body">{i.text}</ThemedText>}
+          tone="surfaceLow"
+        />
       ))}
-    </>
+    </View>
   );
 }
 
 function Counts({ data }: { data: AnalyticsResponse }) {
   const t = data.totals;
   return (
-    <Card>
-      <ThemedText type="titleMedium">Who came and who didn't</ThemedText>
-      <InfoRow label="Joined" value={String(t.joins)} />
-      {/* The tile shows the no-show rate; this is the count. */}
-      <InfoRow label="No-shows" value={String(t.noShows)} />
-      <InfoRow label="Left the line" value={String(t.left)} />
-      <InfoRow label="Cancelled (paid)" value={String(t.cancelled)} />
-      <InfoRow label="Gave up waiting" value={pctText(t.abandonmentPct)} />
-      <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+    <InsightSection title="Who came and who didn't">
+      <View>
+        <InfoRow label="Joined" value={String(t.joins)} />
+        {/* The tile shows the rate; this is the count. */}
+        <InfoRow label="Didn't come" value={String(t.noShows)} />
+        <InfoRow label="Left the line" value={String(t.left)} />
+        <InfoRow label="Cancelled (paid)" value={String(t.cancelled)} />
+        <InfoRow label="Gave up waiting" value={pctText(t.abandonmentPct)} />
+      </View>
+      <ThemedText type="small" themeColor="muted">
         "Gave up" counts people who left or cancelled out of everyone who
         joined. Percentages and averages show once there are 20 visits.
       </ThemedText>
-    </Card>
+    </InsightSection>
   );
 }
 
 /**
- * Business mode → Insights (Step 5, INS-01…08): range 7/28 days, queue
- * filter, KPI tiles, plain-language insights, daily trend, busy-hours strip,
- * and (owners) earnings. Pull to refresh; opens offline with the last view
- * seen for the same choice.
+ * Business mode → Insights (Step 5, INS-01…08; guide §4.5, "clear money"):
+ * period and queue, the hero numbers, plain sentences on what stands out,
+ * daily trends, busy hours and (owners) earnings. Pull to refresh; opens
+ * offline with the last view seen for the same choice.
  */
 export function InsightsScreen() {
   const router = useRouter();
@@ -255,25 +258,25 @@ export function InsightsScreen() {
       <EmptyState
         icon="insights"
         title="Insights appear after your first day of queues"
-        message="Open a queue and serve a few people. Busy hours, average waits and no-shows show here the next day."
+        message="Open a queue and serve a few people. Busy hours, average waits and who didn't come show here the next day."
       />
     );
   } else {
     body = (
       <>
         {usingSaved && saved ? (
-          <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+          <ThemedText type="small" themeColor="muted">
             {`Saved ${formatAge(saved.savedAt)}. Pull down to refresh when you're online.`}
           </ThemedText>
         ) : null}
         <KpiGrid data={data} />
         {/* Explains the tiles' changes, right under them. */}
-        <ThemedText type="bodySmall" themeColor="onSurfaceVariant">
+        <ThemedText type="small" themeColor="muted">
           {`Changes compare with ${periodText(data.rangeDays)}, up to the same time of day.`}
         </ThemedText>
-        <SectionHeader title="What stands out" />
-        <InsightCards insights={data.insights} />
-        <SectionHeader title="Trends" />
+        <InsightSection title="What stands out">
+          <InsightRows insights={data.insights} />
+        </InsightSection>
         <TrendCharts days={data.days} />
         <PeakStrip peak={data.peak} />
         <Counts data={data} />
@@ -296,8 +299,8 @@ export function InsightsScreen() {
         />
       ) : null}
       {business ? (
-        <ChoiceChips
-          label="Period"
+        <Segmented
+          accessibilityLabel="Period"
           options={[
             { value: "7", label: "Last 7 days" },
             { value: "28", label: "Last 28 days" },
@@ -338,8 +341,12 @@ export function InsightsScreen() {
 
 const styles = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: Spacing.two },
-  tile: { flexGrow: 1, flexBasis: "45%" },
-  tileInner: { gap: Spacing.half },
-  insight: { flexDirection: "row", alignItems: "center", gap: Spacing.twoHalf },
-  flex: { flex: 1 },
+  tile: {
+    flexGrow: 1,
+    flexBasis: "45%",
+    borderRadius: Radius.panel,
+    padding: Spacing.three,
+    gap: Spacing.half,
+  },
+  list: { gap: Spacing.two },
 });
