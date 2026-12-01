@@ -13,15 +13,15 @@ import { useAppMode } from "@/lib/mode";
 /** Longest wait for the first /v1/me answer before the tabs open anyway. */
 const STARTUP_WAIT_MS = 2500;
 
-/** M3 navigation bar: 64 × 32 dp pill indicator, 80 dp tall bar. */
-const INDICATOR_W = 64;
-const INDICATOR_H = 32;
-const BAR_HEIGHT = 80;
+/** Navigation bar (design guide §2): 56 × 28 dp pill indicator, 72 dp tall bar. */
+const INDICATOR_W = 56;
+const INDICATOR_H = 28;
+const BAR_HEIGHT = 72;
 
 /**
- * M3 navigation bar item icon: selected = filled icon on a
- * `secondaryContainer` pill; unselected = outlined icon. The tab bar draws
- * this twice (selected and not) and cross-fades between them.
+ * Navigation bar item icon: selected = filled icon on a `surfaceHigh` pill;
+ * unselected = outlined icon. The tab bar draws this twice (selected and
+ * not) and cross-fades between them.
  */
 function tabIcon(name: IconName) {
   return function TabIcon({ focused }: { focused: boolean }) {
@@ -35,14 +35,14 @@ function TabIconPill({ name, focused }: { name: IconName; focused: boolean }) {
     <View
       style={[
         tabStyles.pill,
-        focused && { backgroundColor: theme.secondaryContainer },
+        focused && { backgroundColor: theme.surfaceHigh },
       ]}
     >
       <Icon
         name={name}
-        size={24}
+        size={22}
         filled={focused}
-        color={focused ? "onSecondaryContainer" : "onSurfaceVariant"}
+        color={focused ? "onSurface" : "muted"}
       />
     </View>
   );
@@ -109,22 +109,23 @@ export default function TabsLayout() {
   return (
     <Tabs
       screenOptions={{
-        // M3 navigation bar on the platform tab bar (colours and sizes
-        // only): surfaceContainer, no top line, labels always shown.
+        // Navigation bar on the platform tab bar (colours and sizes only):
+        // surface with a hairline on top, labels always shown.
         tabBarActiveTintColor: theme.onSurface,
-        tabBarInactiveTintColor: theme.onSurfaceVariant,
+        tabBarInactiveTintColor: theme.muted,
         tabBarStyle: {
-          backgroundColor: theme.surfaceContainer,
-          borderTopWidth: 0,
+          backgroundColor: theme.surface,
+          borderTopWidth: StyleSheet.hairlineWidth,
+          borderTopColor: theme.outline,
           height: BAR_HEIGHT + insets.bottom,
         },
         tabBarItemStyle: { paddingTop: Spacing.twoHalf },
         tabBarIconStyle: { width: INDICATOR_W, height: INDICATOR_H },
-        tabBarLabelStyle: { ...Type.labelMedium, marginTop: Spacing.one },
+        tabBarLabelStyle: { ...Type.navLabel, marginTop: Spacing.half },
         headerStyle: { backgroundColor: theme.surface },
         headerShadowVisible: false,
         headerTintColor: theme.onSurface,
-        headerTitleStyle: { ...Type.appTitle },
+        headerTitleStyle: { ...Type.title },
         sceneStyle: { backgroundColor: theme.surface },
       }}
     >

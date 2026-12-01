@@ -23,9 +23,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     googleServicesFile:
       process.env.GOOGLE_SERVICES_JSON ?? "./google-services.json",
     adaptiveIcon: {
-      // The token board's face (`boardBg` in src/constants/theme.ts). The
-      // background image below still wins where the launcher uses it.
-      backgroundColor: "#0B0B0C",
+      // The icon's dark face (ink, `onSurface` light in
+      // src/constants/theme.ts). The background image below still wins
+      // where the launcher uses it.
+      backgroundColor: "#111315",
       foregroundImage: "./assets/images/android-icon-foreground.png",
       backgroundImage: "./assets/images/android-icon-background.png",
       monochromeImage: "./assets/images/android-icon-monochrome.png",
@@ -44,11 +45,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         // The theme's `surface` (src/constants/theme.ts), light and dark, so
         // the splash hands over to the first screen without a colour flash.
         // Native config: needs a rebuild.
-        backgroundColor: "#F7F9FF",
+        backgroundColor: "#FFFFFF",
         image: "./assets/images/splash-icon.png",
         imageWidth: 76,
         dark: {
-          backgroundColor: "#10131A",
+          backgroundColor: "#0F1011",
           image: "./assets/images/splash-icon.png",
         },
       },
@@ -101,16 +102,16 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       },
     ],
     "expo-dev-client",
-    // Token board type (design guide §2): only the weights in use. On
-    // Android the file name is the family name (`Doto_900Black`, …), the
+    // Mukta, the one face (design guide §2): only the weights in use. On
+    // Android the file name is the family name (`Mukta_400Regular`, …), the
     // same keys `useFonts` uses in the root layout.
     [
       "expo-font",
       {
         fonts: [
-          "@expo-google-fonts/doto/900Black/Doto_900Black.ttf",
-          "@expo-google-fonts/archivo/700Bold/Archivo_700Bold.ttf",
-          "@expo-google-fonts/archivo/800ExtraBold/Archivo_800ExtraBold.ttf",
+          "@expo-google-fonts/mukta/400Regular/Mukta_400Regular.ttf",
+          "@expo-google-fonts/mukta/600SemiBold/Mukta_600SemiBold.ttf",
+          "@expo-google-fonts/mukta/800ExtraBold/Mukta_800ExtraBold.ttf",
         ],
       },
     ],

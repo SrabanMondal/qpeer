@@ -10,7 +10,7 @@ export type Stat = {
 
 /**
  * Figures in equal columns (§3, Waiting / In service / Total): caption in
- * body medium above, the number in Archivo (`figure`, tabular) below. No
+ * small text above, the number in Mukta 800 (`figure`, tabular) below. No
  * card: space and type make the group.
  */
 export function StatRow({ stats }: { stats: readonly Stat[] }) {

@@ -28,7 +28,6 @@ import { ThemedText } from "@/components/themed-text";
 import {
   Badge,
   Button,
-  boardNumber,
   Card,
   ChoiceChips,
   ConfirmDialog,
@@ -43,7 +42,6 @@ import {
   Screen,
   SectionHeader,
   StatusBanner,
-  TokenBoard,
 } from "@/components/ui";
 import {
   DISABLED_CONTENT_ALPHA,
@@ -1085,9 +1083,10 @@ function WaitingRow({
 }
 
 /**
- * The console hero (design guide §1): "NOW SERVING 006" on the LED board,
- * with the counters (several counters) or the waiting count under the rule.
- * Spoken as one sentence; changes are announced politely.
+ * The console hero, calm interim until the console is redone (part B,
+ * `console-calm.html`): "NOW SERVING" and the big number, with the
+ * counters (several counters) or the waiting count under it. Spoken as one
+ * sentence; changes are announced politely.
  */
 function ServingBoard({
   state,
@@ -1101,8 +1100,8 @@ function ServingBoard({
   const waiting = state.counts.waiting;
   const counters = state.serving
     .filter((s) => s.counter !== null)
-    .map((s) => `C${s.counter} ${boardNumber(s.label)}`)
-    .join("  ");
+    .map((s) => `Counter ${s.counter}: #${s.label}`)
+    .join(" · ");
   const servingWords = state.nowServing
     ? `Now serving ${state.nowServing}.`
     : "Nobody called yet.";
@@ -1113,22 +1112,25 @@ function ServingBoard({
           .join(", ")}.`
       : "";
   return (
-    <TokenBoard
-      live
-      top={{
-        left: "NOW SERVING",
-        right: paused ? "PAUSED" : null,
-        rightTone: "dim",
-      }}
-      number={boardNumber(state.nowServing)}
-      numberTone={state.nowServing ? "led" : "dim"}
-      bottom={
-        multi && counters
-          ? { left: "COUNTERS", right: counters }
-          : { left: "WAITING", right: String(waiting) }
-      }
+    <View
+      accessible
+      accessibilityLiveRegion="polite"
       accessibilityLabel={`${servingWords}${counterWords} ${waiting} waiting.${paused ? " The queue is paused." : ""}`}
-    />
+      style={styles.serving}
+    >
+      <ThemedText type="overline" themeColor={paused ? "paused" : "muted"}>
+        {paused ? "Now serving · paused" : "Now serving"}
+      </ThemedText>
+      <ThemedText
+        type="heroNumber"
+        themeColor={state.nowServing ? "onSurface" : "muted"}
+      >
+        {state.nowServing ? `#${state.nowServing}` : "—"}
+      </ThemedText>
+      <ThemedText type="body" themeColor="muted">
+        {multi && counters ? counters : `${waiting} waiting`}
+      </ThemedText>
+    </View>
   );
 }
 
@@ -1212,6 +1214,7 @@ function TokenRow({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  serving: { gap: Spacing.half },
   greyed: { opacity: 0.5, gap: Spacing.twoHalf },
   compact: { paddingTop: Spacing.twoHalf, gap: Spacing.twoHalf },
   centreCard: { alignItems: "center" },

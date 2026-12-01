@@ -2,6 +2,7 @@ import {
   Text as ComposeText,
   DropdownMenu,
   DropdownMenuItem,
+  HorizontalDivider,
   Host,
   RNHostView,
 } from "@expo/ui/jetpack-compose";
@@ -33,9 +34,10 @@ export type OverflowMenuHandle = {
 
 /**
  * An M3 menu anchored to a ⋮ icon button (Jetpack Compose `DropdownMenu`
- * from `@expo/ui`, stable API): `surfaceContainer`, label large items,
- * destructive items in `error`. Picking an item closes the menu, then runs
- * it. For rare actions in a top app bar or on a list row.
+ * from `@expo/ui`, stable API), design guide §3: `surface`, 48 dp items
+ * named by their result, destructive items last, in `error`, after a
+ * divider. Picking an item closes the menu, then runs it. For rare actions
+ * in a top app bar or on a list row.
  */
 export function OverflowMenu({
   items,
@@ -58,6 +60,11 @@ export function OverflowMenu({
   const theme = useTheme();
   const dark = useIsDark();
   const [open, setOpen] = useState(false);
+  // Destructive items go last, after a divider (design guide §3).
+  const ordered = [
+    ...items.filter((i) => !i.destructive),
+    ...items.filter((i) => i.destructive),
+  ];
 
   useImperativeHandle(
     ref,
@@ -74,7 +81,7 @@ export function OverflowMenu({
       <DropdownMenu
         expanded={open}
         onDismissRequest={() => setOpen(false)}
-        color={theme.surfaceContainer}
+        color={theme.surface}
         // Unclipped popups stay attached to their anchor near the screen's
         // bottom edge (edge to edge).
         properties={{ clippingEnabled: false }}
@@ -96,9 +103,17 @@ export function OverflowMenu({
           </RNHostView>
         </DropdownMenu.Trigger>
         <DropdownMenu.Items>
-          {items.map((item) => {
+          {ordered.map((item, i) => {
             const color = item.destructive ? theme.error : theme.onSurface;
-            return (
+            const divider =
+              item.destructive && i > 0 && !ordered[i - 1].destructive;
+            return [
+              divider ? (
+                <HorizontalDivider
+                  key={`divider-${item.label}`}
+                  color={theme.outline}
+                />
+              ) : null,
               <DropdownMenuItem
                 key={item.label}
                 enabled={!item.disabled}
@@ -111,7 +126,7 @@ export function OverflowMenu({
                 <DropdownMenuItem.Text>
                   <ComposeText
                     color={color}
-                    style={{ typography: "labelLarge" }}
+                    style={{ typography: "bodyLarge" }}
                   >
                     {item.label}
                   </ComposeText>
@@ -119,12 +134,12 @@ export function OverflowMenu({
                 {item.selected ? (
                   <DropdownMenuItem.TrailingIcon>
                     <RNHostView matchContents>
-                      <Icon name="check" color="onSurfaceVariant" />
+                      <Icon name="check" color="muted" />
                     </RNHostView>
                   </DropdownMenuItem.TrailingIcon>
                 ) : null}
-              </DropdownMenuItem>
-            );
+              </DropdownMenuItem>,
+            ];
           })}
         </DropdownMenu.Items>
       </DropdownMenu>
