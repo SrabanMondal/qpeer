@@ -81,6 +81,16 @@ export const MapQueue = z.object({
   updatedAt: z.number().int().nullable(),
   /** Tokens at a counter at snapshot time (B19). */
   inService: z.number().int().optional(),
+  // ----- 2026-12-01 (map redesign). Optional: older servers don't send them. -----
+  /** Walk-in join radius around the pin, metres. */
+  joinRadiusM: z.number().int().optional(),
+  /**
+   * "Reserve from home" price in paise; null when reservations are off for
+   * this queue (switched off, or a fee below ₹1).
+   */
+  reserveFeePaise: z.number().int().nullable().optional(),
+  /** Priority Pass price in paise; null when the priority lane is off. */
+  priorityFeePaise: z.number().int().nullable().optional(),
 });
 
 export type MapQueue = z.infer<typeof MapQueue>;
@@ -93,6 +103,11 @@ export const MapBusiness = z.object({
   location: LatLng,
   /** From the business hours, in Asia/Kolkata, at response time. */
   isOpenNow: z.boolean(),
+  /**
+   * 2026-12-01: when the hours next open (epoch ms, IST) while `isOpenNow`
+   * is false; null while open by the hours, or with no hours on any day.
+   */
+  opensAt: z.number().int().nullable().optional(),
   queues: z.array(MapQueue),
   summary: z.object({
     /** People waiting, over all queues. */

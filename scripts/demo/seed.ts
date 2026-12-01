@@ -5,7 +5,7 @@
  *   node scripts/demo/seed.ts --env dev  …        (demo rows only; real data untouched)
  *   node scripts/demo/seed.ts --local             (wrangler dev on 127.0.0.1:8787)
  *
- * Writes 12 businesses across Jammu with queues, pins, hours and owners, plus
+ * Writes 14 businesses across Jammu with queues, pins, hours and owners, plus
  * `--weeks` (4–8) of synthetic analytics and past payments. Idempotent; run
  * `reset.ts` first for a clean slate. `--owner-phone` (repeatable, ≤ 5) makes
  * that account an owner of every demo business: it must have signed in on

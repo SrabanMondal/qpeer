@@ -18,6 +18,8 @@ export const CATEGORY_CHOICES: readonly Choice<BusinessCategory>[] = [
   { value: "lab", label: "Lab" },
   { value: "service_centre", label: "Service centre" },
   { value: "salon", label: "Salon" },
+  { value: "bank", label: "Bank" },
+  { value: "government", label: "Government office" },
   { value: "other", label: "Other" },
 ];
 
@@ -30,6 +32,8 @@ const CATEGORY_ICONS: Record<BusinessCategory, IconName> = {
   lab: "biotech",
   service_centre: "build",
   salon: "content_cut",
+  bank: "account_balance",
+  government: "assured_workload",
   other: "storefront",
 };
 

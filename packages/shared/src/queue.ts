@@ -496,15 +496,55 @@ export const ConsoleState = z.object({
    * hours are not known yet. The console warns 15 min before.
    */
   autoCloseAt: z.number().int().nullable().optional(),
+  /**
+   * Who the next NEXT calls (2026-12-01), at any counter: the same rule
+   * `next` uses (urgent cases, then the priority head when due, then the
+   * regular head, else the priority head). Null when nobody waits or the
+   * queue is closed; while paused it is who NEXT calls after Resume.
+   * Optional: older servers don't send it.
+   */
+  nextCall: z
+    .object({
+      tokenId: z.string(),
+      label: z.string(),
+      lane: TokenClass,
+    })
+    .nullable()
+    .optional(),
 });
 export type ConsoleState = z.infer<typeof ConsoleState>;
 
-/** POST /v1/queues/:id/triage (QUE-11). */
+/** POST /v1/queues/:id/triage (QUE-11, an "urgent case" in the app). */
 export const TriageResponse = z.object({
   token: TokenView,
   console: ConsoleState,
 });
 export type TriageResponse = z.infer<typeof TriageResponse>;
+
+/** Longest name staff can give a person they add (2026-12-01). */
+export const ADD_PERSON_NAME_MAX = 40;
+
+/**
+ * POST /v1/queues/:id/add-person (2026-12-01): staff add someone without a
+ * phone at the end of the regular line. The name is optional (blank = none);
+ * staff see it in the console (as `holderName`, like a customer's name).
+ */
+export const AddPersonBody = z
+  .object({
+    name: z.string().trim().max(ADD_PERSON_NAME_MAX).optional(),
+  })
+  .strict();
+export type AddPersonBody = z.infer<typeof AddPersonBody>;
+
+/**
+ * The new ticket (staff write down `label` and `checkCode`) and the console
+ * after it. `token.method` is `staff`.
+ */
+export const AddPersonResponse = z.object({
+  token: TokenView,
+  console: ConsoleState,
+});
+export type AddPersonResponse = z.infer<typeof AddPersonResponse>;
 
 /**
  * POST /v1/tokens/:id/cancel. `refund`: a refund was started (always false

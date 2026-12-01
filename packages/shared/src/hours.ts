@@ -119,6 +119,26 @@ export function isOpenAt(hours: WeeklyHours, t: number): boolean {
   return hours[day].some((r) => r.from <= time && time < r.to);
 }
 
+/**
+ * When the hours next open after `t` (epoch ms of the start of a range, IST),
+ * for "Opens at 9:00 AM" on a closed place. Null while `t` is inside a range,
+ * and when no day has any range. Looks at most a week ahead (today's later
+ * ranges, then the next 7 days).
+ */
+export function nextOpeningAt(hours: WeeklyHours, t: number): number | null {
+  if (isOpenAt(hours, t)) return null;
+  const today = istDayStart(t);
+  for (let i = 0; i <= 7; i++) {
+    const start = today + i * DAY_MS;
+    const { day } = istLocalTime(start);
+    for (const r of hours[day]) {
+      const at = start + minutesOf(r.from) * 60_000;
+      if (at > t) return at;
+    }
+  }
+  return null;
+}
+
 // ---------- auto-close (B20, INC-047) ----------
 
 /** A queue closes by itself this long after the day's last hours range. */

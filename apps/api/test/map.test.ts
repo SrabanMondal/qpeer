@@ -101,7 +101,12 @@ async function insertBusiness(o: {
   category?: BusinessCategory;
   status?: "active" | "inactive";
   hours?: WeeklyHours;
-  queues?: { status?: "active" | "archived"; snapshot?: SeedSnapshot }[];
+  queues?: {
+    status?: "active" | "archived";
+    snapshot?: SeedSnapshot;
+    /** Stored settings JSON as is (default: `QueueSettings.parse({})`). */
+    settings?: Record<string, unknown>;
+  }[];
 }) {
   const id = crypto.randomUUID();
   const now = new Date(api.clock.t);
@@ -129,7 +134,7 @@ async function insertBusiness(o: {
       businessId: id,
       name: `Q${i + 1}`,
       status: q.status ?? "active",
-      settingsJson: QueueSettings.parse({}),
+      settingsJson: (q.settings ?? QueueSettings.parse({})) as QueueSettings,
       settingsVersion: 1,
       createdAt: new Date(now.getTime() + i),
       updatedAt: now,
@@ -811,6 +816,135 @@ describe("Public queue view: joinRadiusM (deferred from Step 2)", () => {
   });
 });
 
+describe("Map payload for the redesign (2026-12-01)", () => {
+  it("migration 0008 stores the Reserve from home switch on existing queues: on when the fee is ≥ ₹1", async () => {
+    const { reservationsEnabled: _r, ...noSwitch } = QueueSettings.parse({});
+    const { reservationFeePaise: _f, ...noFee } = noSwitch;
+    const biz = await insertBusiness({
+      location: area(18).at(),
+      queues: [
+        { settings: { ...noSwitch, reservationFeePaise: 0 } },
+        { settings: { ...noSwitch, reservationFeePaise: 99 } },
+        { settings: { ...noSwitch, reservationFeePaise: 100 } },
+        { settings: noFee },
+        // Already has the switch: left alone.
+        { settings: { ...noSwitch, reservationsEnabled: false } },
+      ],
+    });
+    const m = env.TEST_MIGRATIONS?.find((x) => x.name.startsWith("0008_"));
+    expect(m).toBeTruthy();
+    for (const q of m?.queries ?? []) await env.DB.prepare(q).run();
+    const rows = await env.DB.prepare(
+      "SELECT settings_json AS s FROM queues WHERE business_id = ? ORDER BY created_at",
+    )
+      .bind(biz.id)
+      .all<{ s: string }>();
+    const parsed = rows.results.map((r) => JSON.parse(r.s));
+    expect(parsed.map((s) => s.reservationsEnabled)).toEqual([
+      false,
+      false,
+      true,
+      true,
+      false,
+    ]);
+    // Nothing else in the JSON changed.
+    expect(parsed[0]).toEqual({
+      ...noSwitch,
+      reservationFeePaise: 0,
+      reservationsEnabled: false,
+    });
+  });
+
+  it("per queue: walk-in radius, Reserve from home price (null when off), Priority Pass price (null when off)", async () => {
+    const a = area(16);
+    const full = (s: Record<string, unknown>) => QueueSettings.parse(s);
+    const { reservationsEnabled: _r, ...noSwitch } = QueueSettings.parse({});
+    const biz = await insertBusiness({
+      location: a.at(),
+      category: "bank",
+      queues: [
+        {
+          settings: full({
+            joinRadiusM: 300,
+            reservationFeePaise: 2500,
+            priorityEnabled: true,
+            priorityFeePaise: 5000,
+          }),
+        },
+        { settings: full({ reservationsEnabled: false }) },
+        // On, but below ₹1: can't be sold (the fee rule).
+        {
+          settings: full({
+            reservationsEnabled: true,
+            reservationFeePaise: 50,
+          }),
+        },
+        // Stored before the switch existed: the fee decides.
+        { settings: { ...noSwitch, reservationFeePaise: 0 } },
+        { settings: { ...noSwitch, reservationFeePaise: 3000 } },
+      ],
+    });
+    const map = await getMap(a.query());
+    const item = map.items.find((b) => b.id === biz.id);
+    expect(item?.category).toBe("bank");
+    expect(
+      item?.queues.map((q) => [
+        q.joinRadiusM,
+        q.reserveFeePaise,
+        q.priorityFeePaise,
+      ]),
+    ).toEqual([
+      [300, 2500, 5000],
+      [150, null, null],
+      [150, null, null],
+      [150, null, null],
+      [150, 3000, null],
+    ]);
+    // Category filter works for the new categories.
+    const banks = await getMap(a.query({ category: "bank" }));
+    expect(banks.items.map((b) => b.id)).toEqual([biz.id]);
+    expect((await getMap(a.query({ category: "government" }))).items).toEqual(
+      [],
+    );
+  });
+
+  it("per business: the next opening time while closed by the hours (IST), else null", async () => {
+    const a = area(17);
+    // Default hours: Mon–Sat 09:00–18:00, Sunday closed.
+    const open = await insertBusiness({ location: a.at(), name: "Office" });
+    const never = await insertBusiness({
+      location: a.at(0.01),
+      name: "No hours",
+      category: "government",
+      hours: {
+        mon: [],
+        tue: [],
+        wed: [],
+        thu: [],
+        fri: [],
+        sat: [],
+        sun: [],
+      },
+    });
+    const opensAt = async (t: number) => {
+      const m = await at(t, () => getMap(a.query()));
+      const by = Object.fromEntries(m.items.map((b) => [b.id, b]));
+      return [by[open.id].opensAt, by[never.id].opensAt];
+    };
+    // 2026-10-15 is a Thursday.
+    expect(await opensAt(ist(2026, 10, 15, 7, 0))).toEqual([
+      ist(2026, 10, 15, 9, 0),
+      null,
+    ]);
+    expect(await opensAt(ist(2026, 10, 15, 10, 0))).toEqual([null, null]);
+    // Saturday evening → Monday 09:00 (Sunday is closed).
+    expect(await opensAt(ist(2026, 10, 17, 18, 0))).toEqual([
+      ist(2026, 10, 19, 9, 0),
+      null,
+    ]);
+  });
+});
+
 describe("Dev map seed", () => {
   const jammuBox = () => {
     const p = new URLSearchParams({
@@ -845,18 +979,18 @@ describe("Dev map seed", () => {
       200,
       SeedResult,
     );
-    expect(first).toEqual({ businesses: 8, queues: 11, created: 8 });
+    expect(first).toEqual({ businesses: 10, queues: 13, created: 10 });
     const again = await expectOk(
       await api.call("POST", "/v1/dev/seed-map", other),
       200,
       SeedResult,
     );
-    expect(again).toEqual({ businesses: 8, queues: 11, created: 0 });
-    expect(await seededCount()).toBe(8);
+    expect(again).toEqual({ businesses: 10, queues: 13, created: 0 });
+    expect(await seededCount()).toBe(10);
     const qCount = await env.DB.prepare(
       "SELECT COUNT(*) AS n FROM queues WHERE id LIKE '5eed0001-%'",
     ).first<{ n: number }>();
-    expect(qCount?.n).toBe(11);
+    expect(qCount?.n).toBe(13);
     const owners = await env.DB.prepare(
       "SELECT DISTINCT user_id FROM business_members WHERE business_id LIKE ?",
     )
@@ -866,7 +1000,7 @@ describe("Dev map seed", () => {
 
     const map = await getMap(jammuBox());
     const demo = map.items.filter((b) => b.id.startsWith(SEED_BUSINESS_PREFIX));
-    expect(demo).toHaveLength(8);
+    expect(demo).toHaveLength(10);
     for (const b of demo) {
       expect(b.name.startsWith(SEED_NAME_PREFIX)).toBe(true);
       expect(b.queues.every((q) => q.isOpen)).toBe(true);
@@ -883,7 +1017,7 @@ describe("Dev map seed", () => {
     await expectOk(
       await api.call("POST", "/v1/dev/unseed-map", owner),
       200,
-      z.object({ businesses: z.literal(8) }),
+      z.object({ businesses: z.literal(10) }),
     );
     expect(await seededCount()).toBe(0);
     const left = await env.DB.prepare(

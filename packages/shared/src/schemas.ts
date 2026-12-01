@@ -55,6 +55,8 @@ export const ErrorCode = z.enum([
   "sold_out",
   /** Step 4: this account or phone already bought a pass here today (PRI-11). */
   "pass_limit",
+  /** 2026-12-01: the queue's "Reserve from home" is switched off. */
+  "reservations_off",
   "invalid_state",
   "too_far",
   "mock_location",

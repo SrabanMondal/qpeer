@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { MIN_ORDER_PAISE } from "./payments";
 import {
   defaultQueueSettings,
   QUEUE_SETTINGS_DEFAULTS,
   QueueSettings,
   QueueSettingsPatch,
+  RESERVATION_MIN_FEE_PAISE,
+  reservationsAvailable,
   TICKET_VALIDITY_PRESETS_MIN,
   ticketValidityLabel,
 } from "./queue-settings";
@@ -13,6 +16,7 @@ describe("QueueSettings", () => {
     expect(defaultQueueSettings()).toEqual({
       joinRadiusM: 150,
       walkinQuotaPct: 50,
+      reservationsEnabled: true,
       reservationFeePaise: 2000,
       priorityEnabled: false,
       priorityFeePaise: 10000,
@@ -128,6 +132,49 @@ describe("PRI-01 / R1 settings", () => {
     expect(QueueSettingsPatch.safeParse({ lateWindowMin: 0 }).success).toBe(
       false,
     );
+  });
+});
+
+describe("Reserve from home switch (2026-12-01)", () => {
+  it("new queues default to on; an explicit switch is kept whatever the fee", () => {
+    expect(QueueSettings.parse({}).reservationsEnabled).toBe(true);
+    expect(
+      QueueSettings.parse({ reservationsEnabled: false }).reservationsEnabled,
+    ).toBe(false);
+    expect(
+      QueueSettings.parse({ reservationsEnabled: true, reservationFeePaise: 0 })
+        .reservationsEnabled,
+    ).toBe(true);
+    expect(QueueSettingsPatch.parse({ reservationsEnabled: false })).toEqual({
+      reservationsEnabled: false,
+    });
+    expect(
+      QueueSettingsPatch.safeParse({ reservationsEnabled: "yes" }).success,
+    ).toBe(false);
+  });
+
+  it("stored settings without the switch: on when the fee is at least ₹1", () => {
+    const { reservationsEnabled: _on, ...stored } = defaultQueueSettings();
+    const on = (fee: number | undefined) =>
+      QueueSettings.parse(
+        fee === undefined ? stored : { ...stored, reservationFeePaise: fee },
+      ).reservationsEnabled;
+    expect(on(2000)).toBe(true);
+    expect(on(100)).toBe(true);
+    expect(on(99)).toBe(false);
+    expect(on(0)).toBe(false);
+    const { reservationFeePaise: _fee, ...noFee } = stored;
+    expect(QueueSettings.parse(noFee).reservationsEnabled).toBe(true);
+  });
+
+  it("is available only when on and the fee is at least ₹1 (the Razorpay minimum)", () => {
+    expect(RESERVATION_MIN_FEE_PAISE).toBe(MIN_ORDER_PAISE);
+    const avail = (reservationsEnabled: boolean, reservationFeePaise: number) =>
+      reservationsAvailable({ reservationsEnabled, reservationFeePaise });
+    expect(avail(true, 2000)).toBe(true);
+    expect(avail(true, 100)).toBe(true);
+    expect(avail(true, 99)).toBe(false);
+    expect(avail(false, 2000)).toBe(false);
   });
 });
 

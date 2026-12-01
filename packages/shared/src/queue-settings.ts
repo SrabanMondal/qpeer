@@ -35,6 +35,11 @@ const settingsFields = {
   joinRadiusM: int(50, 2000),
   /** Share of the queue reserved for walk-ins, percent. */
   walkinQuotaPct: int(0, 100),
+  /**
+   * "Reserve from home" on/off (2026-12-01). Reservations are sold only when
+   * this is on and the fee is at least ₹1 (`reservationsAvailable`).
+   */
+  reservationsEnabled: z.boolean(),
   /** Remote reservation fee (paise). Razorpay needs at least 100 to sell one. */
   reservationFeePaise: int(0, 100_000),
   // ----- Priority Pass + upgrade (decided 2026-10-18, PRI-01; all business-set) -----
@@ -96,6 +101,7 @@ const settingsFields = {
 export const QUEUE_SETTINGS_DEFAULTS = {
   joinRadiusM: 150,
   walkinQuotaPct: 50,
+  reservationsEnabled: true,
   reservationFeePaise: 2000,
   priorityEnabled: false,
   priorityFeePaise: 10000,
@@ -128,10 +134,37 @@ const legacyPerRegular = (v: unknown) =>
 
 const d = QUEUE_SETTINGS_DEFAULTS;
 
+/**
+ * The smallest fee "Reserve from home" can be sold for (₹1): Razorpay's
+ * smallest order, `MIN_ORDER_PAISE` in payments.ts (not imported here: that
+ * file imports this one through queue.ts).
+ */
+export const RESERVATION_MIN_FEE_PAISE = 100;
+
+/**
+ * Settings stored before 2026-12-01 have no `reservationsEnabled`: there a
+ * fee below ₹1 meant "nobody can reserve", so the switch reads as on only
+ * when the fee (or its default) is at least ₹1. New queues get `true` from
+ * the defaults unless they set a fee below ₹1 without the switch.
+ */
+const legacyReservations = (v: unknown) => {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return v;
+  const o = v as Record<string, unknown>;
+  if (o.reservationsEnabled !== undefined) return v;
+  const fee =
+    typeof o.reservationFeePaise === "number"
+      ? o.reservationFeePaise
+      : d.reservationFeePaise;
+  return { ...o, reservationsEnabled: fee >= RESERVATION_MIN_FEE_PAISE };
+};
+
 /** Full settings; missing fields take their defaults (`QueueSettings.parse({})`). */
-export const QueueSettings = z.object({
+const QueueSettingsObject = z.object({
   joinRadiusM: settingsFields.joinRadiusM.default(d.joinRadiusM),
   walkinQuotaPct: settingsFields.walkinQuotaPct.default(d.walkinQuotaPct),
+  reservationsEnabled: settingsFields.reservationsEnabled.default(
+    d.reservationsEnabled,
+  ),
   reservationFeePaise: settingsFields.reservationFeePaise.default(
     d.reservationFeePaise,
   ),
@@ -167,7 +200,25 @@ export const QueueSettings = z.object({
   ),
 });
 
+export const QueueSettings = z.preprocess(
+  legacyReservations,
+  QueueSettingsObject,
+);
+
 export type QueueSettings = z.infer<typeof QueueSettings>;
+
+/**
+ * "Reserve from home" can be sold: the switch is on and the fee is at least
+ * ₹1 (the fee rule). Whether a place is free right now (open, quota) is the
+ * QueueDO's call at order time.
+ */
+export function reservationsAvailable(
+  s: Pick<QueueSettings, "reservationsEnabled" | "reservationFeePaise">,
+): boolean {
+  return (
+    s.reservationsEnabled && s.reservationFeePaise >= RESERVATION_MIN_FEE_PAISE
+  );
+}
 
 /** Partial settings for create/update requests. Unknown keys are rejected. */
 export const QueueSettingsPatch = z.object(settingsFields).partial().strict();

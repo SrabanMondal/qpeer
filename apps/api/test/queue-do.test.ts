@@ -686,6 +686,57 @@ describe("QueueDO timers, outbox and persistence", () => {
     expect((await join(again)).number).toBe(3);
   });
 
+  it("storage v4 (2026-12-01): a v3 Durable Object gains holder_name and reads the reservation switch from its fee", async () => {
+    for (const [fee, on] of [
+      [50, false],
+      [2500, true],
+    ] as const) {
+      const { stub, queueId } = await seedQueue();
+      const t = await join(stub);
+      // Turn this DO back into a v3 one: no column, settings without the switch.
+      await runInDurableObject(stub, (_i: QueueDO, state) => {
+        const sql = state.storage.sql;
+        sql.exec("ALTER TABLE tokens DROP COLUMN holder_name");
+        const s = JSON.parse(
+          String(
+            sql.exec("SELECT value FROM meta WHERE key = 'settings'").one()
+              .value,
+          ),
+        );
+        delete s.reservationsEnabled;
+        s.reservationFeePaise = fee;
+        sql.exec(
+          "UPDATE meta SET value = ? WHERE key = 'settings'",
+          JSON.stringify(s),
+        );
+        sql.exec("UPDATE meta SET value = '3' WHERE key = 'schema_version'");
+      });
+      await evictDurableObject(stub);
+      const again = stubFor(queueId);
+      // The constructor migrated: tokens survive, staff can add a named person.
+      expect((await view(again, t.id)).state).toBe("WAITING");
+      const added = must(await again.addPerson("Ravi"));
+      expect(added.token.label).toBe("2");
+      const settings = await runInDurableObject(
+        again,
+        (_i: QueueDO, state) =>
+          JSON.parse(
+            String(
+              state.storage.sql
+                .exec("SELECT value FROM meta WHERE key = 'settings'")
+                .one().value,
+            ),
+          ) as Record<string, unknown>,
+      );
+      expect(settings.reservationsEnabled).toBe(on);
+      const check = await again.checkPurchase({
+        kind: "reservation",
+        userId: crypto.randomUUID(),
+      });
+      expect(check.ok ? "ok" : check.code).toBe(on ? "ok" : "reservations_off");
+    }
+  });
+
   it("QUE-21: allocation is idempotent by paymentOrderId (also in parallel)", async () => {
     const { stub } = await seedQueue();
     const userId = crypto.randomUUID();
