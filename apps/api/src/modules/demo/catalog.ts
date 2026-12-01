@@ -1,7 +1,7 @@
 import type { BusinessCategory, WeeklyHours } from "@qpeer/shared";
 
 /**
- * The demo city (DEM-01): 12 made-up businesses across Jammu (≈32.73 N,
+ * The demo city (DEM-01): 14 made-up businesses across Jammu (≈32.73 N,
  * 74.86 E) in real neighbourhoods, every category, with queues, pins and
  * hours. Names are invented (no real shop or brand). Ids are fixed and
  * UUID-shaped with the `de30000x-` prefixes, which is how reset finds exactly
@@ -188,5 +188,24 @@ export const DEMO_CATALOG: readonly DemoBusinessSpec[] = [
     lng: 74.9035,
     hours: week([r("09:00", "17:00")]),
     queues: [q("Refill booking", 6, 3)],
+  },
+  // 2026-12-01: the Bank and Government office categories.
+  {
+    name: "Tawi Valley Co-operative Bank",
+    category: "bank",
+    area: "Gandhi Nagar",
+    lat: 32.7128,
+    lng: 74.8548,
+    hours: week([r("10:00", "16:00")], [r("10:00", "13:00")]),
+    queues: [q("Cash counter", 7, 4), q("Loans & accounts", 2, 12)],
+  },
+  {
+    name: "Rail Head Complex Revenue Office",
+    category: "government",
+    area: "Rail Head Complex",
+    lat: 32.7085,
+    lng: 74.8712,
+    hours: week([r("10:00", "17:00")], []),
+    queues: [q("Token counter", 8, 5), q("Certificates", 3, 10)],
   },
 ];

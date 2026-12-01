@@ -845,18 +845,18 @@ describe("Dev map seed", () => {
       200,
       SeedResult,
     );
-    expect(first).toEqual({ businesses: 8, queues: 11, created: 8 });
+    expect(first).toEqual({ businesses: 10, queues: 13, created: 10 });
     const again = await expectOk(
       await api.call("POST", "/v1/dev/seed-map", other),
       200,
       SeedResult,
     );
-    expect(again).toEqual({ businesses: 8, queues: 11, created: 0 });
-    expect(await seededCount()).toBe(8);
+    expect(again).toEqual({ businesses: 10, queues: 13, created: 0 });
+    expect(await seededCount()).toBe(10);
     const qCount = await env.DB.prepare(
       "SELECT COUNT(*) AS n FROM queues WHERE id LIKE '5eed0001-%'",
     ).first<{ n: number }>();
-    expect(qCount?.n).toBe(11);
+    expect(qCount?.n).toBe(13);
     const owners = await env.DB.prepare(
       "SELECT DISTINCT user_id FROM business_members WHERE business_id LIKE ?",
     )
@@ -866,7 +866,7 @@ describe("Dev map seed", () => {
 
     const map = await getMap(jammuBox());
     const demo = map.items.filter((b) => b.id.startsWith(SEED_BUSINESS_PREFIX));
-    expect(demo).toHaveLength(8);
+    expect(demo).toHaveLength(10);
     for (const b of demo) {
       expect(b.name.startsWith(SEED_NAME_PREFIX)).toBe(true);
       expect(b.queues.every((q) => q.isOpen)).toBe(true);
@@ -883,7 +883,7 @@ describe("Dev map seed", () => {
     await expectOk(
       await api.call("POST", "/v1/dev/unseed-map", owner),
       200,
-      z.object({ businesses: z.literal(8) }),
+      z.object({ businesses: z.literal(10) }),
     );
     expect(await seededCount()).toBe(0);
     const left = await env.DB.prepare(

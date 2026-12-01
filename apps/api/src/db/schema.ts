@@ -42,8 +42,17 @@ export const businesses = sqliteTable(
     id: text("id").primaryKey(),
     ownerUserId: text("owner_user_id").notNull(),
     name: text("name").notNull(),
+    // TEXT without a CHECK: new categories need no migration (2026-12-01).
     category: text("category", {
-      enum: ["clinic", "lab", "service_centre", "salon", "other"],
+      enum: [
+        "clinic",
+        "lab",
+        "service_centre",
+        "salon",
+        "bank",
+        "government",
+        "other",
+      ],
     }).notNull(),
     address: text("address").notNull(),
     phone: text("phone"),

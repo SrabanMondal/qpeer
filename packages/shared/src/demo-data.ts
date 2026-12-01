@@ -142,6 +142,17 @@ const WEEKDAY_FACTOR: Record<BusinessCategory, Record<Weekday, number>> = {
     sat: 1.5,
     sun: 1.4,
   },
+  // Banks and offices: Monday rush, quiet Saturday (most close on Sunday).
+  bank: { mon: 1.35, tue: 1.1, wed: 1, thu: 1, fri: 1.1, sat: 0.8, sun: 0.4 },
+  government: {
+    mon: 1.4,
+    tue: 1.15,
+    wed: 1.05,
+    thu: 1,
+    fri: 0.95,
+    sat: 0.7,
+    sun: 0.4,
+  },
   other: { mon: 1.2, tue: 1.05, wed: 1, thu: 1, fri: 1.05, sat: 0.9, sun: 0.6 },
 };
 
@@ -160,7 +171,11 @@ export function demoHourShape(
     if (hour < 19) return 1.15;
     return 0.75;
   }
-  if (category === "other") {
+  if (
+    category === "other" ||
+    category === "bank" ||
+    category === "government"
+  ) {
     if (hour < 10) return 1.0;
     if (hour < 12) return 1.45;
     if (hour < 13) return 1.1;
@@ -192,6 +207,8 @@ const NO_SHOW_BASE: Record<BusinessCategory, number> = {
   lab: 0.06,
   service_centre: 0.07,
   salon: 0.08,
+  bank: 0.04,
+  government: 0.07,
   other: 0.06,
 };
 

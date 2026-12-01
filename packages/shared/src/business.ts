@@ -18,10 +18,25 @@ export const BusinessCategory = z.enum([
   "lab",
   "service_centre",
   "salon",
+  /** 2026-12-01. */
+  "bank",
+  /** 2026-12-01: a government office (RTO, passport seva, municipal desk…). */
+  "government",
   "other",
 ]);
 
 export type BusinessCategory = z.infer<typeof BusinessCategory>;
+
+/** Display label of each category ("Government office"). */
+export const BUSINESS_CATEGORY_LABELS: Record<BusinessCategory, string> = {
+  clinic: "Clinic",
+  lab: "Lab",
+  service_centre: "Service centre",
+  salon: "Salon",
+  bank: "Bank",
+  government: "Government office",
+  other: "Other",
+};
 
 export const BusinessStatus = z.enum(["active", "inactive"]);
 export type BusinessStatus = z.infer<typeof BusinessStatus>;

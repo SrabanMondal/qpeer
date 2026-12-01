@@ -21,7 +21,7 @@ import { initQueueDO } from "../business/service";
 import { queueStub, unwrap } from "../queue/do-client";
 
 /**
- * Dev map seed (Step 3): ~8 listed demo businesses around Jammu so the map can
+ * Dev map seed (Step 3): 10 listed demo businesses around Jammu so the map can
  * be tried before the Step 5 demo seed. Ids are deterministic UUID-shaped
  * strings with a fixed prefix, which is how unseed finds exactly them.
  */
@@ -158,6 +158,25 @@ const SEED: SeedBusiness[] = [
     lng: 74.865,
     hours: allDays("08:00", "22:00"),
     queues: [["Haircut", 2]],
+  },
+  // 2026-12-01: the Bank and Government office categories.
+  {
+    name: "Gandhi Nagar Savings Bank",
+    category: "bank",
+    area: "Gandhi Nagar",
+    lat: 32.7125,
+    lng: 74.855,
+    hours: defaultWeeklyHours(),
+    queues: [["Cash counter", 3]],
+  },
+  {
+    name: "Rail Head Revenue Office",
+    category: "government",
+    area: "Rail Head Complex",
+    lat: 32.7085,
+    lng: 74.871,
+    hours: defaultWeeklyHours(),
+    queues: [["Token counter", 4]],
   },
 ];
 

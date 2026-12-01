@@ -264,7 +264,15 @@ describe("Demo seed, history and reset (DEM-01…05)", () => {
     });
     const cats = new Set(DEMO_CATALOG.map((b) => b.category));
     expect(cats).toEqual(
-      new Set(["clinic", "lab", "service_centre", "salon", "other"]),
+      new Set([
+        "clinic",
+        "lab",
+        "service_centre",
+        "salon",
+        "bank",
+        "government",
+        "other",
+      ]),
     );
     for (const b of DEMO_CATALOG) {
       expect(Math.abs(b.lat - 32.73)).toBeLessThan(0.08);
