@@ -9,22 +9,20 @@ import {
   View,
 } from "react-native";
 
+import { PlainSection } from "@/components/plain-section";
 import { ThemedText } from "@/components/themed-text";
 import {
   Button,
-  Card,
   ConfirmDialog,
   ErrorState,
-  Icon,
   InfoRow,
   ListItem,
   LoadingState,
   ModeSwitch,
   Screen,
-  SectionHeader,
   TextField,
 } from "@/components/ui";
-import { Radius, RIPPLE_ALPHA, Spacing } from "@/constants/theme";
+import { RIPPLE_ALPHA, Spacing, Target } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { useDevMapSeed, useUpdateMe } from "@/lib/api";
 import { authErrorMessage, providerOf, useAuth } from "@/lib/auth";
@@ -38,7 +36,7 @@ import { useBackPressGuard } from "@/lib/unsaved-changes";
 function validateDisplayName(name: string): FieldErrors {
   return DisplayName.safeParse(name).success
     ? {}
-    : { name: "Enter a name of 1 to 60 characters." };
+    : { name: "Enter a name of 1 to 60 letters." };
 }
 
 const PROVIDER_LABELS: Record<string, string> = {
@@ -55,9 +53,9 @@ function signInMethod(provider: string): string {
 }
 
 /**
- * IDN-06 profile, IDN-08 mode switch, sign in/out. Job: switch mode, check
- * or change the name, reach payments, sign in or out. Developer tools only
- * in dev builds.
+ * IDN-06 profile, IDN-08 mode switch, sign in/out (guide §4.5, plain
+ * utility). Job: switch mode, check or change the name, reach payments,
+ * sign in or out. Developer tools only in dev builds.
  */
 export default function ProfileTab() {
   const router = useRouter();
@@ -89,6 +87,7 @@ export default function ProfileTab() {
     try {
       await updateMe.mutateAsync({ displayName: name.trim() });
       setEditingName(false);
+      showToast({ title: "Name saved", tone: "success" });
     } catch (e) {
       nameForm.showErrors({ name: errorText(e) });
     }
@@ -108,7 +107,7 @@ export default function ProfileTab() {
       goHome("customer");
     } catch (e) {
       showToast({
-        title: "Sign out failed",
+        title: "Could not sign out",
         message: authErrorMessage(e),
         tone: "danger",
       });
@@ -125,8 +124,14 @@ export default function ProfileTab() {
         void me.refetch();
       }}
     >
-      <SectionHeader title="Mode" />
-      <Card>
+      <PlainSection
+        title="Mode"
+        sub={
+          registered
+            ? undefined
+            : "Business mode needs an account. Turning it on asks you to sign in first."
+        }
+      >
         <View style={styles.switchRow}>
           <ModeSwitch
             mode={mode}
@@ -137,144 +142,141 @@ export default function ProfileTab() {
           />
           {switching ? (
             <ActivityIndicator
-              color={theme.primary}
+              color={theme.action}
               accessibilityLabel="Switching mode"
             />
           ) : null}
         </View>
-        {registered ? null : (
-          <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
-            Business mode needs an account. Turning it on asks you to sign in
-            first.
-          </ThemedText>
-        )}
-      </Card>
+      </PlainSection>
 
-      <SectionHeader title="You" />
-      {me.isError && !profile ? (
-        <ErrorState
-          title="Could not load your profile"
-          error={me.error}
-          onRetry={() => me.refetch()}
-          retrying={me.isFetching}
-        />
-      ) : !profile ? (
-        <LoadingState />
-      ) : (
-        <Card>
-          {editingName ? (
-            <View style={styles.gap}>
-              <TextField
-                label="Display name"
-                value={name}
-                onChangeText={(v) => {
-                  setName(v);
-                  nameForm.revalidate(v, "name");
-                }}
-                error={nameForm.errors.name}
-                autoFocus
-                maxLength={60}
-                autoCapitalize="words"
-                returnKeyType="done"
-                onSubmitEditing={saveName}
-              />
-              <View style={styles.editActions}>
-                <Button
-                  title="Cancel"
-                  variant="text"
-                  onPress={() => setEditingName(false)}
-                  disabled={updateMe.isPending}
-                />
-                <Button
-                  title="Save name"
-                  onPress={saveName}
-                  loading={updateMe.isPending}
-                />
-              </View>
-            </View>
-          ) : (
-            <Pressable
-              onPress={startEditName}
-              accessibilityRole="button"
-              accessibilityLabel={`Name: ${profile.displayName ?? "not set"}. Edit name`}
-              android_ripple={{ color: theme.onSurface, alpha: RIPPLE_ALPHA }}
-              style={styles.nameRow}
-            >
-              <View style={styles.flex}>
-                <InfoRow
-                  label="Name"
-                  value={profile.displayName ?? "Not set"}
-                />
-              </View>
-              <Icon name="edit" color="onSurfaceVariant" />
-            </Pressable>
-          )}
-          {profile.email ? (
-            <InfoRow label="Email" value={profile.email} />
-          ) : null}
-          {profile.phone ? (
-            <InfoRow label="Phone" value={profile.phone} />
-          ) : null}
-          <InfoRow
-            label="Signed in with"
-            value={signInMethod(providerOf(user))}
+      <PlainSection title="You">
+        {me.isError && !profile ? (
+          <ErrorState
+            title="Could not load your profile"
+            error={me.error}
+            onRetry={() => me.refetch()}
+            retrying={me.isFetching}
           />
-        </Card>
-      )}
+        ) : !profile ? (
+          <LoadingState />
+        ) : (
+          <View>
+            {editingName ? (
+              <View style={styles.gap}>
+                <TextField
+                  label="Your name"
+                  value={name}
+                  onChangeText={(v) => {
+                    setName(v);
+                    nameForm.revalidate(v, "name");
+                  }}
+                  error={nameForm.errors.name}
+                  autoFocus
+                  maxLength={60}
+                  autoCapitalize="words"
+                  returnKeyType="done"
+                  onSubmitEditing={saveName}
+                  hint="Staff see it in their console when you join."
+                />
+                <View style={styles.editActions}>
+                  <Button
+                    title="Cancel"
+                    variant="link"
+                    onPress={() => setEditingName(false)}
+                    disabled={updateMe.isPending}
+                  />
+                  <Button
+                    title="Save name"
+                    onPress={saveName}
+                    loading={updateMe.isPending}
+                  />
+                </View>
+              </View>
+            ) : (
+              <Pressable
+                onPress={startEditName}
+                accessibilityRole="button"
+                accessibilityLabel={`Name: ${profile.displayName ?? "not set"}. Edit name`}
+                android_ripple={{ color: theme.onSurface, alpha: RIPPLE_ALPHA }}
+                style={[styles.nameRow, { borderBottomColor: theme.outline }]}
+              >
+                <View style={styles.flex}>
+                  <ThemedText type="small" themeColor="muted">
+                    Name
+                  </ThemedText>
+                  <ThemedText type="bodyStrong">
+                    {profile.displayName ?? "Not set"}
+                  </ThemedText>
+                </View>
+                <ThemedText type="bodyStrong" style={styles.underline}>
+                  Edit
+                </ThemedText>
+              </Pressable>
+            )}
+            {profile.email ? (
+              <InfoRow label="Email" value={profile.email} />
+            ) : null}
+            {profile.phone ? (
+              <InfoRow label="Phone" value={profile.phone} />
+            ) : null}
+            <InfoRow
+              label="Signed in with"
+              value={signInMethod(providerOf(user))}
+            />
+          </View>
+        )}
+      </PlainSection>
 
-      <SectionHeader title="Payments" />
-      <ListItem
-        icon="receipt_long"
-        title="My payments"
-        subtitle={
-          user?.isAnonymous
-            ? "Sign in to reserve or buy a Priority Pass"
-            : "Reservations, passes, refunds"
-        }
-        onPress={() => router.push("/payments" as Href)}
-      />
+      <PlainSection title="Payments">
+        <ListItem
+          icon="receipt_long"
+          title="My payments"
+          subtitle={
+            user?.isAnonymous
+              ? "Sign in to reserve or buy a Priority Pass"
+              : "Reservations, passes, refunds"
+          }
+          onPress={() => router.push("/payments" as Href)}
+        />
+      </PlainSection>
 
       {Platform.OS === "android" ? (
-        <>
-          <SectionHeader title="Alerts" />
+        <PlainSection title="Alerts">
           <ListItem
             icon="battery_saver"
             title="Alerts and battery"
             subtitle="Let Qpeer run in the background so alerts arrive on time"
             onPress={() => void openBatterySettings()}
           />
-        </>
+        </PlainSection>
       ) : null}
 
-      <SectionHeader title="Account" />
-      {user?.isAnonymous ? (
-        <Button
-          title="Sign in"
-          icon="login"
-          onPress={() => router.push("/sign-in")}
-        />
-      ) : user ? (
-        <Button
-          title="Sign out"
-          icon="logout"
-          variant="danger-tonal"
-          onPress={onSignOut}
-          loading={signingOut}
-        />
-      ) : null}
-
-      {profile ? (
-        <>
-          <SectionHeader title="About this account" />
-          <Card tone="surfaceContainerLow">
-            <InfoRow label="User ID" value={profile.id} selectable />
-          </Card>
-        </>
-      ) : null}
+      <PlainSection title="Account">
+        {user?.isAnonymous ? (
+          <Button
+            title="Sign in"
+            icon="login"
+            size="large"
+            onPress={() => router.push("/sign-in")}
+          />
+        ) : user ? (
+          <View style={styles.start}>
+            <Button
+              title="Sign out"
+              icon="logout"
+              variant="danger"
+              onPress={onSignOut}
+              loading={signingOut}
+            />
+          </View>
+        ) : null}
+        {profile ? (
+          <InfoRow label="User ID" value={profile.id} selectable />
+        ) : null}
+      </PlainSection>
 
       {__DEV__ ? (
-        <>
-          <SectionHeader title="Developer" />
+        <PlainSection title="Developer">
           <ListItem
             icon="map"
             title="Map check"
@@ -282,7 +284,7 @@ export default function ProfileTab() {
             onPress={() => router.push("/map-check")}
           />
           <DemoMapTools />
-        </>
+        </PlainSection>
       ) : null}
     </Screen>
   );
@@ -356,7 +358,7 @@ function DemoMapTools() {
 }
 
 const styles = StyleSheet.create({
-  gap: { gap: Spacing.two },
+  gap: { gap: Spacing.two, paddingBottom: Spacing.two },
   switchRow: { flexDirection: "row", alignItems: "center", gap: Spacing.two },
   editActions: {
     flexDirection: "row",
@@ -367,11 +369,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: Spacing.two,
-    minHeight: 48,
-    marginHorizontal: -Spacing.two,
-    paddingHorizontal: Spacing.two,
-    borderRadius: Radius.sm,
-    overflow: "hidden",
+    minHeight: Target.primary,
+    paddingVertical: Spacing.two,
+    borderBottomWidth: 1,
   },
+  underline: { textDecorationLine: "underline" },
+  start: { alignItems: "flex-start" },
   flex: { flex: 1 },
 });
