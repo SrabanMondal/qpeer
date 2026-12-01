@@ -1,5 +1,6 @@
 import { Stack, useLocalSearchParams } from "expo-router";
 import type { ReactNode } from "react";
+import { View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import {
@@ -56,16 +57,18 @@ export default function BusinessPaymentsScreen() {
   } else {
     body = (
       <>
-        <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+        <ThemedText type="small" themeColor="muted">
           Walk-ins pay you directly, outside Qpeer.
         </ThemedText>
-        {items.map((p) => (
-          <PaymentRow key={p.id} payment={p} showBusiness={false} />
-        ))}
+        <View>
+          {items.map((p) => (
+            <PaymentRow key={p.id} payment={p} showBusiness={false} />
+          ))}
+        </View>
         {payments.hasNextPage ? (
           <Button
             title="Show older payments"
-            variant="tonal"
+            variant="outlined"
             loading={payments.isFetchingNextPage}
             onPress={() => void payments.fetchNextPage()}
             needsNetwork
