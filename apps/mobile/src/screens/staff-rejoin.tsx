@@ -13,31 +13,32 @@ import { Spacing } from "@/constants/theme";
 import { ApiError, useStaffRejoin } from "@/lib/api";
 import { errorText } from "@/lib/error-messages";
 import { useOffline } from "@/lib/network";
-import { peopleAheadText } from "@/lib/queue-format";
 import { showToast } from "@/lib/toast";
+import { shownLabel } from "@/screens/console-parts";
 
 type Errors = { label?: string; code?: string };
 
 /** Text for a staff rejoin error (R2: no match → 404; once only → 409). */
-export function staffRejoinError(e: unknown): string {
+export function staffRejoinError(e: unknown, label?: string): string {
   if (e instanceof ApiError) {
     if (e.code === "not_found") {
-      return "No missed ticket matches this number and check code. Check both with the customer, or add them as a new walk-in.";
+      return `No missed ticket ${label ? `${shownLabel(label)} ` : ""}has this code. Check the code with the customer, or ask them to scan your QR and join again.`;
     }
     if (e.code === "invalid_state") {
-      return "This ticket can't rejoin: it isn't missed, or it already rejoined once.";
+      return "This ticket can't rejoin: it didn't miss its turn, or it already rejoined once. Ask them to scan your QR and join again.";
     }
-    if (e.code === "queue_closed") return "The queue is closed.";
+    if (e.code === "queue_closed") {
+      return "The queue is closed. Open it first, then put them back in line.";
+    }
   }
   return errorText(e);
 }
 
 /**
- * R2 / QUE-29 "Rejoin for customer" as an M3 bottom sheet: after a missed
- * turn, staff type the ticket number + its 4-character check code (when
- * the customer's phone is dead), or scan the ticket QR from "Verify a
- * ticket". Same once-only and position rule as "I'm here"; staff never pick
- * the position. Swipe down, Back or the scrim closes it.
+ * ⋮ → Rejoin a ticket by number (R2 / QUE-29, console-5): a phone died, so
+ * staff type the ticket number and the 4-letter check code under it, or
+ * scan the ticket instead. Same once-only and place rule as "I'm here";
+ * staff never pick the place. Swipe down, Back or the scrim closes it.
  */
 export function StaffRejoinSheet({
   visible,
@@ -48,13 +49,13 @@ export function StaffRejoinSheet({
 }: {
   visible: boolean;
   queueId: string;
-  /** Pre-filled from a row of the Missed list; null for a blank form. */
+  /** Pre-filled from a missed-turn row; null for a blank form. */
   prefill: ConsoleToken | null;
   onClose: () => void;
   onScan: () => void;
 }) {
   return (
-    <Sheet visible={visible} onDismiss={onClose} title="Rejoin for customer">
+    <Sheet visible={visible} onDismiss={onClose}>
       <StaffRejoinForm
         // A fresh form for each row (or the blank form).
         key={prefill?.id ?? "blank"}
@@ -86,29 +87,30 @@ function StaffRejoinForm({
   const [label, setLabel] = useState(prefill?.label ?? "");
   const [code, setCode] = useState("");
   const [errors, setErrors] = useState<Errors>({});
-  const [failure, setFailure] = useState<string | null>(null);
+  const parsed = parseTokenLabel(label);
+  const shown = parsed ? shownLabel(label.trim().toUpperCase()) : null;
 
   const submit = async () => {
     const next: Errors = {};
     if (!parseTokenLabel(label))
       next.label = "Enter the ticket number, e.g. 14 or P3.";
     if (!normalizeCheckCode(code)) {
-      next.code = `Enter the ${CHECK_CODE_LENGTH}-character check code under the number, e.g. K7P2.`;
+      next.code = `Enter the ${CHECK_CODE_LENGTH}-letter check code under the number, e.g. K7P2.`;
     }
     setErrors(next);
-    setFailure(null);
     if (next.label || next.code) return;
+    const clean = label.trim().toUpperCase();
     try {
       const r = await rejoin.mutateAsync({
-        label: label.trim().toUpperCase(),
+        label: clean,
         checkCode: code.trim().toUpperCase(),
       });
       const t = r.token;
       showToast({
-        title: `#${t.label} is back in the line`,
+        title: `${shownLabel(t.label)} is back in line`,
         message:
           t.state === "WAITING"
-            ? `${peopleAheadText(t.peopleAhead, t.peopleAheadHigh)} ahead of them.`
+            ? `${t.peopleAhead === 1 ? "1 person is" : `${t.peopleAhead} people are`} before them.`
             : undefined,
         tone: "success",
       });
@@ -116,18 +118,21 @@ function StaffRejoinForm({
       setCode("");
       onDone();
     } catch (e) {
-      setFailure(staffRejoinError(e));
+      // The error sits under the field it is about, with the way out.
+      setErrors({ code: staffRejoinError(e, clean) });
     }
   };
 
   return (
     <View style={styles.form}>
-      <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
-        For a missed ticket whose phone is dead: ask for the number and the
-        check code under it. The ticket goes back in by the rejoin rule, once.
+      <ThemedText type="question" accessibilityRole="header">
+        Which ticket missed its turn?
+      </ThemedText>
+      <ThemedText type="body" themeColor="muted">
+        {`Ask for the number and the ${CHECK_CODE_LENGTH}-letter check code under it. A ticket can rejoin once.`}
       </ThemedText>
       <View style={styles.fields}>
-        <View style={styles.field}>
+        <View style={styles.number}>
           <TextField
             label="Ticket number"
             value={label}
@@ -142,7 +147,7 @@ function StaffRejoinForm({
             error={errors.label}
           />
         </View>
-        <View style={styles.field}>
+        <View style={styles.code}>
           <TextField
             label="Check code"
             value={code}
@@ -158,31 +163,31 @@ function StaffRejoinForm({
           />
         </View>
       </View>
-      {failure ? (
-        <ThemedText type="bodyMedium" themeColor="error">
-          {failure}
-        </ThemedText>
-      ) : null}
       <Button
-        title="Rejoin for customer"
+        title={shown ? `Put ${shown} back in line` : "Put them back in line"}
         size="large"
         icon="restart_alt"
         loading={rejoin.isPending}
         disabled={offline}
+        needsNetwork
         onPress={() => void submit()}
       />
-      <Button
-        title="Scan their ticket instead"
-        variant="text"
-        icon="qr_code_scanner"
-        onPress={onScan}
-      />
+      <View style={styles.centre}>
+        <Button
+          title="Scan their ticket instead"
+          variant="link"
+          icon="qr_code_scanner"
+          onPress={onScan}
+        />
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  form: { gap: Spacing.twoHalf },
+  form: { gap: Spacing.three },
   fields: { flexDirection: "row", flexWrap: "wrap", gap: Spacing.twoHalf },
-  field: { flexGrow: 1, flexBasis: 120 },
+  number: { flexGrow: 1, flexBasis: 110 },
+  code: { flexGrow: 2, flexBasis: 160 },
+  centre: { alignItems: "center" },
 });

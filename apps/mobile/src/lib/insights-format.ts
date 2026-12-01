@@ -97,7 +97,7 @@ export function kpis(t: AnalyticsTotals, p: AnalyticsTotals, range: number) {
     },
     {
       key: "noshow",
-      label: "No-shows",
+      label: "Didn't come",
       value: pctText(t.noShowPct),
       delta: deltaLine(t.noShowPct, p.noShowPct, {
         unit: "pct",
@@ -168,7 +168,7 @@ export function eventTitle(e: EarningsEvent): string {
   const kind = PAYMENT_KIND_LABELS[e.paymentKind];
   if (e.kind === "capture") return `${kind} paid`;
   if (e.kind === "refund") return `${kind} refunded`;
-  return `${kind}: no-show, fee kept`;
+  return `${kind}: didn't come, fee kept`;
 }
 
 /** Signed money text: "+₹20", "−₹20", "₹0". */

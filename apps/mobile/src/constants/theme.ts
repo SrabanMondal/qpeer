@@ -131,8 +131,6 @@ function legacyRoles(c: Base) {
     secondaryContainer: c.surfaceHigh,
     /** @deprecated use `onSurface` */
     onSecondaryContainer: c.onSurface,
-    /** @deprecated use `you` */
-    tertiary: c.you,
     /** @deprecated use `youSoft` */
     tertiaryContainer: c.youSoft,
     /** @deprecated use `onSurface` */
@@ -151,16 +149,6 @@ function legacyRoles(c: Base) {
     surfaceContainerHighest: c.surfaceHigh,
     /** @deprecated use `muted` */
     onSurfaceVariant: c.muted,
-    /** @deprecated use `outline` */
-    outlineVariant: c.outline,
-    /** @deprecated use `inverse` */
-    inverseSurface: c.inverse,
-    /** @deprecated use `onInverse` */
-    inverseOnSurface: c.onInverse,
-    /** @deprecated use `inverseAction` */
-    inversePrimary: c.inverseAction,
-    /** @deprecated use `scrim` */
-    shadow: c.scrim,
   };
 }
 
@@ -251,16 +239,6 @@ const roles = {
 
   // ----- Transition names (Material 3 roles) for screens not yet redone
   // (part B). Each is Mukta at the nearest new size; part B removes them.
-  /** @deprecated use `heroNumber` */
-  displayLarge: { ...w800, ...tabular, fontSize: 57, lineHeight: 64 },
-  /** @deprecated use `hero` */
-  displayMedium: { ...w800, ...tabular, fontSize: 44, lineHeight: 48 },
-  /** @deprecated use `heroLong` */
-  displaySmall: { ...w800, fontSize: 36, lineHeight: 42 },
-  /** @deprecated use `question` */
-  headlineLarge: { ...w800, fontSize: 32, lineHeight: 38 },
-  /** @deprecated use `question` */
-  headlineMedium: { ...w800, fontSize: 28, lineHeight: 34 },
   /** @deprecated use `count` */
   headlineSmall: { ...w800, fontSize: 24, lineHeight: 30 },
   /** @deprecated use `title` */
@@ -279,12 +257,8 @@ const roles = {
   labelLarge: { ...w600, fontSize: 14, lineHeight: 19 },
   /** @deprecated use `smallStrong` */
   labelMedium: { ...w600, fontSize: 13, lineHeight: 17 },
-  /** @deprecated use `overline` */
-  labelSmall: { ...w600, fontSize: 12, lineHeight: 16 },
   /** @deprecated use `count` */
   figure: { ...w800, ...tabular, fontSize: 22, lineHeight: 28 },
-  /** @deprecated use `title` */
-  appTitle: { ...w600, fontSize: 20, lineHeight: 26 },
 } as const satisfies Record<string, TextStyle>;
 
 export const Type = roles;
@@ -309,8 +283,6 @@ export const Radius = {
   tag: 8,
   // ----- Transition names (part B removes them) -----
   /** @deprecated use `tag` */
-  xs: 4,
-  /** @deprecated use `tag` */
   sm: 8,
   /** @deprecated use `field` */
   md: 12,
@@ -318,8 +290,6 @@ export const Radius = {
   lg: 16,
   /** @deprecated use `panel` */
   card: 20,
-  /** @deprecated use `field` */
-  input: 12,
 } as const;
 
 /**
@@ -351,8 +321,6 @@ export const RIPPLE_ALPHA = 0.1;
 
 /** Disabled controls: 38 % opacity (design guide §3), the reason shown next to the cause. */
 export const DISABLED_ALPHA = 0.38;
-/** @deprecated use `DISABLED_ALPHA` on the whole control */
-export const DISABLED_CONTAINER_ALPHA = 0.1;
 /** @deprecated use `DISABLED_ALPHA` on the whole control */
 export const DISABLED_CONTENT_ALPHA = 0.38;
 

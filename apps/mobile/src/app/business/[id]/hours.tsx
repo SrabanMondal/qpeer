@@ -21,6 +21,7 @@ import {
   Screen,
   type ScreenHandle,
   ThemedSwitch,
+  TimeText,
 } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
 import { useBusiness, useUpdateBusiness } from "@/lib/api";
@@ -226,10 +227,10 @@ function DayEditor({
     <Card>
       <View style={styles.dayHeader}>
         <View style={styles.dayTitle}>
-          <ThemedText type="titleMedium">{label}</ThemedText>
-          <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+          <ThemedText type="bodyStrong">{label}</ThemedText>
+          <TimeText type="small" themeColor="muted">
             {open ? formatDay(ranges) : "Closed"}
-          </ThemedText>
+          </TimeText>
           {isToday ? <Badge label="Today" tone="neutral" /> : null}
         </View>
         <ThemedSwitch
@@ -260,11 +261,11 @@ function DayEditor({
               />
             </View>
             {fromError || toError ? (
-              <ThemedText type="bodySmall" themeColor="error">
+              <ThemedText type="small" themeColor="error">
                 {fromError ?? toError}
               </ThemedText>
             ) : (
-              <ThemedText type="bodySmall" themeColor="onSurfaceVariant">
+              <ThemedText type="small" themeColor="muted">
                 HH:MM on the 24-hour clock (17:30 = 5:30 PM), or use − and +.
               </ThemedText>
             )}
@@ -285,7 +286,7 @@ function DayEditor({
       {open && ranges.length < MAX_RANGES ? (
         <Button
           title="Add time range"
-          variant="tonal"
+          variant="outlined"
           icon="add"
           accessibilityLabel={`Add a time range on ${label}`}
           onPress={() => onChange([...ranges, nextRange(ranges)])}

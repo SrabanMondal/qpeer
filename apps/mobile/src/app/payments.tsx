@@ -1,5 +1,6 @@
 import { Stack, useRouter } from "expo-router";
 import type { ReactNode } from "react";
+import { View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import {
@@ -68,29 +69,31 @@ export default function MyPaymentsScreen() {
   } else {
     body = (
       <>
-        <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+        <ThemedText type="small" themeColor="muted">
           Test mode: no real money moves in this version. Refunds take 5–7 days
           to reach a real account.
         </ThemedText>
-        {items.map((p) => (
-          <PaymentRow
-            key={p.id}
-            payment={p}
-            onPress={
-              p.tokenId
-                ? () =>
-                    router.push({
-                      pathname: "/token/[id]",
-                      params: { id: p.tokenId ?? "" },
-                    })
-                : undefined
-            }
-          />
-        ))}
+        <View>
+          {items.map((p) => (
+            <PaymentRow
+              key={p.id}
+              payment={p}
+              onPress={
+                p.tokenId
+                  ? () =>
+                      router.push({
+                        pathname: "/token/[id]",
+                        params: { id: p.tokenId ?? "" },
+                      })
+                  : undefined
+              }
+            />
+          ))}
+        </View>
         {payments.hasNextPage ? (
           <Button
             title="Show older payments"
-            variant="tonal"
+            variant="outlined"
             loading={payments.isFetchingNextPage}
             onPress={() => void payments.fetchNextPage()}
             needsNetwork
