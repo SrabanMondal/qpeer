@@ -23,6 +23,7 @@ const API_MESSAGES: Record<ErrorCode, string> = {
   sold_out: "Priority Passes are sold out for today. Try again tomorrow.",
   pass_limit:
     "Only one Priority Pass per person and per phone, per queue, each day. You or this phone already have one here today.",
+  reservations_off: "This queue does not take reservations from home.",
   invalid_state: "That is not possible right now.",
   too_far: "You are too far from the business to join as a walk-in.",
   mock_location: "Turn off mock location to join.",
