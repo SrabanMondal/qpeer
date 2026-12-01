@@ -2,7 +2,7 @@ import { Pressable, StyleSheet } from "react-native";
 
 import { Icon, type IconName } from "@/components/ui/icon";
 import {
-  DISABLED_CONTENT_ALPHA,
+  DISABLED_ALPHA,
   RIPPLE_ALPHA,
   type ThemeColor,
   withAlpha,
@@ -19,7 +19,7 @@ export function IconButton({
   onPress,
   onLongPress,
   accessibilityLabel,
-  color = "onSurfaceVariant",
+  color = "muted",
   disabled = false,
 }: {
   icon: IconName;
@@ -49,9 +49,7 @@ export function IconButton({
       <Icon
         name={icon}
         colorValue={
-          disabled
-            ? withAlpha(theme.onSurface, DISABLED_CONTENT_ALPHA)
-            : theme[color]
+          disabled ? withAlpha(theme.onSurface, DISABLED_ALPHA) : theme[color]
         }
       />
     </Pressable>

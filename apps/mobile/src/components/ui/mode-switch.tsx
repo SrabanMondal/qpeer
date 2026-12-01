@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import {
-  DISABLED_CONTENT_ALPHA,
+  DISABLED_ALPHA,
   Radius,
   RIPPLE_ALPHA,
   Spacing,
@@ -17,7 +17,7 @@ const KNOB_OFF = 16;
 
 /**
  * Customer ↔ Business toggle with the caption "Business / Customer" (§3).
- * Drawn like an M3 switch: on = `primary` track, knob right (Business);
+ * Drawn like an M3 switch: on = `action` (ink) track, knob right (Business);
  * off = outlined track with a small `outline` knob. The whole control is a
  * 48 dp target with a ripple (no hitSlop).
  *
@@ -47,15 +47,15 @@ export function ModeSwitch({
       accessibilityLabel="Business mode"
       accessibilityState={{ checked: on, disabled }}
       android_ripple={{ color: theme.onSurface, alpha: RIPPLE_ALPHA }}
-      style={[styles.wrap, disabled && { opacity: DISABLED_CONTENT_ALPHA }]}
+      style={[styles.wrap, disabled && { opacity: DISABLED_ALPHA }]}
     >
       <View
         style={[
           styles.track,
           on
-            ? { backgroundColor: theme.primary, borderColor: theme.primary }
+            ? { backgroundColor: theme.action, borderColor: theme.action }
             : {
-                backgroundColor: theme.surfaceContainerHighest,
+                backgroundColor: theme.surfaceHigh,
                 borderColor: theme.outline,
               },
           { alignItems: on ? "flex-end" : "flex-start" },
@@ -68,14 +68,14 @@ export function ModeSwitch({
               width: knob,
               height: knob,
               marginHorizontal: on ? 2 : 6,
-              backgroundColor: on ? theme.onPrimary : theme.outline,
+              backgroundColor: on ? theme.onAction : theme.outline,
             },
           ]}
         />
       </View>
       <ThemedText
-        type="labelLarge"
-        themeColor="onSurfaceVariant"
+        type="smallStrong"
+        themeColor="muted"
         numberOfLines={1}
         maxFontSizeMultiplier={compact ? 1.2 : undefined}
       >

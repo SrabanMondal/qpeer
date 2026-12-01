@@ -13,27 +13,15 @@ const TONE: Record<
   StatusTone,
   { fill: ThemeColor; on: ThemeColor; icon: IconName }
 > = {
-  active: {
-    fill: "tertiaryContainer",
-    on: "onTertiaryContainer",
-    icon: "check_circle",
-  },
-  paused: {
-    fill: "primaryContainer",
-    on: "onPrimaryContainer",
-    icon: "pause_circle",
-  },
-  closed: {
-    fill: "surfaceContainerHighest",
-    on: "onSurfaceVariant",
-    icon: "do_not_disturb_on",
-  },
+  active: { fill: "youSoft", on: "onSurface", icon: "check_circle" },
+  paused: { fill: "pausedSoft", on: "paused", icon: "pause_circle" },
+  closed: { fill: "surfaceHigh", on: "muted", icon: "do_not_disturb_on" },
 };
 
 /**
- * Status strip (§3): a tonal container with an icon, a title and a detail
- * line. Green (tertiary) = active, amber (primary container) = paused or
- * needs attention, grey = off/closed.
+ * Status strip (design guide §2 colours): a soft panel with an icon, a
+ * title and a detail line. `youSoft` = active, amber `pausedSoft` = paused
+ * or needs attention, grey = off/closed.
  */
 export function StatusBanner({
   tone,
@@ -55,11 +43,11 @@ export function StatusBanner({
     >
       <Icon name={look.icon} size={24} color={look.on} />
       <View style={styles.text}>
-        <ThemedText type="titleMedium" themeColor={look.on}>
+        <ThemedText type="bodyStrong" themeColor={look.on}>
           {title}
         </ThemedText>
         {detail ? (
-          <ThemedText type="bodyMedium" themeColor={look.on}>
+          <ThemedText type="small" themeColor={look.on}>
             {detail}
           </ThemedText>
         ) : null}
@@ -76,7 +64,7 @@ const styles = StyleSheet.create({
     gap: Spacing.twoHalf,
     paddingVertical: Spacing.twoHalf,
     paddingHorizontal: Spacing.three,
-    borderRadius: Radius.card,
+    borderRadius: Radius.alert,
   },
   text: { flex: 1, gap: Spacing.half },
 });

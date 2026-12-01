@@ -26,7 +26,7 @@ export function PriorityPreviewCard({
     formatMinutes(Math.max(0, ((w.lowMs + w.highMs) / 2 - age) / MINUTE_MS));
   return (
     <Card>
-      <ThemedText type="titleMedium">With a Priority Pass</ThemedText>
+      <ThemedText type="bodyStrong">With a Priority Pass</ThemedText>
       {p.priorityWait && p.regularWait ? (
         <>
           <InfoRow
@@ -35,21 +35,19 @@ export function PriorityPreviewCard({
           />
           <InfoRow label="Regular wait" value={`~${minutes(p.regularWait)}`} />
           <View style={styles.row}>
-            <ThemedText type="bodyLarge" themeColor="onSurfaceVariant">
+            <ThemedText type="body" themeColor="muted">
               You save
             </ThemedText>
-            <ThemedText type="figure" themeColor="primary">
-              {`~${p.savingMin} min`}
-            </ThemedText>
+            <ThemedText type="count">{`~${p.savingMin} min`}</ThemedText>
           </View>
-          <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+          <ThemedText type="small" themeColor="muted">
             Estimates for right now; they change as people come and go.
           </ThemedText>
           {!p.show && !p.soldOut ? (
             <View style={styles.note}>
-              <Icon name="info" size={18} color="primary" />
+              <Icon name="info" size={18} />
               <ThemedText
-                type="bodyMedium"
+                type="small"
                 themeColor="onSurface"
                 style={styles.flex}
               >
@@ -60,12 +58,12 @@ export function PriorityPreviewCard({
           ) : null}
         </>
       ) : (
-        <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+        <ThemedText type="small" themeColor="muted">
           The queue is closed now, so there is no wait estimate yet. You join
           the priority lane when you check in.
         </ThemedText>
       )}
-      <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+      <ThemedText type="small" themeColor="muted">
         {`The staff call 1 priority holder for every ${p.perRegular} regular ${p.perRegular === 1 ? "customer" : "customers"}.`}
       </ThemedText>
     </Card>

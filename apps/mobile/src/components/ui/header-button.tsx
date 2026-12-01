@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text } from "react-native";
 import {
-  DISABLED_CONTENT_ALPHA,
+  DISABLED_ALPHA,
   Radius,
   RIPPLE_ALPHA,
   Spacing,
@@ -11,14 +11,15 @@ import {
 import { useTheme } from "@/hooks/use-theme";
 
 /**
- * A small M3 text button (headers, inline actions): label large, a real
- * 48 × 48 dp target (no hitSlop), a ripple inside its full-round shape.
+ * A small text button (headers, inline actions): `smallStrong`
+ * underlined like the guide's text link, a real 48 × 48 dp target (no
+ * hitSlop), a ripple inside its full-round shape.
  */
 export function HeaderButton({
   title,
   onPress,
   accessibilityLabel,
-  color = "primary",
+  color = "onSurface",
   disabled = false,
 }: {
   title: string;
@@ -29,7 +30,7 @@ export function HeaderButton({
 }) {
   const theme = useTheme();
   const content = disabled
-    ? withAlpha(theme.onSurface, DISABLED_CONTENT_ALPHA)
+    ? withAlpha(theme.onSurface, DISABLED_ALPHA)
     : theme[color];
   return (
     <Pressable
@@ -41,7 +42,9 @@ export function HeaderButton({
       android_ripple={{ color: theme[color], alpha: RIPPLE_ALPHA }}
       style={styles.button}
     >
-      <Text style={[Type.labelLarge, { color: content }]}>{title}</Text>
+      <Text style={[Type.smallStrong, styles.underline, { color: content }]}>
+        {title}
+      </Text>
     </Pressable>
   );
 }
@@ -56,4 +59,5 @@ const styles = StyleSheet.create({
     borderRadius: Radius.full,
     overflow: "hidden",
   },
+  underline: { textDecorationLine: "underline" },
 });

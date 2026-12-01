@@ -34,9 +34,6 @@ import { OFFLINE_ACTION_TEXT, useOffline } from "@/lib/network";
  * - `danger-soft`: `errorSoft` fill, red text (a destructive action in a row).
  * - `flood` / `flood-outlined`: the two buttons on the called screen's
  *   green flood.
- *
- * `filled`, `tonal` and `text` are the old names, mapped to the nearest new
- * look for screens not yet redone (part B removes them).
  */
 export type ButtonVariant =
   | "ink"
@@ -46,13 +43,7 @@ export type ButtonVariant =
   | "danger"
   | "danger-soft"
   | "flood"
-  | "flood-outlined"
-  /** @deprecated use `ink` */
-  | "filled"
-  /** @deprecated use `outlined` */
-  | "tonal"
-  /** @deprecated use `link` */
-  | "text";
+  | "flood-outlined";
 
 type Look = {
   fill: ThemeColor | null;
@@ -70,9 +61,6 @@ const LOOK: Record<ButtonVariant, Look> = {
   "danger-soft": { fill: "errorSoft", content: "error" },
   flood: { fill: "floodAction", content: "onFloodAction" },
   "flood-outlined": { fill: null, content: "onFlood", border: "floodOutline" },
-  filled: { fill: "action", content: "onAction" },
-  tonal: { fill: null, content: "onSurface", border: "outline" },
-  text: { fill: null, content: "onSurface", underline: true },
 };
 
 /**

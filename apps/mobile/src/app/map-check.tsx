@@ -17,8 +17,8 @@ export default function MapCheckScreen() {
     return (
       <Screen>
         <Card>
-          <ThemedText type="titleMedium">Mapbox token missing</ThemedText>
-          <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+          <ThemedText type="bodyStrong">Mapbox token missing</ThemedText>
+          <ThemedText type="small" themeColor="muted">
             Set EXPO_PUBLIC_MAPBOX_TOKEN in apps/mobile/.env.local (or the EAS
             environment) and restart Metro.
           </ThemedText>
@@ -34,7 +34,7 @@ export default function MapCheckScreen() {
         <View
           style={[
             styles.pin,
-            { backgroundColor: theme.primary, borderColor: theme.onPrimary },
+            { backgroundColor: theme.action, borderColor: theme.onAction },
           ]}
         />
       </PointAnnotation>

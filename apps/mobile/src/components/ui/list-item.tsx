@@ -9,7 +9,7 @@ import { useTheme } from "@/hooks/use-theme";
 type ListItemProps = {
   title: string;
   subtitle?: string | null;
-  /** Leading icon, in a secondaryContainer circle. */
+  /** Leading icon, in a `surfaceHigh` circle. */
   icon?: IconName;
   /** Extra content under the subtitle, e.g. a badge. */
   footer?: ReactNode;
@@ -20,8 +20,9 @@ type ListItemProps = {
 };
 
 /**
- * An M3 list item on a tonal row (min 56 dp, radius 16): title body large,
- * supporting text body medium, a ripple and a chevron when it navigates.
+ * A list item on a soft `surfaceLow` row (min 56 dp, radius 20): title in
+ * `body`, supporting text `small` muted, a ripple and a chevron when it
+ * navigates.
  */
 export function ListItem({
   title,
@@ -42,29 +43,24 @@ export function ListItem({
       android_ripple={
         onPress ? { color: theme.onSurface, alpha: RIPPLE_ALPHA } : undefined
       }
-      style={[styles.row, { backgroundColor: theme.surfaceContainer }]}
+      style={[styles.row, { backgroundColor: theme.surfaceLow }]}
     >
       {icon ? (
-        <View
-          style={[
-            styles.iconWrap,
-            { backgroundColor: theme.secondaryContainer },
-          ]}
-        >
-          <Icon name={icon} size={22} color="onSecondaryContainer" />
+        <View style={[styles.iconWrap, { backgroundColor: theme.surfaceHigh }]}>
+          <Icon name={icon} size={22} />
         </View>
       ) : null}
       <View style={styles.body}>
-        <ThemedText type="bodyLarge">{title}</ThemedText>
+        <ThemedText type="body">{title}</ThemedText>
         {subtitle ? (
-          <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+          <ThemedText type="small" themeColor="muted">
             {subtitle}
           </ThemedText>
         ) : null}
         {footer}
       </View>
       {right}
-      {onPress ? <Icon name="chevron_right" color="onSurfaceVariant" /> : null}
+      {onPress ? <Icon name="chevron_right" color="muted" /> : null}
     </Pressable>
   );
 }
@@ -72,7 +68,7 @@ export function ListItem({
 const styles = StyleSheet.create({
   row: {
     minHeight: 56,
-    borderRadius: Radius.card,
+    borderRadius: Radius.panel,
     overflow: "hidden",
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.twoHalf,

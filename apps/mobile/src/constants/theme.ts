@@ -107,55 +107,10 @@ const dark = {
   artScrimEnd: "rgba(0, 0, 0, 0)",
   artDim: "rgba(0, 0, 0, 0.18)",
   scrim: "#000000",
-} as const;
+  // Both themes have every token (the dark palette is designed, §2).
+} as const satisfies { [K in keyof typeof light]: string };
 
-type Base = { [K in keyof typeof light]: string };
-
-/**
- * Transition names: the Material 3 roles the screens not yet redone (part B
- * of the redesign) still use, each mapped to the nearest new token so they
- * compile and look calm. New code uses the names above; part B removes
- * these.
- */
-function legacyRoles(c: Base) {
-  return {
-    /** @deprecated use `action` */
-    primary: c.action,
-    /** @deprecated use `onAction` */
-    onPrimary: c.onAction,
-    /** @deprecated use `surfaceHigh` */
-    primaryContainer: c.surfaceHigh,
-    /** @deprecated use `onSurface` */
-    onPrimaryContainer: c.onSurface,
-    /** @deprecated use `surfaceHigh` */
-    secondaryContainer: c.surfaceHigh,
-    /** @deprecated use `onSurface` */
-    onSecondaryContainer: c.onSurface,
-    /** @deprecated use `youSoft` */
-    tertiaryContainer: c.youSoft,
-    /** @deprecated use `onSurface` */
-    onTertiaryContainer: c.onSurface,
-    /** @deprecated use `errorSoft` */
-    errorContainer: c.errorSoft,
-    /** @deprecated use `error` */
-    onErrorContainer: c.error,
-    /** @deprecated use `surfaceLow` */
-    surfaceContainerLow: c.surfaceLow,
-    /** @deprecated use `surfaceLow` */
-    surfaceContainer: c.surfaceLow,
-    /** @deprecated use `surfaceHigh` */
-    surfaceContainerHigh: c.surfaceHigh,
-    /** @deprecated use `surfaceHigh` */
-    surfaceContainerHighest: c.surfaceHigh,
-    /** @deprecated use `muted` */
-    onSurfaceVariant: c.muted,
-  };
-}
-
-export const Colors = {
-  light: { ...light, ...legacyRoles(light) },
-  dark: { ...dark, ...legacyRoles(dark) },
-} as const;
+export const Colors = { light, dark } as const;
 
 /**
  * Print colours of QR codes: always dark ink on white paper, in both
@@ -236,29 +191,6 @@ const roles = {
   labelHero: { ...w800, ...tabular, fontSize: 26, lineHeight: 32 },
   /** The wait at the end of a place row ("~15 min", "No wait"). */
   rowWait: { ...w800, ...tabular, fontSize: 17, lineHeight: 21 },
-
-  // ----- Transition names (Material 3 roles) for screens not yet redone
-  // (part B). Each is Mukta at the nearest new size; part B removes them.
-  /** @deprecated use `count` */
-  headlineSmall: { ...w800, fontSize: 24, lineHeight: 30 },
-  /** @deprecated use `title` */
-  titleLarge: { ...w600, fontSize: 20, lineHeight: 26 },
-  /** @deprecated use `bodyStrong` */
-  titleMedium: { ...w600, fontSize: 16, lineHeight: 22 },
-  /** @deprecated use `smallStrong` */
-  titleSmall: { ...w600, fontSize: 14, lineHeight: 19 },
-  /** @deprecated use `body` */
-  bodyLarge: { ...w400, fontSize: 16, lineHeight: 22 },
-  /** @deprecated use `small` */
-  bodyMedium: { ...w400, fontSize: 14, lineHeight: 19 },
-  /** @deprecated use `small` */
-  bodySmall: { ...w400, fontSize: 13, lineHeight: 17 },
-  /** @deprecated use `smallStrong` */
-  labelLarge: { ...w600, fontSize: 14, lineHeight: 19 },
-  /** @deprecated use `smallStrong` */
-  labelMedium: { ...w600, fontSize: 13, lineHeight: 17 },
-  /** @deprecated use `count` */
-  figure: { ...w800, ...tabular, fontSize: 22, lineHeight: 28 },
 } as const satisfies Record<string, TextStyle>;
 
 export const Type = roles;
@@ -281,15 +213,6 @@ export const Radius = {
   sheet: 24,
   /** Small tags. */
   tag: 8,
-  // ----- Transition names (part B removes them) -----
-  /** @deprecated use `tag` */
-  sm: 8,
-  /** @deprecated use `field` */
-  md: 12,
-  /** @deprecated use `alert` */
-  lg: 16,
-  /** @deprecated use `panel` */
-  card: 20,
 } as const;
 
 /**
@@ -321,8 +244,6 @@ export const RIPPLE_ALPHA = 0.1;
 
 /** Disabled controls: 38 % opacity (design guide §3), the reason shown next to the cause. */
 export const DISABLED_ALPHA = 0.38;
-/** @deprecated use `DISABLED_ALPHA` on the whole control */
-export const DISABLED_CONTENT_ALPHA = 0.38;
 
 /** A `#RRGGBB` token at an opacity, as `rgba(…)` (for state layers). */
 export function withAlpha(hex: string, alpha: number): string {

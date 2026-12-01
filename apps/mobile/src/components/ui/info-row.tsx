@@ -4,8 +4,8 @@ import { ThemedText } from "@/components/themed-text";
 import { Spacing } from "@/constants/theme";
 
 /**
- * Label left (body large, `onSurfaceVariant`), value right (title medium,
- * `onSurface`) — §3. Wraps on large fonts.
+ * Label left (`body`, muted), value right (`bodyStrong`, `onSurface`).
+ * Wraps on large fonts.
  */
 export function InfoRow({
   label,
@@ -18,15 +18,11 @@ export function InfoRow({
 }) {
   return (
     <View style={styles.row}>
-      <ThemedText
-        type="bodyLarge"
-        themeColor="onSurfaceVariant"
-        style={styles.label}
-      >
+      <ThemedText type="body" themeColor="muted" style={styles.label}>
         {label}
       </ThemedText>
       <ThemedText
-        type="titleMedium"
+        type="bodyStrong"
         style={styles.value}
         selectable={selectable}
       >
