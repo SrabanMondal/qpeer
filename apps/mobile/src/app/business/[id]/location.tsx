@@ -52,8 +52,8 @@ export default function BusinessLocationScreen() {
   if (!config.mapboxToken) {
     return (
       <Screen>
-        <ThemedText type="titleMedium">Map not available</ThemedText>
-        <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+        <ThemedText type="bodyStrong">Map not available</ThemedText>
+        <ThemedText type="small" themeColor="muted">
           Set EXPO_PUBLIC_MAPBOX_TOKEN in apps/mobile/.env.local (or the EAS
           environment) and restart Metro.
         </ThemedText>
@@ -178,14 +178,12 @@ function PinPicker({
               style={[
                 styles.pinHead,
                 {
-                  backgroundColor: theme.primary,
-                  borderColor: theme.onPrimary,
+                  backgroundColor: theme.action,
+                  borderColor: theme.onAction,
                 },
               ]}
             />
-            <View
-              style={[styles.pinStem, { backgroundColor: theme.primary }]}
-            />
+            <View style={[styles.pinStem, { backgroundColor: theme.action }]} />
           </View>
         </View>
         {/* The map convention: locate is a button on the map. */}
@@ -203,23 +201,19 @@ function PinPicker({
           styles.panel,
           {
             paddingBottom: insets.bottom + Spacing.three,
-            backgroundColor: theme.surfaceContainerLow,
+            backgroundColor: theme.surface,
           },
         ]}
       >
         {locationNote ? (
           <View style={styles.note}>
             <Icon name="error" size={20} color="error" />
-            <ThemedText
-              type="bodyMedium"
-              themeColor="error"
-              style={styles.fill}
-            >
+            <ThemedText type="small" themeColor="error" style={styles.fill}>
               {locationNote}
             </ThemedText>
           </View>
         ) : (
-          <ThemedText type="bodyLarge">
+          <ThemedText type="body">
             Move the map until the pin sits on your entrance.
           </ThemedText>
         )}
@@ -254,13 +248,13 @@ const styles = StyleSheet.create({
   fab: {
     position: "absolute",
     right: Spacing.three,
-    bottom: Spacing.three + Radius.card,
+    bottom: Spacing.three + Radius.sheet,
   },
-  // Rounded tonal panel over the map's bottom edge.
+  // A sheet over the map's bottom edge (guide §2: 24 top corners).
   panel: {
-    marginTop: -Radius.card,
-    borderTopLeftRadius: Radius.card,
-    borderTopRightRadius: Radius.card,
+    marginTop: -Radius.sheet,
+    borderTopLeftRadius: Radius.sheet,
+    borderTopRightRadius: Radius.sheet,
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.three,
     gap: Spacing.twoHalf,

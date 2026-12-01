@@ -16,6 +16,7 @@ import {
 } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
+import { PlainSection } from "@/components/plain-section";
 import { ThemedText } from "@/components/themed-text";
 import { AppSwitch, Chip, Icon, Stepper } from "@/components/ui";
 import { RIPPLE_ALPHA, Spacing, Target } from "@/constants/theme";
@@ -554,35 +555,7 @@ export function QueueSettingsForm({
 }
 
 /** A titled group of the settings screen (overline + optional line). */
-function Section({
-  title,
-  sub,
-  children,
-}: {
-  title: string;
-  sub?: string;
-  children: ReactNode;
-}) {
-  return (
-    <View style={styles.section}>
-      <View style={styles.sectionHead}>
-        <ThemedText
-          type="overline"
-          themeColor="muted"
-          accessibilityRole="header"
-        >
-          {title}
-        </ThemedText>
-        {sub ? (
-          <ThemedText type="small" themeColor="muted">
-            {sub}
-          </ThemedText>
-        ) : null}
-      </View>
-      {children}
-    </View>
-  );
-}
+const Section = PlainSection;
 
 /**
  * A rule in plain words with its current value on the right; tapping opens
@@ -645,8 +618,6 @@ function RuleRow({
 }
 
 const styles = StyleSheet.create({
-  section: { gap: Spacing.twoHalf, paddingTop: Spacing.three },
-  sectionHead: { gap: Spacing.one },
   chips: { flexDirection: "row", flexWrap: "wrap", columnGap: Spacing.two },
   rule: { borderBottomWidth: 1 },
   ruleHead: {

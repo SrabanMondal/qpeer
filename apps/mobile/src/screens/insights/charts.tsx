@@ -1,8 +1,8 @@
 import type { AnalyticsDay, PeakHours } from "@qpeer/shared";
 import { hourLabel, WEEKDAY_SHORT } from "@qpeer/shared";
-import type { ReactNode } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { BarChart, LineChart } from "react-native-gifted-charts";
+import { PlainSection } from "@/components/plain-section";
 import { ThemedText } from "@/components/themed-text";
 import {
   FontFamily,
@@ -73,35 +73,7 @@ export function UnitText({
 }
 
 /** A titled part of Insights: overline title, then its content. */
-export function InsightSection({
-  title,
-  sub,
-  children,
-}: {
-  title: string;
-  sub?: string;
-  children: ReactNode;
-}) {
-  return (
-    <View style={styles.section}>
-      <View style={styles.sectionHead}>
-        <ThemedText
-          type="overline"
-          themeColor="muted"
-          accessibilityRole="header"
-        >
-          {title}
-        </ThemedText>
-        {sub ? (
-          <ThemedText type="small" themeColor="muted">
-            {sub}
-          </ThemedText>
-        ) : null}
-      </View>
-      {children}
-    </View>
-  );
-}
+export const InsightSection = PlainSection;
 
 /**
  * INS-03: people served per day (bars) and average wait per day (line), in
@@ -260,8 +232,6 @@ export function PeakStrip({ peak }: { peak: PeakHours }) {
 }
 
 const styles = StyleSheet.create({
-  section: { gap: Spacing.twoHalf, paddingTop: Spacing.three },
-  sectionHead: { gap: Spacing.half },
   grid: { gap: 3 },
   row: { flexDirection: "row", alignItems: "center", gap: 3 },
   day: { width: 34 },
