@@ -13,14 +13,13 @@ import { ThemedText } from "@/components/themed-text";
 import {
   Badge,
   Button,
-  Card,
   EmptyState,
   ErrorState,
   InfoRow,
   LoadingState,
-  SectionHeader,
 } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
+import { useTheme } from "@/hooks/use-theme";
 import { formatRupees } from "@/lib/format";
 import {
   dayLabel,
@@ -29,8 +28,9 @@ import {
   signedRupees,
 } from "@/lib/insights-format";
 import { formatDateTime } from "@/lib/queue-format";
+import { InsightSection, UnitText } from "@/screens/insights/charts";
 
-/** Totals per day (7 days) or per week (28 days): your share, with the gross under it. */
+/** Totals per day (7 days) or per week (28 days): your share of the total. */
 function Periods({ days, range }: { days: EarningsDay[]; range: number }) {
   const rows =
     range === 7
@@ -41,34 +41,37 @@ function Periods({ days, range }: { days: EarningsDay[]; range: number }) {
           t: w.totals,
         }));
   return (
-    <Card>
-      <ThemedText type="titleMedium">
-        {range === 7 ? "By day" : "By week"}
-      </ThemedText>
-      {rows.map((r) => (
-        <InfoRow
-          key={r.key}
-          label={r.label}
-          value={
-            r.t.captures + r.t.refunds + r.t.forfeits === 0
-              ? "—"
-              : `${formatRupees(r.t.businessSharePaise)} of ${formatRupees(r.t.netPaise)}`
-          }
-        />
-      ))}
-    </Card>
+    <InsightSection
+      title={range === 7 ? "By day" : "By week"}
+      sub="Your share of what was paid"
+    >
+      <View>
+        {rows.map((r) => (
+          <InfoRow
+            key={r.key}
+            label={r.label}
+            value={
+              r.t.captures + r.t.refunds + r.t.forfeits === 0
+                ? "—"
+                : `${formatRupees(r.t.businessSharePaise)} of ${formatRupees(r.t.netPaise)}`
+            }
+          />
+        ))}
+      </View>
+    </InsightSection>
   );
 }
 
 function EventRow({ e, pct }: { e: EarningsEvent; pct: number }) {
+  const theme = useTheme();
   return (
-    <View style={styles.event}>
+    <View style={[styles.event, { borderBottomColor: theme.outline }]}>
       <View style={styles.flex}>
-        <ThemedText type="bodyLarge">{eventTitle(e)}</ThemedText>
-        <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+        <ThemedText type="body">{eventTitle(e)}</ThemedText>
+        <ThemedText type="small" themeColor="muted">
           {`${e.queueName} · ${formatDateTime(e.at)}`}
         </ThemedText>
-        <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+        <ThemedText type="small" themeColor="muted">
           {e.kind === "forfeit"
             ? `You keep your ${formatRupees(splitPaise(e.paymentAmountPaise, pct).business)} share`
             : `Your share ${signedRupees(e.businessSharePaise)}`}
@@ -78,7 +81,7 @@ function EventRow({ e, pct }: { e: EarningsEvent; pct: number }) {
         <Badge label="Kept" tone="warning" />
       ) : (
         <ThemedText
-          type="titleMedium"
+          type="bodyStrong"
           themeColor={e.amountPaise < 0 ? "error" : "onSurface"}
           style={styles.amount}
         >
@@ -90,9 +93,9 @@ function EventRow({ e, pct }: { e: EarningsEvent; pct: number }) {
 }
 
 /**
- * INS-07 Earnings (owner): share split, totals by day/week, and the money
- * events (captures, refunds, forfeits). The full payment history stays on
- * the Step 4 Payments screen; this links to it.
+ * INS-07 Earnings (owner): your share as the hero, how it splits, totals
+ * by day or week, and the money in and out. The full payment history
+ * stays on the Payments screen; this links to it.
  */
 export function EarningsSection({
   businessId,
@@ -147,13 +150,17 @@ export function EarningsSection({
     const items = (pages ?? []).flatMap((p) => p.items);
     body = (
       <>
-        <Card>
-          <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+        <View
+          style={styles.hero}
+          accessible
+          accessibilityLabel={`Your share: ${formatRupees(t.businessSharePaise)}`}
+        >
+          <ThemedText type="small" themeColor="muted">
             Your share
           </ThemedText>
-          <ThemedText type="figure" accessibilityRole="text">
-            {formatRupees(t.businessSharePaise)}
-          </ThemedText>
+          <UnitText value={formatRupees(t.businessSharePaise)} type="hero" />
+        </View>
+        <View>
           <InfoRow label="Fees paid" value={formatRupees(t.capturedPaise)} />
           <InfoRow
             label={`Refunds (${t.refunds})`}
@@ -166,42 +173,42 @@ export function EarningsSection({
             value={formatRupees(t.platformSharePaise)}
           />
           <InfoRow
-            label={`No-show fees kept (${t.forfeits})`}
+            label={`Fees kept when they didn't come (${t.forfeits})`}
             value={formatRupees(t.forfeitedPaise)}
           />
-          <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
-            {`You keep ${first.businessSharePct}% of each fee, after refunds. Test mode: no real money moves.`}
-          </ThemedText>
-        </Card>
+        </View>
+        <ThemedText type="small" themeColor="muted">
+          {`You keep ${first.businessSharePct}% of each fee, after refunds. Test mode: no real money moves.`}
+        </ThemedText>
         <Periods days={first.days} range={range} />
-        <Card>
-          <ThemedText type="titleMedium">Money in and out</ThemedText>
+        <InsightSection title="Money in and out">
           {items.length === 0 ? (
-            <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+            <ThemedText type="body" themeColor="muted">
               Nothing in this period.
             </ThemedText>
           ) : (
-            items.map((e) => (
-              <EventRow key={e.id} e={e} pct={first.businessSharePct} />
-            ))
+            <View>
+              {items.map((e) => (
+                <EventRow key={e.id} e={e} pct={first.businessSharePct} />
+              ))}
+            </View>
           )}
           {hasNextPage ? (
             <Button
               title="Show older"
-              variant="tonal"
+              variant="outlined"
               loading={fetchingNext}
               onPress={onMore}
               needsNetwork
             />
           ) : null}
-        </Card>
+        </InsightSection>
       </>
     );
   }
 
   return (
-    <>
-      <SectionHeader title="Earnings" />
+    <InsightSection title="Earnings">
       {body}
       <Button
         title="All payments"
@@ -209,17 +216,19 @@ export function EarningsSection({
         variant="outlined"
         onPress={openPayments}
       />
-    </>
+    </InsightSection>
   );
 }
 
 const styles = StyleSheet.create({
+  hero: { gap: Spacing.half },
   amount: { fontVariant: ["tabular-nums"] },
   event: {
     flexDirection: "row",
     alignItems: "center",
     gap: Spacing.two,
-    paddingVertical: Spacing.one,
+    paddingVertical: Spacing.twoHalf,
+    borderBottomWidth: 1,
   },
   flex: { flex: 1, gap: Spacing.half },
 });

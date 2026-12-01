@@ -1,15 +1,25 @@
 import type { AnalyticsDay, PeakHours } from "@qpeer/shared";
 import { hourLabel, WEEKDAY_SHORT } from "@qpeer/shared";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import type { ReactNode } from "react";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { BarChart, LineChart } from "react-native-gifted-charts";
 import { ThemedText } from "@/components/themed-text";
-import { Card } from "@/components/ui";
-import { Radius, Spacing, Type, withAlpha } from "@/constants/theme";
+import {
+  FontFamily,
+  Radius,
+  SMALL_UNIT_RATIO,
+  Spacing,
+  Type,
+  type TypeToken,
+  withAlpha,
+} from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { dayLabel, peakRowLabel } from "@/lib/insights-format";
 
-/** Room taken by the screen and card padding plus the y axis. */
-const CHROME = Spacing.three * 4 + 36;
+/** Room taken by the screen padding plus the y axis. */
+const CHROME = Spacing.three * 2 + 36;
+/** Bars are thin; a tiny rounding keeps them crisp. */
+const BAR_RADIUS = 2;
 
 function useChartWidth() {
   const { width } = useWindowDimensions();
@@ -19,20 +29,96 @@ function useChartWidth() {
 /** Label every day for a week, every 7th day for 4 weeks. */
 const showLabel = (i: number, n: number) => n <= 7 || i % 7 === 0;
 
-/** INS-03: people served per day (bars) and average wait per day (line). */
+/**
+ * A number with its units small beside it (guide §2: units at 50–60 %):
+ * "12 min", "1 h 20 min", "8%", "₹1,240". Digits take the role's size,
+ * everything else is drawn small; screen readers hear the plain text.
+ */
+export function UnitText({
+  value,
+  type = "question",
+}: {
+  value: string;
+  type?: TypeToken;
+}) {
+  const theme = useTheme();
+  const parts = value.split(/([\d][\d.,]*)/).filter((p) => p !== "");
+  const small = Type[type].fontSize * SMALL_UNIT_RATIO;
+  return (
+    <ThemedText
+      type={type}
+      accessibilityLabel={value}
+      maxFontSizeMultiplier={1.3}
+    >
+      {parts.map((p, i) =>
+        /^\d/.test(p) ? (
+          p
+        ) : (
+          <Text
+            // biome-ignore lint/suspicious/noArrayIndexKey: parts never reorder
+            key={i}
+            style={{
+              fontFamily: FontFamily.semibold,
+              fontWeight: "normal",
+              fontSize: small,
+              color: theme.muted,
+            }}
+          >
+            {p}
+          </Text>
+        ),
+      )}
+    </ThemedText>
+  );
+}
+
+/** A titled part of Insights: overline title, then its content. */
+export function InsightSection({
+  title,
+  sub,
+  children,
+}: {
+  title: string;
+  sub?: string;
+  children: ReactNode;
+}) {
+  return (
+    <View style={styles.section}>
+      <View style={styles.sectionHead}>
+        <ThemedText
+          type="overline"
+          themeColor="muted"
+          accessibilityRole="header"
+        >
+          {title}
+        </ThemedText>
+        {sub ? (
+          <ThemedText type="small" themeColor="muted">
+            {sub}
+          </ThemedText>
+        ) : null}
+      </View>
+      {children}
+    </View>
+  );
+}
+
+/**
+ * INS-03: people served per day (bars) and average wait per day (line), in
+ * ink: the numbers are the point, colour has no extra meaning here.
+ */
 export function TrendCharts({ days }: { days: AnalyticsDay[] }) {
   const theme = useTheme();
   const width = useChartWidth();
   const n = days.length;
   const slot = width / n;
   const barWidth = Math.max(4, Math.floor(slot * 0.6));
-  // Axis text in the label small role; lines in the outline roles.
   const axis = {
-    yAxisTextStyle: { ...Type.labelSmall, color: theme.onSurfaceVariant },
-    xAxisLabelTextStyle: { ...Type.labelSmall, color: theme.onSurfaceVariant },
+    yAxisTextStyle: { ...Type.small, color: theme.muted },
+    xAxisLabelTextStyle: { ...Type.small, color: theme.muted },
     xAxisColor: theme.outline,
     yAxisColor: theme.outline,
-    rulesColor: theme.outlineVariant,
+    rulesColor: theme.outline,
     noOfSections: 4,
     height: 150,
   };
@@ -51,13 +137,16 @@ export function TrendCharts({ days }: { days: AnalyticsDay[] }) {
         ],
   );
   const total = days.reduce((s, d) => s + d.served, 0);
+  const most = Math.max(0, ...days.map((d) => d.served));
   return (
     <>
-      <Card>
-        <ThemedText type="titleMedium">People served per day</ThemedText>
+      <InsightSection
+        title="People served per day"
+        sub={`${total} in ${n} days · most in one day: ${most}`}
+      >
         <View
           accessible
-          accessibilityLabel={`People served per day: ${total} in ${n} days, most on one day ${Math.max(0, ...days.map((d) => d.served))}`}
+          accessibilityLabel={`People served per day: ${total} in ${n} days, most on one day ${most}`}
         >
           <BarChart
             data={served}
@@ -65,17 +154,16 @@ export function TrendCharts({ days }: { days: AnalyticsDay[] }) {
             barWidth={barWidth}
             spacing={Math.max(2, slot - barWidth)}
             initialSpacing={Math.max(2, (slot - barWidth) / 2)}
-            frontColor={theme.primary}
-            barBorderRadius={Radius.xs}
+            frontColor={theme.action}
+            barBorderRadius={BAR_RADIUS}
             disableScroll
             {...axis}
           />
         </View>
-      </Card>
-      <Card>
-        <ThemedText type="titleMedium">Average wait per day (min)</ThemedText>
+      </InsightSection>
+      <InsightSection title="Average wait per day" sub="In minutes">
         {waits.length < 2 ? (
-          <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+          <ThemedText type="body" themeColor="muted">
             Not enough visits yet to draw a trend.
           </ThemedText>
         ) : (
@@ -88,8 +176,8 @@ export function TrendCharts({ days }: { days: AnalyticsDay[] }) {
               width={width}
               spacing={Math.max(6, width / Math.max(1, waits.length))}
               initialSpacing={8}
-              color={theme.primary}
-              dataPointsColor={theme.primary}
+              color={theme.action}
+              dataPointsColor={theme.action}
               thickness={3}
               curved
               disableScroll
@@ -97,7 +185,7 @@ export function TrendCharts({ days }: { days: AnalyticsDay[] }) {
             />
           </View>
         )}
-      </Card>
+      </InsightSection>
     </>
   );
 }
@@ -109,11 +197,10 @@ export function PeakStrip({ peak }: { peak: PeakHours }) {
   const to = peak.toHour ?? 18;
   const hours = Array.from({ length: to - from }, (_, i) => from + i);
   return (
-    <Card>
-      <ThemedText type="titleMedium">Busy hours</ThemedText>
-      <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
-        Average people joining per hour. Darker is busier.
-      </ThemedText>
+    <InsightSection
+      title="Busy hours"
+      sub="Average people joining per hour. Darker is busier."
+    >
       <View style={styles.grid}>
         {peak.days.map((row) => (
           <View
@@ -122,11 +209,7 @@ export function PeakStrip({ peak }: { peak: PeakHours }) {
             accessible
             accessibilityLabel={peakRowLabel(row, from, to)}
           >
-            <ThemedText
-              type="labelMedium"
-              themeColor="onSurfaceVariant"
-              style={styles.day}
-            >
+            <ThemedText type="small" themeColor="muted" style={styles.day}>
               {WEEKDAY_SHORT[row.weekday]}
             </ThemedText>
             {hours.map((h) => {
@@ -138,12 +221,12 @@ export function PeakStrip({ peak }: { peak: PeakHours }) {
                   style={[
                     styles.cell,
                     {
-                      // Primary at 15–100 % strength; empty hours stay a
-                      // quiet surface step.
+                      // Ink at 15–100 % strength; empty hours stay a quiet
+                      // surface step.
                       backgroundColor:
                         v > 0
-                          ? withAlpha(theme.primary, 0.15 + 0.85 * share)
-                          : theme.surfaceContainerHighest,
+                          ? withAlpha(theme.action, 0.15 + 0.85 * share)
+                          : theme.surfaceHigh,
                     },
                   ]}
                 />
@@ -160,8 +243,8 @@ export function PeakStrip({ peak }: { peak: PeakHours }) {
             <View key={h} style={styles.tick}>
               {(h - from) % 3 === 0 ? (
                 <ThemedText
-                  type="labelSmall"
-                  themeColor="onSurfaceVariant"
+                  type="small"
+                  themeColor="muted"
                   style={styles.tickText}
                   numberOfLines={1}
                 >
@@ -172,15 +255,17 @@ export function PeakStrip({ peak }: { peak: PeakHours }) {
           ))}
         </View>
       </View>
-    </Card>
+    </InsightSection>
   );
 }
 
 const styles = StyleSheet.create({
+  section: { gap: Spacing.twoHalf, paddingTop: Spacing.three },
+  sectionHead: { gap: Spacing.half },
   grid: { gap: 3 },
   row: { flexDirection: "row", alignItems: "center", gap: 3 },
   day: { width: 34 },
-  cell: { flex: 1, height: 18, borderRadius: Radius.xs },
+  cell: { flex: 1, height: 18, borderRadius: Radius.tag / 2 },
   tick: { flex: 1, overflow: "visible" },
   tickText: { width: 40 },
 });
