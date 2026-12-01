@@ -193,8 +193,9 @@ export function usePlaces(live: boolean): Places {
     // `centre` is a new object when it changes only.
     [sourceItems, centre],
   );
-  const stale =
-    source !== null && (offline || (q.isError && !q.isFetching) || !q.data);
+  // The saved list shown while the first answer loads is not called stale:
+  // only offline or a failed request is.
+  const stale = source !== null && (offline || q.isError);
 
   return {
     items,
