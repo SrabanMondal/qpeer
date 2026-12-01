@@ -704,3 +704,115 @@ describe("Priority Pass + upgrade (PRI-02…10)", () => {
     expect(c.token.cancelRefundPct).toBeNull();
   });
 });
+
+describe("Who is called next (console nextCall, 2026-12-01)", () => {
+  /**
+   * Reads `nextCall`, presses NEXT at `counter` and checks the token the DO
+   * really called there is the one `nextCall` named (id, label and lane).
+   */
+  async function callAndCompare(stub: Stub, counter: number) {
+    const before = await consoleOf(stub);
+    const expected = before.nextCall;
+    expect(expected).toBeTruthy();
+    if (!expected) return "-";
+    // The console's own predicted order agrees with it.
+    expect(before.waiting[0].id).toBe(expected.tokenId);
+    const after = ConsoleState.parse(must(await stub.next(counter)));
+    const called = after.serving.find((t) => t.counter === counter);
+    expect(called?.id).toBe(expected.tokenId);
+    expect(called?.label).toBe(expected.label);
+    expect(called?.lane).toBe(expected.lane);
+    return expected.label;
+  }
+
+  it("matches the real next call across triage, priority (credits), upgrades, reservations and regulars, at two counters", async () => {
+    const { stub } = await seedQueue({
+      settings: {
+        priorityEnabled: true,
+        priorityPerRegular: 2,
+        triageDailyCap: 10,
+        counters: 2,
+      },
+    });
+    const regulars = [];
+    for (let i = 0; i < 6; i++) regulars.push(await join(stub));
+    await reserve(stub);
+    await pass(stub);
+    await pass(stub);
+    must(await stub.insertTriage());
+
+    const order: string[] = [];
+    let counter = 1;
+    const step = async () => {
+      order.push(await callAndCompare(stub, counter));
+      counter = counter === 1 ? 2 : 1;
+    };
+    await step(); // T1
+    await step(); // 1
+    // Changes between calls move nextCall with them.
+    must(await stub.insertTriage());
+    expect((await consoleOf(stub)).nextCall).toMatchObject({
+      label: "T2",
+      lane: "triage",
+    });
+    await step(); // T2
+    await step(); // 2 → credits reach N
+    expect((await consoleOf(stub)).nextCall?.lane).toBe("priority");
+    await step(); // P1
+    // An upgrade joins the priority lane at its end, keeping its number.
+    must(
+      await stub.upgrade({
+        tokenId: regulars[5].id,
+        paymentOrderId: `o_${crypto.randomUUID()}`,
+        paymentId: "p",
+      }),
+    );
+    // Undo puts the last call back: nextCall names that token again.
+    const beforeUndo = (await consoleOf(stub)).nextCall;
+    await step();
+    must(await stub.undoNext());
+    expect((await consoleOf(stub)).nextCall?.tokenId).toBe(beforeUndo?.tokenId);
+    order.pop();
+    counter = counter === 1 ? 2 : 1;
+    // Skip sends the head back: nextCall follows.
+    const head = (await consoleOf(stub)).nextCall;
+    must(await stub.skip(head?.tokenId ?? ""));
+    expect((await consoleOf(stub)).nextCall?.tokenId).not.toBe(head?.tokenId);
+    for (let i = 0; i < 20; i++) {
+      if ((await consoleOf(stub)).counts.waiting === 0) break;
+      await step();
+    }
+    expect(order.slice(0, 5)).toEqual(["T1", "1", "T2", "2", "P1"]);
+    // Every lane was exercised.
+    expect(order.some((l) => l.startsWith("P"))).toBe(true);
+    expect(order).toContain("6"); // the upgraded regular
+    const done = await consoleOf(stub);
+    expect(done.counts.waiting).toBe(0);
+    expect(done.nextCall).toBeNull();
+  });
+
+  it("names the priority head when no regular waits; shown while paused; null when closed", async () => {
+    const { stub } = await seedQueue({
+      settings: { priorityEnabled: true, priorityPerRegular: 3 },
+    });
+    expect((await consoleOf(stub)).nextCall).toBeNull();
+    await pass(stub);
+    expect((await consoleOf(stub)).nextCall).toMatchObject({
+      label: "P1",
+      lane: "priority",
+    });
+    await join(stub);
+    // Credits 0 < N = 3: the regular goes first.
+    expect((await consoleOf(stub)).nextCall).toMatchObject({
+      label: "1",
+      lane: "regular",
+    });
+    must(await stub.pause());
+    expect((await consoleOf(stub)).nextCall?.label).toBe("1");
+    must(await stub.resume());
+    expect(await callAndCompare(stub, 1)).toBe("1");
+    expect(await callAndCompare(stub, 1)).toBe("P1");
+    must(await stub.close());
+    expect((await consoleOf(stub)).nextCall).toBeNull();
+  });
+});

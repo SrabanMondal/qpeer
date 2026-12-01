@@ -15,6 +15,7 @@ import {
   istDayStart,
   type JoinMethod,
   KEEP_OPEN_STEP_MS,
+  type Lane,
   type LaneState,
   type LiveStatus,
   lateWindowEndsAt,
@@ -1316,22 +1317,9 @@ export class QueueDO extends DurableObject<Env> {
         const prevCalled = s
           .byState("CALLED")
           .filter((t) => t.counter === counter);
-        // PRI-06: triage first; else the priority head when due (credits ≥
-        // N); else the regular head; else the priority head. Staff can't
-        // pick a priority person by hand.
         const settings = s.get("settings");
         const credits = s.get("priority_credits");
-        const heads = [0, 1, 2].map((r) => s.waitingInLane(r, 1)[0] ?? null);
-        const lane = nextLane(
-          {
-            triage: heads[0] !== null,
-            priority: heads[1] !== null,
-            regular: heads[2] !== null,
-          },
-          credits,
-          settings.priorityPerRegular,
-        );
-        const head = lane === null ? null : heads[LANE_BY_RANK.indexOf(lane)];
+        const { head, lane } = this.nextHead();
         if (!head && prevCalled.length === 0) {
           return fail("invalid_state", "Nobody is waiting");
         }
@@ -2300,6 +2288,28 @@ export class QueueDO extends DurableObject<Env> {
   }
 
   /**
+   * The token the next NEXT calls (at any counter) and its lane. PRI-06:
+   * triage first; else the priority head when due (credits ≥ N); else the
+   * regular head; else the priority head. Staff can't pick a priority person
+   * by hand. `next` and the console's `nextCall` both use this.
+   */
+  private nextHead(): { head: TokenRow | null; lane: Lane | null } {
+    const s = this.store;
+    const heads = [0, 1, 2].map((r) => s.waitingInLane(r, 1)[0] ?? null);
+    const lane = nextLane(
+      {
+        triage: heads[0] !== null,
+        priority: heads[1] !== null,
+        regular: heads[2] !== null,
+      },
+      s.get("priority_credits"),
+      s.get("settings").priorityPerRegular,
+    );
+    const head = lane === null ? null : heads[LANE_BY_RANK.indexOf(lane)];
+    return { head, lane: head ? lane : null };
+  }
+
+  /**
    * Waiting tokens in predicted call order (the lanes merged by the credit
    * rule, PRI-06). With `limit`, each lane is read up to `limit` rows; the
    * first `limit` positions are still exact.
@@ -2894,10 +2904,12 @@ export class QueueDO extends DurableObject<Env> {
     const undo = s.get("undo");
     const triage = s.get("triage");
     const usedToday = triage.day === istDay(now) ? triage.count : 0;
+    const status = s.get("status");
+    const { head, lane } = status === "closed" ? NO_HEAD : this.nextHead();
     return {
       queueId: s.get("queue_id") ?? "",
       sessionId: s.get("session_id"),
-      status: s.get("status"),
+      status,
       nowServing: s.get("now_serving"),
       counters: settings.counters,
       serving,
@@ -2934,9 +2946,22 @@ export class QueueDO extends DurableObject<Env> {
       triageLeftToday: Math.max(0, settings.triageDailyCap - usedToday),
       updatedAt: now,
       autoCloseAt: this.autoCloseDeadline(),
+      nextCall:
+        head && lane
+          ? {
+              tokenId: head.id,
+              label: tokenLabel(head.series, head.number),
+              lane,
+            }
+          : null,
     };
   }
 }
+
+const NO_HEAD: { head: TokenRow | null; lane: Lane | null } = {
+  head: null,
+  lane: null,
+};
 
 /** Carries a failed result out of `transactionSync` so nothing is committed. */
 class Rollback {
