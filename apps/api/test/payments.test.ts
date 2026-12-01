@@ -848,3 +848,71 @@ describe("Missed turn through the API (QUE-23, QUE-29)", () => {
     expect(c.waiting.map((w) => w.holderName)).toContain("Alice Kumari");
   });
 });
+
+describe("Reserve from home on/off (2026-12-01)", () => {
+  it("off → 409 reservations_off before any Razorpay order; on again → sold; passes unaffected", async () => {
+    const { q } = await setup({
+      reservationsEnabled: false,
+      priorityEnabled: true,
+    });
+    const before = rzp.orders.length;
+    const off = await expectError(
+      await order(q, alice, { kind: "reservation" }),
+      409,
+      "reservations_off",
+    );
+    expect(off.message).toBe("Reserve from home is off for this queue");
+    expect(rzp.orders.length).toBe(before);
+    // The switch only guards reservations: a Priority Pass is still sold.
+    await expectOk(
+      await order(q, bob, { kind: "priority", deviceHash: HASH_A }),
+      201,
+      OrderResponse,
+    );
+
+    const patched = await expectOk(
+      await api.call("PATCH", `/v1/queues/${q}`, owner, {
+        settings: { reservationsEnabled: true },
+      }),
+      200,
+      QueueView,
+    );
+    expect(patched.settings?.reservationsEnabled).toBe(true);
+    const { r } = await buy(q, alice);
+    expect(r.token?.method).toBe("remote");
+  });
+
+  it("the fee rule stays: on with a fee below ₹1 can't be sold; a fee below ₹1 without the switch reads as off", async () => {
+    const { q } = await setup({
+      reservationsEnabled: true,
+      reservationFeePaise: 50,
+    });
+    await expectError(
+      await order(q, alice, { kind: "reservation" }),
+      409,
+      "invalid_state",
+    );
+    // An older app creating a queue with fee 0 (its way to say "no
+    // reservations") gets the switch off.
+    const legacy = await setup({ reservationFeePaise: 0 });
+    const view = await expectOk(
+      await api.call("GET", `/v1/businesses/${legacy.bizId}`, owner),
+      200,
+      BusinessView,
+    );
+    expect(view.queues[0].settings?.reservationsEnabled).toBe(false);
+    await expectError(
+      await order(legacy.q, alice, { kind: "reservation" }),
+      409,
+      "reservations_off",
+    );
+    // New queues default to on.
+    const fresh = await setup();
+    const fv = await expectOk(
+      await api.call("GET", `/v1/businesses/${fresh.bizId}`, owner),
+      200,
+      BusinessView,
+    );
+    expect(fv.queues[0].settings?.reservationsEnabled).toBe(true);
+  });
+});

@@ -111,6 +111,7 @@ export type DoErrorCode =
   | "device_in_queue"
   | "quota_full"
   | "priority_off"
+  | "reservations_off"
   | "sold_out"
   | "conflict";
 
@@ -1042,6 +1043,14 @@ export class QueueDO extends DurableObject<Env> {
     const now = this.now();
     const settings = s.get("settings");
     if (input.kind === "reservation") {
+      // 2026-12-01: the owner's switch. A fee below ₹1 is refused later by
+      // the order itself (the fee rule, unchanged).
+      if (!settings.reservationsEnabled) {
+        return fail(
+          "reservations_off",
+          "Reserve from home is off for this queue",
+        );
+      }
       const q = await this.checkQuota(input.userId);
       if (!q.ok) return q;
       return ok({
