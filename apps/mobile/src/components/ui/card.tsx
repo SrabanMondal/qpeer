@@ -5,15 +5,14 @@ import { Radius, Spacing, type ThemeColor } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 
 /**
- * A tonal card (§3): a surface container fill, radius 16, padding 16, no
- * shadow and no border; depth comes from the tone. `tone` picks the
- * container step (default `surfaceContainer`). Not every group needs one:
- * use space and type first.
+ * A soft panel (design guide §2): a `surfaceLow` fill, radius 20, padding
+ * 16, no shadow and no border. `tone` picks another soft fill. Not every
+ * group needs one: use space and type first.
  */
 export function Card({
   children,
   style,
-  tone = "surfaceContainer",
+  tone = "surfaceLow",
 }: {
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
@@ -28,5 +27,9 @@ export function Card({
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: Radius.card, padding: Spacing.three, gap: Spacing.two },
+  card: {
+    borderRadius: Radius.panel,
+    padding: Spacing.three,
+    gap: Spacing.two,
+  },
 });

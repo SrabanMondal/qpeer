@@ -1,8 +1,8 @@
 import {
   AnalyticsResponse,
-  BusinessCategory,
   EarningsResponse,
   isActiveState,
+  MapBusiness,
   TicketPublicJwk,
   TokenView,
 } from "@qpeer/shared";
@@ -17,8 +17,8 @@ import { z } from "zod";
  * plain garbage reads as "missing", never as a crash. Values are cached in
  * memory, and `useStored` re-renders when a value changes.
  *
- * Nothing secret and no coordinates are stored here (the map camera is the
- * map's view, not the user's position).
+ * Nothing secret and none of the user's coordinates are stored here (saved
+ * places carry the businesses' own pins only).
  */
 
 const PREFIX = "qpeer:";
@@ -31,20 +31,22 @@ export const SavedTicket = z.object({
 });
 export type SavedTicket = z.infer<typeof SavedTicket>;
 
-export const MapPrefs = z.object({
-  category: BusinessCategory.nullable(),
-  openNow: z.boolean(),
-  sort: z.enum(["distance", "wait", "name"]),
-  view: z.enum(["map", "list"]),
+/**
+ * The last 25 km list of places (design guide §4.2), so Home and search
+ * open offline and on a cold start with what was seen last. Places are
+ * public; the centre it was asked around (near the user) is not kept.
+ */
+export const SavedPlaces = z.object({
+  items: z.array(MapBusiness),
+  /** Phone time when the list arrived ("These waits are from 10:38 AM"). */
+  savedAt: z.number(),
+  /** Server time of the answer: waits are shown as of then while offline. */
+  serverTime: z.number(),
 });
-export type MapPrefs = z.infer<typeof MapPrefs>;
+export type SavedPlaces = z.infer<typeof SavedPlaces>;
 
-export const MapCamera = z.object({
-  lat: z.number().min(-90).max(90),
-  lng: z.number().min(-180).max(180),
-  zoom: z.number().min(0).max(24),
-});
-export type MapCamera = z.infer<typeof MapCamera>;
+/** How many recent searches the typing suggestions keep. */
+export const RECENT_SEARCHES_MAX = 5;
 
 export const InsightsPrefs = z.object({
   businessId: z.string().nullable(),
@@ -86,8 +88,13 @@ const KEYS = {
   batteryTipDismissed: { v: 1, schema: z.boolean() },
   /** Console: last chosen queue id. */
   consoleQueue: { v: 1, schema: z.string() },
-  mapPrefs: { v: 1, schema: MapPrefs },
-  mapCamera: { v: 1, schema: MapCamera },
+  /** Home and search: the last 25 km list (`SavedPlaces`). */
+  places: { v: 1, schema: SavedPlaces },
+  /** Recent searches per Firebase uid, newest first. */
+  recentSearches: {
+    v: 1,
+    schema: z.record(z.string(), z.array(z.string()).max(RECENT_SEARCHES_MAX)),
+  },
   /** C3: public keys fetched from GET /v1/ticket-keys. */
   ticketKeys: {
     v: 1,

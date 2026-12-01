@@ -1,37 +1,25 @@
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
 import { Icon, type IconName } from "@/components/ui/icon";
-import {
-  Elevation,
-  Radius,
-  RIPPLE_ALPHA,
-  Spacing,
-  Type,
-} from "@/constants/theme";
+import { Elevation, Radius, RIPPLE_ALPHA, Target } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 
 /**
- * M3 extended FAB: `primaryContainer`, 56 dp tall, radius 16, a 24 dp icon
- * and a label large, elevation level 3 (it floats). Place it in an
- * absolutely positioned slot at the bottom right of a screen; it starts
- * the screen's main task ("Scan QR") without taking a row in the list.
+ * A floating round control over a map (design guide §2: shadows only on
+ * things that float, such as the recenter button): a 56 dp `surface`
+ * circle with the level 3 shadow and an `onSurface` icon. Icon only, so it
+ * needs an `accessibilityLabel`; busy shows a spinner.
  */
-export function ExtendedFab({
+export function Fab({
   icon,
-  label,
   onPress,
   accessibilityLabel,
+  loading = false,
 }: {
   icon: IconName;
-  label: string;
   onPress: () => void;
-  accessibilityLabel?: string;
+  accessibilityLabel: string;
+  loading?: boolean;
 }) {
   const theme = useTheme();
   return (
@@ -39,58 +27,7 @@ export function ExtendedFab({
     <View
       style={[
         styles.shadow,
-        {
-          backgroundColor: theme.primaryContainer,
-          boxShadow: Elevation.level3,
-        },
-      ]}
-    >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={accessibilityLabel ?? label}
-        onPress={onPress}
-        android_ripple={{
-          color: theme.onPrimaryContainer,
-          alpha: RIPPLE_ALPHA,
-        }}
-        style={styles.fab}
-      >
-        <Icon name={icon} color="onPrimaryContainer" />
-        <Text style={[Type.labelLarge, { color: theme.onPrimaryContainer }]}>
-          {label}
-        </Text>
-      </Pressable>
-    </View>
-  );
-}
-
-/**
- * M3 FAB (56 dp, radius 16, level 3 shadow) with an icon only, so it needs
- * an `accessibilityLabel`. `surface` tone (surfaceContainerHigh, primary
- * icon) for map controls such as "Show my location"; busy shows a spinner.
- */
-export function Fab({
-  icon,
-  onPress,
-  accessibilityLabel,
-  loading = false,
-  tone = "surface",
-}: {
-  icon: IconName;
-  onPress: () => void;
-  accessibilityLabel: string;
-  loading?: boolean;
-  tone?: "surface" | "primary";
-}) {
-  const theme = useTheme();
-  const fill =
-    tone === "primary" ? theme.primaryContainer : theme.surfaceContainerHigh;
-  const content = tone === "primary" ? theme.onPrimaryContainer : theme.primary;
-  return (
-    <View
-      style={[
-        styles.shadow,
-        { backgroundColor: fill, boxShadow: Elevation.level3 },
+        { backgroundColor: theme.surface, boxShadow: Elevation.level3 },
       ]}
     >
       <Pressable
@@ -98,13 +35,13 @@ export function Fab({
         accessibilityLabel={accessibilityLabel}
         accessibilityState={{ busy: loading }}
         onPress={onPress}
-        android_ripple={{ color: content, alpha: RIPPLE_ALPHA }}
-        style={styles.square}
+        android_ripple={{ color: theme.onSurface, alpha: RIPPLE_ALPHA }}
+        style={styles.round}
       >
         {loading ? (
-          <ActivityIndicator color={content} />
+          <ActivityIndicator color={theme.onSurface} />
         ) : (
-          <Icon name={icon} colorValue={content} />
+          <Icon name={icon} />
         )}
       </Pressable>
     </View>
@@ -112,23 +49,13 @@ export function Fab({
 }
 
 const styles = StyleSheet.create({
-  shadow: { borderRadius: Radius.lg },
-  square: {
-    width: 56,
-    height: 56,
-    borderRadius: Radius.lg,
+  shadow: { borderRadius: Radius.full },
+  round: {
+    width: Target.primary,
+    height: Target.primary,
+    borderRadius: Radius.full,
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
-  },
-  fab: {
-    minHeight: 56,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Spacing.twoHalf,
-    paddingLeft: Spacing.three,
-    paddingRight: Spacing.four - Spacing.one,
-    borderRadius: Radius.lg,
-    overflow: "hidden",
   },
 });

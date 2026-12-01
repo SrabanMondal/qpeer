@@ -7,8 +7,8 @@ import { Radius, RIPPLE_ALPHA, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 
 /**
- * A group that starts collapsed: a header row (the section title in title
- * small `primary`, its current values in one line under it, and an expand
+ * A group that starts collapsed: a header row (the section title in
+ * `bodyStrong`, its current values in one muted line under it, and an expand
  * chevron) that opens and closes the content on tap. For rare settings
  * and for lists most visits don't need ("Archived (3)"). The whole header
  * is one 56 dp target with a ripple.
@@ -40,19 +40,14 @@ export function ExpandableSection({
         style={styles.header}
       >
         <View style={styles.text}>
-          <ThemedText type="titleSmall" themeColor="primary">
-            {title}
-          </ThemedText>
+          <ThemedText type="bodyStrong">{title}</ThemedText>
           {summary ? (
-            <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+            <ThemedText type="small" themeColor="muted">
               {summary}
             </ThemedText>
           ) : null}
         </View>
-        <Icon
-          name={expanded ? "expand_less" : "expand_more"}
-          color="onSurfaceVariant"
-        />
+        <Icon name={expanded ? "expand_less" : "expand_more"} color="muted" />
       </Pressable>
       {expanded ? children : null}
     </View>
@@ -69,7 +64,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.two,
     paddingHorizontal: Spacing.two,
     marginHorizontal: -Spacing.two,
-    borderRadius: Radius.md,
+    borderRadius: Radius.field,
     overflow: "hidden",
   },
   text: { flex: 1, gap: Spacing.half },

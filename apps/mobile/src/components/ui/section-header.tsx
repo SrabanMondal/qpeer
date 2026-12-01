@@ -5,8 +5,8 @@ import { ThemedText } from "@/components/themed-text";
 import { Spacing } from "@/constants/theme";
 
 /**
- * M3 list subheader above a group: title small in `primary`, sentence case.
- * Space above it separates the group; no divider.
+ * A group heading (design guide §2 `overline`: "WITH YOU NOW", muted
+ * capitals). Space above it separates the group; no divider.
  */
 export function SectionHeader({
   title,
@@ -19,8 +19,8 @@ export function SectionHeader({
   return (
     <View style={styles.row}>
       <ThemedText
-        type="titleSmall"
-        themeColor="primary"
+        type="overline"
+        themeColor="muted"
         accessibilityRole="header"
         style={styles.title}
       >

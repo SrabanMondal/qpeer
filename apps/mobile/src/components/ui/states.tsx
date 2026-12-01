@@ -14,8 +14,8 @@ export function LoadingState({ label = "Loading…" }: { label?: string }) {
   const theme = useTheme();
   return (
     <View style={styles.centre} accessibilityLiveRegion="polite">
-      <ActivityIndicator size="large" color={theme.primary} />
-      <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+      <ActivityIndicator size="large" color={theme.action} />
+      <ThemedText type="small" themeColor="muted">
         {label}
       </ThemedText>
     </View>
@@ -37,26 +37,17 @@ export function EmptyState({
 }) {
   const theme = useTheme();
   return (
-    <Card style={styles.emptyCard} tone="surfaceContainerLow">
+    <Card style={styles.emptyCard}>
       {icon ? (
-        <View
-          style={[
-            styles.iconWrap,
-            { backgroundColor: theme.secondaryContainer },
-          ]}
-        >
-          <Icon name={icon} size={32} color="onSecondaryContainer" />
+        <View style={[styles.iconWrap, { backgroundColor: theme.surfaceHigh }]}>
+          <Icon name={icon} size={32} />
         </View>
       ) : null}
-      <ThemedText type="titleLarge" style={styles.centredText}>
+      <ThemedText type="title" style={styles.centredText}>
         {title}
       </ThemedText>
       {message ? (
-        <ThemedText
-          type="bodyMedium"
-          themeColor="onSurfaceVariant"
-          style={styles.centredText}
-        >
+        <ThemedText type="small" themeColor="muted" style={styles.centredText}>
           {message}
         </ThemedText>
       ) : null}
@@ -85,13 +76,13 @@ export function ErrorState({
     <Card>
       <View style={styles.errorHead}>
         <Icon name="error" color="error" />
-        <ThemedText type="titleMedium" themeColor="error" style={styles.flex}>
+        <ThemedText type="bodyStrong" themeColor="error" style={styles.flex}>
           {title}
         </ThemedText>
       </View>
-      <ThemedText type="bodyLarge">{errorText(error)}</ThemedText>
+      <ThemedText type="body">{errorText(error)}</ThemedText>
       {api ? (
-        <ThemedText type="bodySmall" themeColor="onSurfaceVariant" selectable>
+        <ThemedText type="small" themeColor="muted" selectable>
           Code: {api.code}
           {api.status ? ` (HTTP ${api.status})` : ""}
           {api.requestId ? `\nRequest ID: ${api.requestId}` : ""}
@@ -100,7 +91,7 @@ export function ErrorState({
       {onRetry ? (
         <Button
           title="Retry"
-          variant="tonal"
+          variant="outlined"
           icon="refresh"
           onPress={onRetry}
           loading={retrying}

@@ -79,16 +79,16 @@ export function ClockGuard() {
         onDismissRequest={() => undefined}
         properties={{ dismissOnBackPress: false, dismissOnClickOutside: false }}
         colors={{
-          containerColor: theme.surfaceContainerHigh,
-          iconContentColor: theme.primary,
+          containerColor: theme.surfaceHigh,
+          iconContentColor: theme.onSurface,
           titleContentColor: theme.onSurface,
-          textContentColor: theme.onSurfaceVariant,
+          textContentColor: theme.muted,
         }}
       >
         <AlertDialog.Icon>
           <RNHostView matchContents>
             <View accessible={false}>
-              <Icon name="schedule" color="primary" />
+              <Icon name="schedule" />
             </View>
           </RNHostView>
         </AlertDialog.Icon>
@@ -101,10 +101,7 @@ export function ClockGuard() {
           </ComposeText>
         </AlertDialog.Title>
         <AlertDialog.Text>
-          <ComposeText
-            color={theme.onSurfaceVariant}
-            style={{ typography: "bodyMedium" }}
-          >
+          <ComposeText color={theme.muted} style={{ typography: "bodyMedium" }}>
             {`${skewSentence(offsetMs)} Queue times and alerts depend on the correct time. Turn on automatic date and time in your phone's Settings, then come back.`}
           </ComposeText>
         </AlertDialog.Text>
@@ -112,7 +109,7 @@ export function ClockGuard() {
           <RNHostView matchContents>
             <Button
               title="Check again"
-              variant="text"
+              variant="link"
               loading={checking}
               onPress={() => void checkClock()}
             />
@@ -122,7 +119,7 @@ export function ClockGuard() {
           <RNHostView matchContents>
             <Button
               title="Open settings"
-              variant="text"
+              variant="link"
               accessibilityLabel="Open date and time settings"
               onPress={() => void openDateSettings()}
             />

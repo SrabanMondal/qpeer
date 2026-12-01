@@ -1,12 +1,10 @@
-import type { LatLng, MarkerFeatureCollection } from "@qpeer/shared";
+import { type LatLng, type MapBusiness, markerStatus } from "@qpeer/shared";
 import {
   Camera,
   CircleLayer,
   Image,
   Images,
-  LocationPuck,
   Logger,
-  type MapState,
   MapView,
   ShapeSource,
   StyleURL,
@@ -15,31 +13,36 @@ import {
 import {
   type ComponentRef,
   type Ref,
+  useEffect,
   useImperativeHandle,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import { StyleSheet } from "react-native";
 
 import { useIsDark, useTheme } from "@/hooks/use-theme";
+import { boundsOf, pinLabel } from "@/lib/place-format";
 import {
   MapPill,
   type PillKind,
   pillImageId,
   pillKind,
-} from "@/screens/discover/map-pill";
+} from "@/screens/search/map-pill";
 
 /** Mapbox glyph fonts for the cluster counts (the style's own fonts). */
 const FONT = ["Open Sans Bold", "Arial Unicode MS Bold"];
 /** Points stop clustering above this zoom (street level). */
 const CLUSTER_MAX_ZOOM = 14;
+/** Room around the places when the map fits them: top, right, bottom, left. */
+const FIT_PADDING = [56, 40, 24, 40];
 
 /**
  * B14 (INC-041): Mapbox reports a failed style load (e.g. offline) with
  * `console.error`, which the dev build shows as a red LogBox bar. The app
- * handles it (`onLoadError` → calm offline card, retry when back online), so
- * these known network failures are logged as warnings instead. Anything
- * else keeps Mapbox's default logging.
+ * handles it (`onLoadError` → the map makes way for the list), so these
+ * known network failures are logged as warnings instead. Anything else
+ * keeps Mapbox's default logging.
  */
 const NETWORK_LOAD_ERROR =
   /map load failed|failed to load style|connectivity|network|unable to resolve host|offline/i;
@@ -51,47 +54,47 @@ Logger.setLogCallback((log) => {
   return false;
 });
 
-export type QueueMapHandle = {
-  /** Moves the camera to a point (MAP-07 recenter, cluster tap). */
+export type ResultsMapHandle = {
+  /** Moves the camera to a point ("Show my location"). */
   flyTo: (to: LatLng, zoom?: number) => void;
 };
 
 type Props = {
-  ref?: Ref<QueueMapHandle>;
-  initialCenter: LatLng;
-  initialZoom: number;
-  features: MarkerFeatureCollection;
+  ref?: Ref<ResultsMapHandle>;
+  /** The places in the results, one pin each. */
+  places: readonly MapBusiness[];
+  /** When this changes, the map fits the places again (a new search). */
+  fitKey: string;
+  /** The time waits are shown at. */
+  now: number;
   selectedId: string | null;
-  /** A business pill was tapped. */
+  /** A pin was tapped. */
   onSelect: (id: string) => void;
   /** The empty map was tapped. */
   onMapPress: () => void;
-  /** The camera stopped (pan/zoom ended). */
-  onIdle: (state: MapState) => void;
-  /** Show the user's blue dot (location permission granted). */
-  showUser: boolean;
+  /** The user's position: a green dot. */
+  position: LatLng | null;
   /** B14: the map style could not load (offline, Mapbox down). */
-  onLoadError?: (message: string) => void;
-  /** The style loaded (again). */
+  onLoadError?: () => void;
   onLoaded?: () => void;
 };
 
 /**
- * Live queue map (MAP-01/02): Mapbox map with one clustered GeoJSON source.
- * Clusters are circles with counts; single businesses are pill markers drawn
- * by a SymbolLayer (image stretched around the label), so hundreds of
- * markers stay cheap. Tapping a cluster zooms into it.
+ * The results map (design guide §4.2, `map.html` 3): a calm grey map with
+ * one white wait pill per place, the selected one inverted, and the user
+ * as a green dot. Pills are React Native views that Mapbox draws as images
+ * (one per kind and label) on a clustered source, so many places stay
+ * cheap; tapping a cluster zooms into it.
  */
-export function QueueMap({
+export function ResultsMap({
   ref,
-  initialCenter,
-  initialZoom,
-  features,
+  places,
+  fitKey,
+  now,
   selectedId,
   onSelect,
   onMapPress,
-  onIdle,
-  showUser,
+  position,
   onLoadError,
   onLoaded,
 }: Props) {
@@ -113,26 +116,68 @@ export function QueueMap({
     [],
   );
 
-  // Map pills (design guide §3): each pill is a React Native view
-  // (`MapPill`) that Mapbox draws as an image, one image
-  // per kind and label. The label is baked in, so the layer draws no text.
+  // Fit the places of a new search (not on every refresh or selection).
+  const latest = useRef({ places, position });
+  useEffect(() => {
+    latest.current = { places, position };
+  });
+  const firstFit = useRef(true);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: fits only when the search changes
+  useEffect(() => {
+    if (firstFit.current) {
+      firstFit.current = false;
+      return;
+    }
+    const b = boundsOf(latest.current.places, latest.current.position);
+    if (b) camera.current?.fitBounds(b.ne, b.sw, FIT_PADDING, 600);
+  }, [fitKey]);
+  // The first frame; later fits go through `fitBounds`.
+  const [start] = useState(() => boundsOf(places, position));
+
+  // One feature per place; its pill image is chosen by kind and label.
   const { shape, pills } = useMemo(() => {
     const seen = new Map<string, { kind: PillKind; label: string }>();
-    const withImages = features.features.map((f) => {
-      const kind = pillKind(
-        f.properties.status,
-        f.properties.id === selectedId,
-      );
-      const image = pillImageId(kind, f.properties.label);
-      if (!seen.has(image))
-        seen.set(image, { kind, label: f.properties.label });
-      return { ...f, properties: { ...f.properties, image } };
+    const features = places.map((b) => {
+      const kind = pillKind(markerStatus(b), b.id === selectedId);
+      const label = pinLabel(b, now);
+      const image = pillImageId(kind, label);
+      if (!seen.has(image)) seen.set(image, { kind, label });
+      return {
+        type: "Feature" as const,
+        id: b.id,
+        geometry: {
+          type: "Point" as const,
+          coordinates: [b.location.lng, b.location.lat],
+        },
+        properties: { id: b.id, image, selected: b.id === selectedId },
+      };
     });
     return {
-      shape: { ...features, features: withImages },
+      shape: { type: "FeatureCollection" as const, features },
       pills: [...seen.entries()],
     };
-  }, [features, selectedId]);
+  }, [places, selectedId, now]);
+
+  const me = useMemo(
+    () =>
+      position
+        ? {
+            type: "FeatureCollection" as const,
+            features: [
+              {
+                type: "Feature" as const,
+                id: "me",
+                geometry: {
+                  type: "Point" as const,
+                  coordinates: [position.lng, position.lat],
+                },
+                properties: {},
+              },
+            ],
+          }
+        : null,
+    [position],
+  );
 
   const pillStyle = useMemo(
     () => ({
@@ -141,45 +186,67 @@ export function QueueMap({
       iconAllowOverlap: true,
       iconIgnorePlacement: true,
       // The selected pill is drawn on top of its neighbours.
-      symbolSortKey: [
-        "case",
-        ["==", ["get", "id"], selectedId ?? ""],
-        1,
-        0,
-      ] as const,
+      symbolSortKey: ["case", ["get", "selected"], 1, 0] as const,
     }),
-    [selectedId],
+    [],
   );
 
   return (
     <MapView
       style={styles.fill}
-      styleURL={dark ? StyleURL.Dark : undefined}
+      styleURL={dark ? StyleURL.Dark : StyleURL.Light}
       scaleBarEnabled={false}
       compassEnabled={false}
       logoPosition={{ bottom: 8, left: 8 }}
-      attributionPosition={{ bottom: 8, right: 8 }}
-      onMapIdle={onIdle}
+      attributionPosition={{ bottom: 8, left: 92 }}
       onPress={onMapPress}
       onMapLoadingError={(e) => {
         // Only a failed style leaves the map blank; tile errors still show
         // the cached map.
         if (!e || e.type === undefined || e.type === "style") {
           console.warn(`[map] load error: ${e?.error ?? "unknown"}`);
-          onLoadError?.(e?.error ?? "unknown");
+          onLoadError?.();
         }
       }}
       onDidFinishLoadingStyle={onLoaded}
     >
       <Camera
         ref={camera}
-        defaultSettings={{
-          centerCoordinate: [initialCenter.lng, initialCenter.lat],
-          zoomLevel: initialZoom,
-        }}
+        defaultSettings={
+          start
+            ? {
+                bounds: {
+                  ne: start.ne,
+                  sw: start.sw,
+                  paddingTop: FIT_PADDING[0],
+                  paddingRight: FIT_PADDING[1],
+                  paddingBottom: FIT_PADDING[2],
+                  paddingLeft: FIT_PADDING[3],
+                },
+              }
+            : undefined
+        }
       />
-      {showUser ? (
-        <LocationPuck visible pulsing={{ isEnabled: false }} />
+      {me ? (
+        <ShapeSource id="me" shape={me}>
+          <CircleLayer
+            id="me-halo"
+            style={{
+              circleColor: theme.you,
+              circleOpacity: 0.22,
+              circleRadius: 16,
+            }}
+          />
+          <CircleLayer
+            id="me-dot"
+            style={{
+              circleColor: theme.you,
+              circleRadius: 8,
+              circleStrokeColor: theme.surface,
+              circleStrokeWidth: 3,
+            }}
+          />
+        </ShapeSource>
       ) : null}
       <Images>
         {pills.map(([id, p]) => (
@@ -190,7 +257,7 @@ export function QueueMap({
       </Images>
       <ShapeSource
         ref={source}
-        id="businesses"
+        id="places"
         shape={shape}
         cluster
         clusterRadius={48}
@@ -222,29 +289,29 @@ export function QueueMap({
         }}
       >
         <CircleLayer
-          id="business-clusters"
+          id="place-clusters"
           filter={["has", "point_count"]}
           style={{
-            circleColor: theme.primary,
+            circleColor: theme.action,
             circleRadius: ["step", ["get", "point_count"], 18, 10, 22, 50, 28],
-            circleStrokeColor: theme.onPrimary,
+            circleStrokeColor: theme.surface,
             circleStrokeWidth: 2,
           }}
         />
         <SymbolLayer
-          id="business-cluster-counts"
+          id="place-cluster-counts"
           filter={["has", "point_count"]}
           style={{
             textField: ["get", "point_count_abbreviated"],
             textFont: FONT,
             textSize: 14,
-            textColor: theme.onPrimary,
+            textColor: theme.onAction,
             textAllowOverlap: true,
             textIgnorePlacement: true,
           }}
         />
         <SymbolLayer
-          id="business-pills"
+          id="place-pills"
           filter={["!", ["has", "point_count"]]}
           style={pillStyle}
         />

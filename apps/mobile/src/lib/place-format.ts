@@ -1,0 +1,237 @@
+import {
+  approxDuration,
+  type BusinessCategory,
+  type LatLng,
+  type MapBusiness,
+  markerLabel,
+  markerStatus,
+  type QueueLiveSummary,
+  summaryWait,
+  type WaitInputs,
+  waitRangeAt,
+} from "@qpeer/shared";
+import type { Href } from "expo-router";
+
+import { categoryLabel } from "@/lib/format";
+import { formatClock, formatDistance } from "@/lib/queue-format";
+
+/**
+ * Words for places in Home, search and results (design guide §3 result
+ * row and map pin, §6 words). Waits come from the map snapshot, shown as
+ * of `now` (B19: the same numbers as the business page and join screen).
+ */
+
+/** The search field's placeholder (design guide §3). */
+export const SEARCH_PLACEHOLDER = "A clinic, a salon, or a name";
+
+/** "about 15 min", "about 1 h 10 min", "under a minute". */
+export function aboutWait(lowMs: number, highMs: number): string {
+  const w = approxDuration(lowMs, highMs);
+  return w.startsWith("~") ? `about ${w.slice(1)}` : "under a minute";
+}
+
+/** One run of a status line; `muted` runs are drawn in the muted colour. */
+export type LinePart = { text: string; muted?: boolean };
+
+/**
+ * The status line of a result row: "Open · no wait", "Open · next in about
+ * 5 min", "Open · 3 waiting · about 15 min", "Paused · walk-ins can't join
+ * now", "Queue not open yet", "Closed · opens 4:00 PM", "Closed now".
+ */
+export function placeStatusParts(b: MapBusiness, now: number): LinePart[] {
+  const status = markerStatus(b);
+  if (status === "paused") {
+    return [{ text: "Paused · walk-ins can't join now" }];
+  }
+  if (status === "closed") {
+    if (b.isOpenNow) return [{ text: "Queue not open yet" }];
+    return [
+      {
+        text: b.opensAt
+          ? `Closed · opens ${formatOpening(b.opensAt, now)}`
+          : "Closed now",
+      },
+    ];
+  }
+  return openParts(summaryWait(b), now);
+}
+
+/**
+ * The same line for one queue (business page): its live summary, and
+ * whether today's hours are on.
+ */
+export function queueStatusParts(
+  live: QueueLiveSummary | null | undefined,
+  withinHours: boolean | undefined,
+  now: number,
+): LinePart[] {
+  if (!live || live.status === "closed") {
+    return [{ text: withinHours ? "Queue not open yet" : "Closed now" }];
+  }
+  if (live.status === "paused") {
+    return [{ text: "Paused · walk-ins can't join now" }];
+  }
+  return openParts(live, now);
+}
+
+/** "Open · no wait", "Open · next in about 5 min", "Open · 3 waiting · about 15 min". */
+function openParts(s: WaitInputs, now: number): LinePart[] {
+  const inService = s.inService ?? 0;
+  const range = waitRangeAt(s, now);
+  if (s.waiting <= 0) {
+    if (inService <= 0) return [{ text: "Open · no wait" }];
+    return [
+      {
+        text: range
+          ? `Open · next in ${aboutWait(range.lowMs, range.highMs)}`
+          : "Open · you'd be next",
+      },
+    ];
+  }
+  const parts: LinePart[] = [
+    { text: "Open · " },
+    { text: `${s.waiting} waiting`, muted: true },
+  ];
+  if (range) {
+    parts[1].text += " · ";
+    parts.push({ text: aboutWait(range.lowMs, range.highMs) });
+  }
+  return parts;
+}
+
+/** The status line as one string (screen readers, suggestions). */
+export function placeStatusText(b: MapBusiness, now: number): string {
+  return placeStatusParts(b, now)
+    .map((p) => p.text)
+    .join("");
+}
+
+/**
+ * "4:00 PM" today, "tomorrow 9:00 AM", or "Mon 9:00 AM" further out (by the
+ * phone's clock; the server gives IST epoch ms).
+ */
+export function formatOpening(at: number, now: number): string {
+  const day = (ms: number) => {
+    const d = new Date(ms);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  };
+  const days = Math.round((day(at) - day(now)) / 86_400_000);
+  if (days <= 0) return formatClock(at);
+  if (days === 1) return `tomorrow ${formatClock(at)}`;
+  const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  return `${names[new Date(at).getDay()]} ${formatClock(at)}`;
+}
+
+/**
+ * The map pin text (design guide §3): "3 · ~15 min", "No wait", "Next in
+ * ~5 min", "Paused", "Not open yet" (inside its hours), "Closed".
+ */
+export function pinLabel(b: MapBusiness, now: number): string {
+  const status = markerStatus(b);
+  if (status === "closed" && b.isOpenNow) return "Not open yet";
+  return markerLabel(b, now);
+}
+
+/**
+ * The wait column of a "Shortest waits near you" row: big "No wait" / "~15
+ * min", small "open now" / "3 waiting" / "nobody waiting".
+ */
+export function waitColumn(
+  b: MapBusiness,
+  now: number,
+): { big: string; small: string } {
+  const s = summaryWait(b);
+  const range = waitRangeAt(s, now);
+  const wait = range ? approxDuration(range.lowMs, range.highMs) : null;
+  if (s.waiting <= 0) {
+    if ((s.inService ?? 0) <= 0 || !wait) {
+      return { big: "No wait", small: "open now" };
+    }
+    return { big: wait, small: "nobody waiting" };
+  }
+  return { big: wait ?? `${s.waiting} waiting`, small: `${s.waiting} waiting` };
+}
+
+/** "0.8 km · Gandhi Nagar, Jammu" (distance only with a position). */
+export function placeWhere(
+  b: MapBusiness & { distanceM?: number | null },
+  opts: { kind?: boolean } = {},
+): string {
+  return [
+    opts.kind ? categoryLabel(b.category) : null,
+    b.distanceM != null ? formatDistance(b.distanceM) : null,
+    opts.kind && b.distanceM != null ? null : b.address || null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** True when someone can join this place now (open, not paused). */
+export function canJoin(b: MapBusiness): boolean {
+  return markerStatus(b) === "open";
+}
+
+/**
+ * Where "Join" goes: a place with one queue straight to its join screen,
+ * a place with several to its page to pick one (design guide §4.2).
+ */
+export function joinHref(b: MapBusiness): Href {
+  const only = b.queues.length === 1 ? b.queues[0] : null;
+  return only
+    ? { pathname: "/q/[id]", params: { id: only.id } }
+    : { pathname: "/business/[id]/public", params: { id: b.id } };
+}
+
+/**
+ * The search screen (Home tab): `typing` opens it with the keyboard up,
+ * `q` with results for some words, `kind` with one kind of place.
+ */
+export function searchHref(p: {
+  q?: string;
+  kind?: BusinessCategory;
+  typing?: boolean;
+}): Href {
+  const params = new URLSearchParams();
+  if (p.q) params.set("q", p.q);
+  if (p.kind) params.set("kind", p.kind);
+  if (p.typing) params.set("typing", "1");
+  const query = params.toString();
+  // A plain string: the typed-routes file may not list this route yet (INC-050).
+  return (query ? `/search?${query}` : "/search") as Href;
+}
+
+/** The business page of a place. */
+export function placeHref(id: string): Href {
+  return { pathname: "/business/[id]/public", params: { id } };
+}
+
+/** Bounds of some places (and the user), for fitting the map: [ne, sw] as [lng, lat]. */
+export function boundsOf(
+  places: readonly Pick<MapBusiness, "location">[],
+  extra: LatLng | null,
+): { ne: [number, number]; sw: [number, number] } | null {
+  const pts = places.map((p) => p.location);
+  if (extra) pts.push(extra);
+  if (pts.length === 0) return null;
+  let minLat = pts[0].lat;
+  let maxLat = pts[0].lat;
+  let minLng = pts[0].lng;
+  let maxLng = pts[0].lng;
+  for (const p of pts) {
+    minLat = Math.min(minLat, p.lat);
+    maxLat = Math.max(maxLat, p.lat);
+    minLng = Math.min(minLng, p.lng);
+    maxLng = Math.max(maxLng, p.lng);
+  }
+  // A single point still needs an area around it (~500 m).
+  const pad = 0.005;
+  if (maxLat - minLat < pad) {
+    minLat -= pad;
+    maxLat += pad;
+  }
+  if (maxLng - minLng < pad) {
+    minLng -= pad;
+    maxLng += pad;
+  }
+  return { ne: [maxLng, maxLat], sw: [minLng, minLat] };
+}

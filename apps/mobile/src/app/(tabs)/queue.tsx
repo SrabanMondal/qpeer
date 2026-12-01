@@ -14,7 +14,7 @@ export default function QueueTab() {
   useLayoutEffect(() => {
     if (mode !== "business") {
       navigation.setOptions({
-        headerTitle: "Your queue",
+        headerTitle: "Your tickets",
         headerRight: undefined,
       });
     }

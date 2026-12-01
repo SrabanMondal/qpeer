@@ -16,10 +16,10 @@ const SCRIM_ALPHA = 0.32;
 
 /**
  * M3 modal bottom sheet (Jetpack Compose `ModalBottomSheet` from
- * `@expo/ui`, stable API): `surfaceContainerLow`, drag handle, top corners
- * 28, a 32 % scrim. Swipe down, Back or a tap on the scrim closes it. The
- * content is ordinary React Native (our buttons, fields and text), with an
- * optional title (title large) and 16 dp padding.
+ * `@expo/ui`, stable API): `surfaceLow`, drag handle, top corners 28, a
+ * 32 % scrim. Swipe down, Back or a tap on the scrim closes it. The content
+ * is ordinary React Native (our buttons, fields and text), with an optional
+ * title (`title` role) and 16 dp padding.
  *
  * For more detail or actions tied to the screen ("Reserve or skip the
  * line", the ticket code), never for a decision that cannot be undone
@@ -69,14 +69,14 @@ export function Sheet({
         ref={sheetRef}
         onDismissRequest={onDismiss}
         skipPartiallyExpanded
-        containerColor={theme.surfaceContainerLow}
+        containerColor={theme.surfaceLow}
         contentColor={theme.onSurface}
         scrimColor={withAlpha(theme.scrim, SCRIM_ALPHA)}
       >
         <RNHostView matchContents={{ vertical: true }}>
           <View style={styles.content}>
             {title ? (
-              <ThemedText type="titleLarge" accessibilityRole="header">
+              <ThemedText type="title" accessibilityRole="header">
                 {title}
               </ThemedText>
             ) : null}

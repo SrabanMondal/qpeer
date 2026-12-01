@@ -10,7 +10,7 @@ export type Stat = {
 
 /**
  * Figures in equal columns (§3, Waiting / In service / Total): caption in
- * small text above, the number in Mukta 800 (`figure`, tabular) below. No
+ * small text above, the number in Mukta 800 (`count`, tabular) below. No
  * card: space and type make the group.
  */
 export function StatRow({ stats }: { stats: readonly Stat[] }) {
@@ -23,10 +23,10 @@ export function StatRow({ stats }: { stats: readonly Stat[] }) {
           accessible
           accessibilityLabel={`${s.label}: ${s.value}`}
         >
-          <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+          <ThemedText type="small" themeColor="muted">
             {s.label}
           </ThemedText>
-          <ThemedText type="figure">{String(s.value)}</ThemedText>
+          <ThemedText type="count">{String(s.value)}</ThemedText>
         </View>
       ))}
     </View>

@@ -29,16 +29,12 @@ export function ConnectionBanner() {
 
   return (
     <View
-      style={[styles.strip, { backgroundColor: theme.surfaceContainerHighest }]}
+      style={[styles.strip, { backgroundColor: theme.surfaceHigh }]}
       accessibilityRole="summary"
       accessibilityLiveRegion="polite"
     >
-      <Icon
-        name={offline ? "cloud_off" : "sync"}
-        size={18}
-        color="onSurfaceVariant"
-      />
-      <ThemedText type="labelLarge" style={styles.text} numberOfLines={1}>
+      <Icon name={offline ? "cloud_off" : "sync"} size={18} color="muted" />
+      <ThemedText type="smallStrong" style={styles.text} numberOfLines={1}>
         {text}
       </ThemedText>
       <HeaderButton
@@ -57,7 +53,7 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
     minHeight: 48,
     paddingLeft: Spacing.twoHalf,
-    borderRadius: Radius.md,
+    borderRadius: Radius.field,
   },
   text: { flex: 1 },
 });
