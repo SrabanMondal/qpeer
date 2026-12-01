@@ -60,6 +60,21 @@ export const SavedInsights = z.object({
 });
 export type SavedInsights = z.infer<typeof SavedInsights>;
 
+/**
+ * Where a ticket stood when it joined (or rejoined) the line, kept only on
+ * this phone, for "Moved up N since you joined at 10:34 AM" (design guide
+ * §4.1). The server does not keep it.
+ */
+export const JoinPlace = z.object({
+  /** People before you right after joining. */
+  before: z.number().int().min(0),
+  /** When you joined (or rejoined), epoch ms. */
+  at: z.number(),
+  /** True after "I'm here" (rejoin) or a pass check-in. */
+  rejoined: z.boolean(),
+});
+export type JoinPlace = z.infer<typeof JoinPlace>;
+
 /** Every key: its schema and version. Bump `v` when the shape changes. */
 const KEYS = {
   /** Tickets per Firebase uid, by token id. */
@@ -90,6 +105,11 @@ const KEYS = {
   insightsCache: {
     v: 1,
     schema: z.record(z.string(), SavedInsights),
+  },
+  /** Join places per Firebase uid, by token id (`JoinPlace`). */
+  joinPlaces: {
+    v: 1,
+    schema: z.record(z.string(), z.record(z.string(), JoinPlace)),
   },
 } as const;
 
@@ -267,6 +287,52 @@ export function useSavedTickets(uid: string | null): {
   const active = (t: SavedTicket) => (isActiveState(t.view.state) ? 0 : 1);
   mine.sort((a, b) => active(a) - active(b) || b.savedAt - a.savedAt);
   return { tickets: mine, ready };
+}
+
+// ---------- join places ("Moved up N") ----------
+
+/** Join places are dropped after this long (a ticket lasts a day at most). */
+const JOIN_PLACE_KEEP_MS = 2 * 24 * 3_600_000;
+
+/**
+ * Remembers how many people were before a ticket right after it joined
+ * the line: a join answer, a paid reservation, a pass check-in or an "I'm
+ * here" rejoin (`rejoined`: replaces the earlier place). Only WAITING views
+ * count. A first join never overwrites a place already kept (an upgrade
+ * keeps the original join, so "Moved up" includes the jump).
+ */
+export async function rememberJoinPlace(
+  uid: string | null,
+  view: TokenView,
+  opts: { rejoined?: boolean; now?: number } = {},
+): Promise<void> {
+  if (!uid || view.state !== "WAITING") return;
+  const now = opts.now ?? Date.now();
+  const rejoined = opts.rejoined ?? false;
+  const all = (await readStored("joinPlaces")) ?? {};
+  const mine = { ...(all[uid] ?? {}) };
+  if (mine[view.id] && !rejoined) return;
+  mine[view.id] = {
+    before: Math.max(0, view.peopleAhead),
+    at: rejoined ? now : view.joinedAt,
+    rejoined,
+  };
+  const kept = Object.entries(mine).filter(
+    ([, p]) => now - p.at < JOIN_PLACE_KEEP_MS,
+  );
+  await writeStored("joinPlaces", {
+    ...all,
+    [uid]: Object.fromEntries(kept),
+  });
+}
+
+/** Where `tokenId` joined the line, or undefined when this phone doesn't know. */
+export function useJoinPlace(
+  uid: string | null,
+  tokenId: string,
+): JoinPlace | undefined {
+  const { value } = useStored("joinPlaces");
+  return uid ? value?.[uid]?.[tokenId] : undefined;
 }
 
 /** One saved ticket of `uid`, or undefined. */
