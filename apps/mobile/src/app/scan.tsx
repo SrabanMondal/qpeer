@@ -9,11 +9,11 @@ import { AppState, Linking, StyleSheet, View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import {
+  AlertRow,
   Button,
   EmptyState,
   LoadingState,
   Screen,
-  StatusBanner,
 } from "@/components/ui";
 import { Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
@@ -98,7 +98,7 @@ export default function ScanScreen() {
             )
           }
         />
-        <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+        <ThemedText type="small" themeColor="muted">
           You can also scan the code with your phone's camera app: it opens
           Qpeer on the join screen.
         </ThemedText>
@@ -119,13 +119,12 @@ export default function ScanScreen() {
         ) : null}
       </View>
       {badCode ? (
-        <StatusBanner
-          tone="paused"
-          title="This isn't a Qpeer queue code"
-          detail="Scan the QR code shown at the business counter."
+        <AlertRow
+          title="This isn't a Qpeer queue code."
+          message="Scan the QR code shown at the business counter."
         />
       ) : (
-        <ThemedText type="bodyLarge" style={styles.hint}>
+        <ThemedText type="body" style={styles.hint}>
           Point the camera at the queue's QR code at the business counter.
         </ThemedText>
       )}
@@ -136,7 +135,7 @@ export default function ScanScreen() {
 const styles = StyleSheet.create({
   cameraWrap: {
     flex: 1,
-    borderRadius: Radius.card,
+    borderRadius: Radius.panel,
     overflow: "hidden",
     minHeight: 280,
     marginBottom: Spacing.one,
