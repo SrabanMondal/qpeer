@@ -21,7 +21,7 @@ import {
  * Schema changes are applied lazily in `migrate()`, keyed by `schema_version`
  * in `meta`. Every value in `meta` is JSON text.
  */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 /** Active = holds a ticket (Step 4 adds BOOKED and MISSED). */
 const ACTIVE_SQL = "('BOOKED','WAITING','CALLED','GRACE','MISSED')";
@@ -75,6 +75,8 @@ export type TokenRow = {
   payment_id: string | null;
   /** BOOKED pass: cancel refund % captured at purchase (schema v3). */
   cancel_refund_pct: number | null;
+  /** Name staff gave a person they added without a phone (schema v4). */
+  holder_name: string | null;
 };
 
 export type OutboxKind =
@@ -345,6 +347,26 @@ export class QueueStore {
         );
       }
     }
+    if (version < 4) {
+      // 2026-12-01: staff "Add a person" (a name, no account), and the stored
+      // settings gain `reservationsEnabled` (on when the fee is ≥ ₹1, the
+      // rule that applied before the switch existed).
+      this.sql.exec("ALTER TABLE tokens ADD COLUMN holder_name TEXT;");
+      const row = this.sql
+        .exec<{ value: string }>(
+          "SELECT value FROM meta WHERE key = 'settings'",
+        )
+        .toArray()[0];
+      if (row) {
+        const parsed = QueueSettingsSchema.safeParse(
+          JSON.parse(String(row.value)),
+        );
+        this.sql.exec(
+          "UPDATE meta SET value = ? WHERE key = 'settings'",
+          JSON.stringify(parsed.success ? parsed.data : defaultQueueSettings()),
+        );
+      }
+    }
     this.cache.clear();
     this.set("schema_version", SCHEMA_VERSION);
   }
@@ -433,8 +455,8 @@ export class QueueStore {
         joined_at, called_at, counter, grace_until, served_at, ended_at, end_reason,
         payment_order_id, alert_flags, rev, grace_ms, cancel_window_ms, eta_low_at_join, eta_high_at_join,
         device_hash, expires_at, carried, check_code, checked_in_at, missed_at, rejoined,
-        upgrade_order_id, payment_id, cancel_refund_pct)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        upgrade_order_id, payment_id, cancel_refund_pct, holder_name)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       t.id,
       t.session_id,
       t.number,
@@ -468,6 +490,7 @@ export class QueueStore {
       t.upgrade_order_id,
       t.payment_id,
       t.cancel_refund_pct,
+      t.holder_name,
     );
   }
 

@@ -1,5 +1,45 @@
 import { describe, expect, it } from "vitest";
-import { newerTokenView, type TokenView } from "./queue";
+import { BUSINESS_CATEGORY_LABELS, BusinessCategory } from "./business";
+import {
+  ADD_PERSON_NAME_MAX,
+  AddPersonBody,
+  newerTokenView,
+  type TokenView,
+} from "./queue";
+
+describe("AddPersonBody (staff add a person, 2026-12-01)", () => {
+  it("takes an optional name up to 40 characters, trimmed; nothing else", () => {
+    expect(AddPersonBody.parse({})).toEqual({});
+    expect(AddPersonBody.parse({ name: "  Ravi Kumar " })).toEqual({
+      name: "Ravi Kumar",
+    });
+    expect(ADD_PERSON_NAME_MAX).toBe(40);
+    expect(AddPersonBody.safeParse({ name: "x".repeat(40) }).success).toBe(
+      true,
+    );
+    expect(AddPersonBody.safeParse({ name: "x".repeat(41) }).success).toBe(
+      false,
+    );
+    expect(AddPersonBody.safeParse({ name: 5 }).success).toBe(false);
+    expect(AddPersonBody.safeParse({ phone: "+91" }).success).toBe(false);
+  });
+});
+
+describe("Business categories (2026-12-01)", () => {
+  it("Bank and Government office join the list; old ids stay", () => {
+    expect(BusinessCategory.options).toEqual([
+      "clinic",
+      "lab",
+      "service_centre",
+      "salon",
+      "bank",
+      "government",
+      "other",
+    ]);
+    expect(BUSINESS_CATEGORY_LABELS.bank).toBe("Bank");
+    expect(BUSINESS_CATEGORY_LABELS.government).toBe("Government office");
+  });
+});
 
 const view = (over: Partial<TokenView>): TokenView => ({
   id: "t1",

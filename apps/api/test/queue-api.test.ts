@@ -1,6 +1,7 @@
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
+  AddPersonResponse,
   BusinessView,
   CancelResponse,
   ConsoleState,
@@ -540,6 +541,132 @@ describe("Console (staff)", () => {
     expect(after.state).toBe("EXPIRED");
   });
 
+  it("Add a person (2026-12-01): staff add someone without a phone at the end of the regular line", async () => {
+    const { q } = await setup({ settings: { maxSize: 10 } });
+    const a = await joinOk(q, customer);
+    const add = (body?: unknown) =>
+      api.call("POST", `/v1/queues/${q}/add-person`, owner, body);
+
+    const r = await expectOk(
+      await add({ name: "  Ravi Kumar " }),
+      201,
+      AddPersonResponse,
+    );
+    // The ticket staff write down: number + check code.
+    expect(r.token).toMatchObject({
+      label: "2",
+      method: "staff",
+      state: "WAITING",
+      cls: "regular",
+      lane: "regular",
+      peopleAhead: 1,
+      paid: false,
+    });
+    expect(r.token.checkCode).toMatch(/^[2-9A-HJ-NP-Z]{4}$/);
+    expect(r.console.waiting.map((t) => [t.label, t.method])).toEqual([
+      ["1", "walkin"],
+      ["2", "staff"],
+    ]);
+    expect(r.console.waiting[1].holderName).toBe("Ravi Kumar");
+
+    // No name (empty body, or blank) is fine; nothing but `name` is accepted.
+    const noName = await expectOk(await add(), 201, AddPersonResponse);
+    expect(noName.token.label).toBe("3");
+    const blank = await expectOk(
+      await add({ name: "   " }),
+      201,
+      AddPersonResponse,
+    );
+    await expectError(
+      await add({ name: "x".repeat(41) }),
+      400,
+      "invalid_input",
+    );
+    await expectError(
+      await add({ name: "Ravi", phone: "+91 98" }),
+      400,
+      "invalid_input",
+    );
+
+    // GET /console names the account holder and the person staff added.
+    const c = await consoleOf(q);
+    const byLabel = Object.fromEntries(
+      c.waiting.map((t) => [t.label, t.holderName ?? null]),
+    );
+    expect(byLabel).toEqual({
+      "1": "q-customer",
+      "2": "Ravi Kumar",
+      "3": null,
+      "4": null,
+    });
+    // Socket/console messages from the DO carry no names (C4).
+    const raw = ConsoleState.parse(await stubFor(q).getState());
+    expect(raw.waiting.every((t) => t.holderName === undefined)).toBe(true);
+
+    // The durable record: method staff, no account, regular class.
+    const row = await env.DB.prepare(
+      "SELECT method, user_id, class, check_code FROM tokens WHERE id = ?",
+    )
+      .bind(r.token.id)
+      .first<Record<string, unknown>>();
+    expect(row).toEqual({
+      method: "staff",
+      user_id: null,
+      class: "regular",
+      check_code: r.token.checkCode,
+    });
+
+    // Counted as joins like a walk-in (1 walk-in + 3 added).
+    const joins = await runInDurableObject(
+      stubFor(q),
+      (_i: QueueDO, state) =>
+        state.storage.sql
+          .exec<{ n: number }>("SELECT SUM(joins) AS n FROM hourly")
+          .one().n,
+    );
+    expect(joins).toBe(4);
+
+    // Called in line order like anyone else.
+    const next = await expectOk(
+      await api.call("POST", `/v1/queues/${q}/next`, owner),
+      200,
+      ConsoleState,
+    );
+    expect(next.serving.map((t) => t.id)).toEqual([a.id]);
+    expect(next.nextCall?.tokenId).toBe(r.token.id);
+
+    // maxSize counts them: 3 waiting now, room for 7 more, then full.
+    for (let i = 0; i < 7; i++)
+      await expectOk(await add(), 201, AddPersonResponse);
+    await expectError(await add(), 409, "queue_full");
+    expect((await consoleOf(q)).counts.waiting).toBe(10);
+    // The same rule for a walk-in.
+    await expectError(await join(q, other), 409, "queue_full");
+    expect(blank.token.method).toBe("staff");
+
+    // Paused and closed refuse it, like a walk-in.
+    await api.call("POST", `/v1/queues/${q}/pause`, owner);
+    await expectError(await add(), 409, "queue_paused");
+    await api.call("POST", `/v1/queues/${q}/resume`, owner);
+    await api.call("POST", `/v1/queues/${q}/close`, owner);
+    await expectError(await add(), 409, "queue_closed");
+  });
+
+  it("urgent cases (triage): the API says 'urgent case', never 'priority' or 'triage'", async () => {
+    const { q } = await setup({ settings: { triageDailyCap: 1 } });
+    await expectOk(
+      await api.call("POST", `/v1/queues/${q}/triage`, owner),
+      201,
+      TriageResponse,
+    );
+    const err = await expectError(
+      await api.call("POST", `/v1/queues/${q}/triage`, owner),
+      409,
+      "quota_full",
+    );
+    expect(err.message).toBe("No urgent cases left for today");
+  });
+
   it("IDOR: another business, a customer or an anonymous user can't drive the console (404), and nothing changes", async () => {
     const { q } = await setup();
     const t = await joinOk(q, customer);
@@ -552,6 +679,7 @@ describe("Console (staff)", () => {
       ["POST", "next"],
       ["POST", "undo-next"],
       ["POST", "triage"],
+      ["POST", "add-person"],
       ["GET", "console"],
       ["POST", `tokens/${t.id}/skip`],
       ["POST", `tokens/${t.id}/no-show`],

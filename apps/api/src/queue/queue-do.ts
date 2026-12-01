@@ -151,6 +151,8 @@ export interface AllocateInput {
   paymentId?: string;
   /** C2: hash of the phone's ANDROID_ID (free walk-ins); absent on old builds. */
   deviceHash?: string | null;
+  /** Staff "Add a person": the name staff typed (optional). */
+  holderName?: string | null;
 }
 
 /** A Priority Pass after a confirmed payment (Step 4, `confirmPayment` only). */
@@ -796,7 +798,10 @@ export class QueueDO extends DurableObject<Env> {
     );
   }
 
-  /** QUE-11: free staff-only triage token (front of the queue), daily cap. */
+  /**
+   * QUE-11: free staff-only triage token (front of the queue), daily cap.
+   * The app calls it an "urgent case" (2026-12-01); so do our messages.
+   */
   async insertTriage(): Promise<
     DoResult<{ token: TokenView; console: ConsoleState }>
   > {
@@ -811,7 +816,7 @@ export class QueueDO extends DurableObject<Env> {
           return fail("queue_closed", "Queue is closed");
         }
         if (used >= s.get("settings").triageDailyCap) {
-          return fail("quota_full", "Triage limit reached for today", {
+          return fail("quota_full", "No urgent cases left for today", {
             cap: s.get("settings").triageDailyCap,
           });
         }
@@ -831,6 +836,34 @@ export class QueueDO extends DurableObject<Env> {
           console: this.consoleState(now),
         };
       },
+    );
+  }
+
+  /**
+   * Staff "Add a person" (2026-12-01): someone without a phone joins at the
+   * end of the regular line, like a walk-in (closed, paused and `maxSize`
+   * refuse) but with no account, GPS check or device hash. `method: staff`;
+   * analytics count it as a join.
+   */
+  async addPerson(
+    holderName: string | null,
+  ): Promise<DoResult<{ token: TokenView; console: ConsoleState }>> {
+    return this.mutate(
+      "addPerson",
+      (now, fx) => {
+        if (this.store.get("status") === "paused") {
+          return fail("queue_paused", "Queue is paused");
+        }
+        return this.allocateCore(
+          { method: "staff", userId: null, cls: "regular", holderName },
+          now,
+          fx,
+        );
+      },
+      (now, v) => ({
+        token: this.viewById(v.id, now),
+        console: this.consoleState(now),
+      }),
     );
   }
 
@@ -953,6 +986,7 @@ export class QueueDO extends DurableObject<Env> {
       upgrade_order_id: null,
       payment_id: input.paymentId ?? null,
       cancel_refund_pct: null,
+      holder_name: input.holderName ?? null,
     });
     this.recordToken(id, now);
     this.bump(now, { joins: 1 });
@@ -1134,6 +1168,7 @@ export class QueueDO extends DurableObject<Env> {
           upgrade_order_id: null,
           payment_id: input.paymentId,
           cancel_refund_pct: settings.priorityCancelRefundPct,
+          holder_name: null,
         });
         this.countSale(now);
         this.recordToken(id, now);
@@ -1858,15 +1893,21 @@ export class QueueDO extends DurableObject<Env> {
 
   /**
    * C4 (2026-10-18): the console shows the holder's full name when online.
-   * The DO keeps no names: it gives the Worker token id → user id for the
-   * console's tokens, and the Worker adds the names from D1.
+   * The DO keeps no account names: it gives the Worker token id → user id
+   * for the console's tokens, and the Worker adds the names from D1. People
+   * staff added (no account) come with the name staff typed (2026-12-01).
    */
-  async consoleOwners(): Promise<Record<string, string>> {
-    const out: Record<string, string> = {};
+  async consoleOwners(): Promise<{
+    users: Record<string, string>;
+    names: Record<string, string>;
+  }> {
+    const users: Record<string, string> = {};
+    const names: Record<string, string> = {};
     for (const t of this.store.sessionTokens()) {
-      if (t.user_id) out[t.id] = t.user_id;
+      if (t.user_id) users[t.id] = t.user_id;
+      else if (t.holder_name) names[t.id] = t.holder_name;
     }
-    return out;
+    return { users, names };
   }
 
   /** Step 0 connectivity check (dev route). */

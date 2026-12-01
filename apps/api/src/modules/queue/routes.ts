@@ -1,4 +1,5 @@
 import {
+  AddPersonBody,
   JoinBody,
   LocationCheckBody,
   MyTokensQuery,
@@ -43,6 +44,14 @@ const routes = new Hono<AppEnv>()
   .post("/queues/:id/triage", staffOfQueue, async (c) =>
     c.json(await service.insertTriage(ctx(c), c.req.param("id")), 201),
   )
+  // 2026-12-01: staff add someone without a phone at the end of the line.
+  .post("/queues/:id/add-person", staffOfQueue, async (c) => {
+    const body = await parseOptionalBody(c, AddPersonBody);
+    return c.json(
+      await service.addPerson(ctx(c), c.req.param("id"), body),
+      201,
+    );
+  })
   .get("/queues/:id/console", staffOfQueue, async (c) =>
     c.json(await service.getConsole(ctx(c), c.req.param("id"))),
   )

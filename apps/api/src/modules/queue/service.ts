@@ -1,5 +1,7 @@
 import {
   ACTIVE_TOKEN_STATES,
+  type AddPersonBody,
+  type AddPersonResponse,
   type CancelResponse,
   type ConsoleState,
   type ConsoleToken,
@@ -167,6 +169,22 @@ export async function insertTriage(
 }
 
 /**
+ * Staff "Add a person" (2026-12-01): someone without a phone, at the end of
+ * the regular line. The answer's console carries the holder names like
+ * `GET /console` (staff, online).
+ */
+export async function addPerson(
+  { db, env }: QueueCtx,
+  queueId: string,
+  body: AddPersonBody,
+): Promise<AddPersonResponse> {
+  const stub = queueStub(env, queueId);
+  const r = unwrap(await stub.addPerson(body.name || null));
+  const owners = await stub.consoleOwners();
+  return { token: r.token, console: await withNames(db, r.console, owners) };
+}
+
+/**
  * Console state; C4 (2026-10-18): staff see each holder's full name when
  * online (added here from D1; socket messages never carry names).
  */
@@ -179,8 +197,19 @@ export async function getConsole(
     stub.getState(),
     stub.consoleOwners(),
   ]);
-  const userIds = [...new Set(Object.values(owners))];
-  if (userIds.length === 0) return state;
+  return withNames(db, state, owners);
+}
+
+/** Adds `holderName` to the console's tokens (accounts from D1, staff-added from the DO). */
+async function withNames(
+  db: Db,
+  state: ConsoleState,
+  owners: { users: Record<string, string>; names: Record<string, string> },
+): Promise<ConsoleState> {
+  const userIds = [...new Set(Object.values(owners.users))];
+  if (userIds.length === 0 && Object.keys(owners.names).length === 0) {
+    return state;
+  }
   const names = new Map<string, string | null>();
   for (let i = 0; i < userIds.length; i += 90) {
     const rows = await db
@@ -191,8 +220,10 @@ export async function getConsole(
     for (const r of rows) names.set(r.id, r.name);
   }
   const named = (t: ConsoleToken): ConsoleToken => {
-    const uid = owners[t.id];
-    return uid ? { ...t, holderName: names.get(uid) ?? null } : t;
+    const uid = owners.users[t.id];
+    if (uid) return { ...t, holderName: names.get(uid) ?? null };
+    const given = owners.names[t.id];
+    return given ? { ...t, holderName: given } : t;
   };
   return {
     ...state,
