@@ -1,38 +1,99 @@
-import { isActiveState, type TokenSummary } from "@qpeer/shared";
+import {
+  isActiveState,
+  type TokenState,
+  type TokenSummary,
+} from "@qpeer/shared";
 import { useFocusEffect, useRouter } from "expo-router";
 import { type ReactNode, useCallback } from "react";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import {
-  Badge,
   Button,
-  EmptyState,
   ErrorState,
-  ExtendedFab,
-  ListItem,
   LoadingState,
   Screen,
-  SectionHeader,
+  TimeText,
 } from "@/components/ui";
-import { Spacing } from "@/constants/theme";
-import { useMyTokens } from "@/lib/api";
+import { RIPPLE_ALPHA, Spacing } from "@/constants/theme";
+import { useTheme } from "@/hooks/use-theme";
+import { type ActiveTicket, useActiveTickets } from "@/lib/active-ticket";
+import { useMyTokens, useToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useOffline } from "@/lib/network";
-import {
-  formatAge,
-  formatClock,
-  formatDateTime,
-  ticketTitle,
-  tokenStatusBadge,
-} from "@/lib/queue-format";
+import { formatAge, formatDateTime } from "@/lib/queue-format";
 import { useSavedTickets } from "@/lib/storage";
+import { TicketBanner } from "@/screens/home/ticket-banner";
 
-/** Customer Queue tab: "My tokens" — active first, then recent (TOK-06). */
+/** How an ended ticket ended, in the person's words (design guide §6). */
+const ENDED: Partial<Record<TokenState, string>> = {
+  SERVED: "Seen",
+  LEFT: "You left",
+  EXPIRED: "Expired",
+  CANCELLED: "Cancelled",
+  MISSED: "Missed",
+};
+
+/** An active ticket, its view fetched again while the tab shows it. */
+function ActiveRow({ ticket }: { ticket: ActiveTicket }) {
+  const fresh = useToken(ticket.id);
+  const view = fresh.data ?? ticket.view;
+  if (view && !isActiveState(view.state)) return null;
+  return <TicketBanner ticket={{ ...ticket, view }} />;
+}
+
+/** An ended ticket: "#14 · OPD", the place and when, how it ended. */
+function PastRow({ t, onPress }: { t: TokenSummary; onPress: () => void }) {
+  const theme = useTheme();
+  const ended = ENDED[t.state] ?? "Ended";
+  const when = formatDateTime(t.endedAt ?? t.joinedAt);
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`Ticket ${t.label}, ${t.queueName}, ${t.businessName}, ${when}. ${ended}`}
+      android_ripple={{ color: theme.onSurface, alpha: RIPPLE_ALPHA }}
+      style={[styles.past, { borderBottomColor: theme.outline }]}
+    >
+      <View style={styles.flex}>
+        <ThemedText type="bodyStrong" numberOfLines={1}>
+          {`#${t.label} · ${t.queueName}`}
+        </ThemedText>
+        <TimeText type="small" themeColor="muted" numberOfLines={1}>
+          {`${t.businessName} · ${when}`}
+        </TimeText>
+      </View>
+      <ThemedText type="small" themeColor="muted">
+        {ended}
+      </ThemedText>
+    </Pressable>
+  );
+}
+
+function Heading({ children }: { children: string }) {
+  return (
+    <ThemedText
+      type="overline"
+      themeColor="muted"
+      accessibilityRole="header"
+      style={styles.heading}
+    >
+      {children}
+    </ThemedText>
+  );
+}
+
+/**
+ * Customer Queue tab: your tickets (TOK-06, design guide §5). Active
+ * tickets first, as on Home (the number in green, people before you, the
+ * likely time), then earlier ones with how they ended. Offline, the
+ * tickets saved on this phone.
+ */
 export function MyTokens() {
   const router = useRouter();
   const active = useMyTokens("active");
   const recent = useMyTokens("recent");
+  const tickets = useActiveTickets();
   const uid = useAuth().user?.uid ?? null;
   const saved = useSavedTickets(uid);
   const offline = useOffline();
@@ -46,46 +107,35 @@ export function MyTokens() {
     }, [refetchActive, refetchRecent]),
   );
 
-  const scan = () => router.push("/scan");
-  const open = (t: TokenSummary) =>
-    router.push({ pathname: "/token/[id]", params: { id: t.id } });
+  const open = (id: string) =>
+    router.push({ pathname: "/token/[id]", params: { id } });
+  const findPlace = () => router.navigate("/");
 
-  const activeItems = active.data?.items ?? [];
-  const activeIds = new Set(activeItems.map((t) => t.id));
-  const recentItems = (recent.data?.items ?? []).filter(
-    (t) => !activeIds.has(t.id),
-  );
+  const activeIds = new Set(tickets.map((t) => t.id));
+  const past = (recent.data?.items ?? []).filter((t) => !activeIds.has(t.id));
+  const newestSave = saved.tickets.find((t) => isActiveState(t.view.state));
 
-  // C1: no answer yet (offline, cold start): the tickets saved on the phone.
-  const savedActive = saved.tickets.filter((t) => isActiveState(t.view.state));
   let body: ReactNode;
-  if (!active.data && savedActive.length > 0) {
+  if (!active.data && tickets.length > 0) {
+    // C1: no answer yet (offline, cold start): the tickets saved here.
     body = (
       <>
-        <SectionHeader title="Active (saved on this phone)" />
-        {savedActive.map(({ view: t, savedAt }) => {
-          const badge = tokenStatusBadge(t);
-          return (
-            <ListItem
-              key={t.id}
-              icon="confirmation_number"
-              title={`${ticketTitle(t)} · ${t.queueName}`}
-              subtitle={`${t.businessName} · updated ${formatAge(savedAt)}`}
-              footer={<Badge label={badge.label} tone={badge.tone} />}
-              onPress={() =>
-                router.push({ pathname: "/token/[id]", params: { id: t.id } })
-              }
-            />
-          );
-        })}
+        <Heading>Now</Heading>
+        {tickets.map((t) => (
+          <TicketBanner key={t.id} ticket={t} />
+        ))}
+        {newestSave ? (
+          <ThemedText type="small" themeColor="muted">
+            {`Saved on this phone, updated ${formatAge(newestSave.savedAt)}.`}
+          </ThemedText>
+        ) : null}
       </>
     );
   } else if (active.isPending && offline) {
     body = (
-      <EmptyState
-        icon="cloud_off"
+      <Empty
         title="No saved tickets"
-        message="Your tickets show here as soon as you're online."
+        text="Your tickets show here as soon as you're online."
       />
     );
   } else if (active.isPending) {
@@ -99,66 +149,51 @@ export function MyTokens() {
         retrying={active.isFetching}
       />
     );
-  } else if (activeItems.length === 0 && recentItems.length === 0) {
+  } else if (tickets.length === 0 && past.length === 0) {
     body = (
-      <EmptyState
-        icon="confirmation_number"
+      <Empty
         title="No tickets yet"
-        message="At a clinic, lab or salon using Qpeer, scan the QR code at the counter to join its queue."
-        action={
-          <Button
-            title="Scan QR to join"
-            size="large"
-            icon="qr_code_scanner"
-            onPress={scan}
-          />
-        }
-      />
+        text="Find a place near you and join its line, or scan the QR code at the counter."
+      >
+        <Button
+          title="Find a place"
+          size="large"
+          icon="search"
+          onPress={findPlace}
+        />
+        <Button
+          title="Scan a QR"
+          variant="outlined"
+          size="large"
+          icon="qr_code_scanner"
+          onPress={() => router.push("/scan")}
+        />
+      </Empty>
     );
   } else {
     body = (
       <>
-        <SectionHeader title="Active" />
-        {activeItems.length === 0 ? (
-          <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
-            No active tickets. Scan a queue's QR code to join.
-          </ThemedText>
+        <Heading>Now</Heading>
+        {tickets.length === 0 ? (
+          <View style={styles.none}>
+            <ThemedText type="body" themeColor="muted" style={styles.flex}>
+              You're not in a line right now.
+            </ThemedText>
+            <Button title="Find a place" variant="link" onPress={findPlace} />
+          </View>
         ) : (
-          activeItems.map((t) => {
-            const badge = tokenStatusBadge(t);
-            return (
-              <ListItem
-                key={t.id}
-                icon="confirmation_number"
-                title={`${ticketTitle(t)} · ${t.queueName}`}
-                subtitle={`${t.businessName} · joined ${formatClock(t.joinedAt)}`}
-                footer={<Badge label={badge.label} tone={badge.tone} />}
-                accessibilityLabel={`Ticket ${t.label}, ${t.queueName}, ${t.businessName}, ${badge.label}`}
-                onPress={() => open(t)}
-              />
-            );
-          })
+          tickets.map((t) => <ActiveRow key={t.id} ticket={t} />)
         )}
-        {recentItems.length > 0 ? (
-          <>
-            <SectionHeader title="Recent" />
-            {recentItems.map((t) => {
-              const badge = tokenStatusBadge(t);
-              return (
-                <ListItem
-                  key={t.id}
-                  icon="history"
-                  title={`${ticketTitle(t)} · ${t.queueName}`}
-                  subtitle={`${t.businessName} · ${formatDateTime(t.endedAt ?? t.joinedAt)}`}
-                  footer={<Badge label={badge.label} tone={badge.tone} />}
-                  onPress={() => open(t)}
-                />
-              );
-            })}
-          </>
+        {past.length > 0 ? (
+          <View>
+            <Heading>Earlier</Heading>
+            {past.map((t) => (
+              <PastRow key={t.id} t={t} onPress={() => open(t.id)} />
+            ))}
+          </View>
         ) : recent.isError ? (
           <ErrorState
-            title="Could not load your history"
+            title="Could not load your earlier tickets"
             error={recent.error}
             onRetry={() => recent.refetch()}
             retrying={recent.isFetching}
@@ -168,40 +203,55 @@ export function MyTokens() {
     );
   }
 
-  const hasTickets = activeItems.length > 0 || recentItems.length > 0;
-
   return (
-    <View style={styles.fill}>
-      <Screen
-        bottomInset={false}
-        refreshing={active.isRefetching || recent.isRefetching}
-        onRefresh={() => {
-          void active.refetch();
-          void recent.refetch();
-        }}
-        // Room under the last row for the floating Scan QR button.
-        contentStyle={hasTickets ? styles.fabSpace : undefined}
-      >
-        {body}
-      </Screen>
-      {/* With tickets, scanning is the second job: an extended FAB in the
-          lower half, so the tickets come first. */}
-      {hasTickets ? (
-        <View style={styles.fab}>
-          <ExtendedFab
-            icon="qr_code_scanner"
-            label="Scan QR"
-            accessibilityLabel="Scan a queue's QR code to join"
-            onPress={scan}
-          />
-        </View>
-      ) : null}
+    <Screen
+      bottomInset={false}
+      refreshing={active.isRefetching || recent.isRefetching}
+      onRefresh={() => {
+        void active.refetch();
+        void recent.refetch();
+      }}
+    >
+      {body}
+    </Screen>
+  );
+}
+
+/** The empty state: a plain heading, one line, and the ways on. */
+function Empty({
+  title,
+  text,
+  children,
+}: {
+  title: string;
+  text: string;
+  children?: ReactNode;
+}) {
+  return (
+    <View style={styles.empty}>
+      <ThemedText type="count" accessibilityRole="header">
+        {title}
+      </ThemedText>
+      <ThemedText type="body" themeColor="muted">
+        {text}
+      </ThemedText>
+      {children ? <View style={styles.actions}>{children}</View> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  fabSpace: { paddingBottom: 56 + Spacing.three * 2 },
-  fab: { position: "absolute", right: Spacing.three, bottom: Spacing.three },
+  flex: { flex: 1, minWidth: 0 },
+  heading: { marginTop: Spacing.two },
+  past: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.twoHalf,
+    minHeight: 64,
+    paddingVertical: Spacing.two,
+    borderBottomWidth: 1,
+  },
+  none: { flexDirection: "row", alignItems: "center", gap: Spacing.two },
+  empty: { gap: Spacing.two, paddingTop: Spacing.four },
+  actions: { gap: Spacing.twoHalf, marginTop: Spacing.three },
 });
