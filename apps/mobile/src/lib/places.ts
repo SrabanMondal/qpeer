@@ -2,13 +2,16 @@ import {
   type LatLng,
   listBox,
   type MapBusiness,
+  type MapResponse,
   mapQueryString,
   withinRadius,
 } from "@qpeer/shared";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { Linking } from "react-native";
 
-import { useMapBusinesses } from "@/lib/api";
+import { queryKeys, useMapBusinesses } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { turnOnLocation } from "@/lib/join-location";
 import { useOffline } from "@/lib/network";
 import { useNow } from "@/lib/queue-format";
@@ -206,6 +209,25 @@ export function usePlaces(live: boolean): Places {
     refreshing: q.isRefetching,
     refetch: () => void q.refetch(),
   };
+}
+
+/**
+ * One place from the last list (cached answers, else the saved list), for
+ * what only the map payload carries: the walk-in radius, the paid ways
+ * with their prices, and the next opening. Undefined when this phone has
+ * not seen it (opened from a link) or the server is older.
+ */
+export function usePlace(id: string): MapBusiness | undefined {
+  const queryClient = useQueryClient();
+  const uid = useAuth().user?.uid ?? null;
+  const saved = useStored("places");
+  for (const [, data] of queryClient.getQueriesData<MapResponse>({
+    queryKey: queryKeys.mapAll(uid),
+  })) {
+    const hit = data?.items.find((b) => b.id === id);
+    if (hit) return hit;
+  }
+  return saved.value?.items.find((b) => b.id === id);
 }
 
 // ---------- recent searches ----------

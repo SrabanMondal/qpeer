@@ -1,4 +1,4 @@
-import { openLook, waitText } from "@qpeer/shared";
+import { openLook, type QueueLiveSummary, waitRangeAt } from "@qpeer/shared";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Linking, StyleSheet, View } from "react-native";
@@ -8,17 +8,19 @@ import { ProblemCard } from "@/components/problem-card";
 import { ThemedText } from "@/components/themed-text";
 import {
   Button,
-  Card,
   EmptyState,
   ErrorState,
-  InfoRow,
+  Icon,
   LoadingState,
+  NoteRow,
   Screen,
-  StatusBanner,
+  TimeText,
 } from "@/components/ui";
-import { Spacing } from "@/constants/theme";
+import { Radius, Spacing } from "@/constants/theme";
+import { useTheme } from "@/hooks/use-theme";
 import { ApiError, useJoinQueue, useQueue } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { categoryLabel } from "@/lib/format";
 import {
   type JoinProblem,
   joinErrorView,
@@ -28,7 +30,7 @@ import { isQueueId } from "@/lib/join-link";
 import { readJoinLocation, turnOnLocation } from "@/lib/join-location";
 import { OFFLINE_ACTION_TEXT, useOffline } from "@/lib/network";
 import { askForAlertsAfterJoin } from "@/lib/push";
-import { liveStatusLook, useNow } from "@/lib/queue-format";
+import { formatTimeRange, formatWaitRange, useNow } from "@/lib/queue-format";
 import { showToast } from "@/lib/toast";
 import { PriorityBuyCard } from "@/screens/priority-buy-card";
 
@@ -148,12 +150,15 @@ export default function JoinScreen() {
     (queue.priority
       ? { ...queue.priority, soldOut: live.priority?.soldOut ?? false }
       : null);
-  const status = liveStatusLook(live.status);
   // B16: the queue state decides; the hours only add "(after usual hours)".
   const look = openLook(live.status, business.isOpenNow);
   const busy = phase !== "idle";
   const open = live.status === "open";
-  const wait = open ? waitText(live, now) : null;
+  const today = business.todayHours
+    ? business.todayHours.ranges.length > 0
+      ? `Today ${business.todayHours.text}`
+      : "Closed today"
+    : null;
 
   return (
     <Screen
@@ -161,77 +166,66 @@ export default function JoinScreen() {
       onRefresh={() => {
         void info.refetch();
       }}
-      // "Join queue" stays under the thumb; the status line sits under it.
+      contentStyle={styles.content}
+      // What the tap does, above the one ink pill (design guide §3).
+      bottomHint={
+        phase === "locating"
+          ? "Checking your location…"
+          : phase === "joining"
+            ? "Joining…"
+            : offline
+              ? OFFLINE_ACTION_TEXT
+              : open
+                ? `Walk-in check: you need to be within ${joinRadiusM} m. Your location is checked once and not stored.`
+                : "Joining opens when the queue is open."
+      }
       bottomBar={
-        <>
-          <Button
-            title={problem?.fix === "retry" ? "Try again" : "Join queue"}
-            size="large"
-            icon="how_to_reg"
-            onPress={() => void doJoin()}
-            loading={busy}
-            disabled={!open || offline}
-            accessibilityLabel={`Join ${queue.name} at ${business.name}`}
-          />
-          <ThemedText
-            type="bodySmall"
-            themeColor="onSurfaceVariant"
-            accessibilityLiveRegion="polite"
-          >
-            {phase === "locating"
-              ? "Checking your location…"
-              : phase === "joining"
-                ? "Joining…"
-                : offline
-                  ? OFFLINE_ACTION_TEXT
-                  : open
-                    ? `Walk-in check: you must be within ${joinRadiusM} m. Your location is checked once to confirm you are here. It is not stored.`
-                    : "Joining opens when the queue is open."}
-          </ThemedText>
-        </>
+        <Button
+          title={problem?.fix === "retry" ? "Try again" : "Join"}
+          size="large"
+          onPress={() => void doJoin()}
+          loading={busy}
+          disabled={!open || offline}
+          accessibilityLabel={`Join ${queue.name} at ${business.name}`}
+        />
       }
     >
-      <Stack.Screen options={{ title: "Join queue" }} />
+      <Stack.Screen options={{ title: "" }} />
 
       <View style={styles.head}>
-        <ThemedText type="headlineSmall">{business.name}</ThemedText>
-        <ThemedText type="titleMedium" themeColor="onSurfaceVariant">
-          {queue.name}
+        <ThemedText type="overline" themeColor="muted">
+          {categoryLabel(business.category)}
         </ThemedText>
+        <ThemedText type="question" accessibilityRole="header">
+          {business.name}
+        </ThemedText>
+        <ThemedText type="title">{queue.name}</ThemedText>
         {business.address ? (
-          <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+          <ThemedText type="body" themeColor="muted">
             {business.address}
           </ThemedText>
         ) : null}
       </View>
 
-      <StatusBanner
-        tone={status.tone}
-        title={look.label}
-        detail={
-          business.todayHours ? `Today: ${business.todayHours.text}` : undefined
-        }
-      />
+      <JoinHero live={live} now={now} />
 
-      <Card>
+      <View style={styles.facts}>
+        {today ? (
+          <NoteRow
+            icon="schedule"
+            title={<TimeText type="bodyStrong">{today}</TimeText>}
+            message={look.label}
+          />
+        ) : null}
         <PriorityChip priority={priority} />
-        <InfoRow
-          label="Now serving"
-          value={live.nowServing ? `#${live.nowServing}` : "Nobody yet"}
-        />
-        <InfoRow label="People waiting" value={String(live.waiting)} />
-        <InfoRow
-          label="Estimated wait"
-          value={open ? (wait ?? "Not known yet") : "—"}
-        />
-      </Card>
+      </View>
 
       {problem ? (
         <ProblemCard problem={problem} onFix={(p) => void runFix(p)} />
       ) : null}
 
       {myRole ? (
-        <ThemedText type="bodyMedium" themeColor="onSurfaceVariant">
+        <ThemedText type="small" themeColor="muted">
           You manage this queue. You can still join it as a customer, for
           example to test it.
         </ThemedText>
@@ -250,6 +244,112 @@ export default function JoinScreen() {
   );
 }
 
+/** "3 people", "1 person". */
+function people(n: number): string {
+  return n === 1 ? "1 person" : `${n} people`;
+}
+
+/**
+ * The answer to "how long if I join now?" (design guide §4.1 words, the
+ * same as the ticket after joining): the likely time of your turn, how far
+ * away it is and who is before you; "No wait"; or why joining is closed.
+ */
+function JoinHero({ live, now }: { live: QueueLiveSummary; now: number }) {
+  const theme = useTheme();
+  if (live.status === "paused") {
+    return (
+      <View style={styles.hero}>
+        <View style={[styles.chip, { backgroundColor: theme.pausedSoft }]}>
+          <Icon name="pause" size={18} color="paused" filled />
+          <ThemedText type="smallStrong" themeColor="paused">
+            Paused
+          </ThemedText>
+        </View>
+        <ThemedText type="heroLong">Not taking people right now</ThemedText>
+        <ThemedText type="body" themeColor="muted">
+          {`Walk-ins can join again when it restarts. ${people(live.waiting)} waiting.`}
+        </ThemedText>
+      </View>
+    );
+  }
+  if (live.status !== "open") {
+    return (
+      <View style={styles.hero}>
+        <ThemedText type="heroLong">Not open now</ThemedText>
+        <ThemedText type="body" themeColor="muted">
+          The staff open the queue at the counter. You can join then.
+        </ThemedText>
+      </View>
+    );
+  }
+  const range = waitRangeAt(live, now);
+  const inService = live.inService ?? 0;
+  const serving = live.nowServing ? ` Now serving #${live.nowServing}.` : "";
+  if (live.waiting <= 0 && inService <= 0) {
+    return (
+      <View style={styles.hero}>
+        <ThemedText type="overline" themeColor="you">
+          If you join now
+        </ThemedText>
+        <ThemedText type="hero">No wait</ThemedText>
+        <ThemedText type="body" themeColor="muted">
+          Nobody is before you. You'd be seen next.
+        </ThemedText>
+      </View>
+    );
+  }
+  const before =
+    live.waiting <= 0
+      ? "You'd be next."
+      : `${people(live.waiting)} before you.`;
+  if (!range) {
+    return (
+      <View style={styles.hero}>
+        <ThemedText type="overline" themeColor="muted">
+          If you join now
+        </ThemedText>
+        <ThemedText type="heroLong">
+          {live.waiting <= 0
+            ? "You'd be next"
+            : `${people(live.waiting)} before you`}
+        </ThemedText>
+        {serving ? (
+          <ThemedText type="body" themeColor="muted">
+            {serving.trim()}
+          </ThemedText>
+        ) : null}
+      </View>
+    );
+  }
+  const at = Date.now();
+  return (
+    <View style={styles.hero}>
+      <ThemedText type="overline" themeColor="muted">
+        Your turn, likely, if you join now
+      </ThemedText>
+      <TimeText type="hero">
+        {formatTimeRange(at + range.lowMs, at + range.highMs)}
+      </TimeText>
+      <ThemedText type="body" themeColor="muted">
+        {`${formatWaitRange(range.lowMs, range.highMs)} from now. ${before}${serving}`}
+      </ThemedText>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  head: { gap: Spacing.half },
+  content: { paddingHorizontal: Spacing.side, gap: Spacing.four },
+  head: { gap: Spacing.one },
+  hero: { gap: Spacing.one },
+  facts: { gap: Spacing.twoHalf },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.one,
+    alignSelf: "flex-start",
+    minHeight: 32,
+    borderRadius: Radius.full,
+    paddingHorizontal: Spacing.twoHalf,
+    marginBottom: Spacing.one,
+  },
 });

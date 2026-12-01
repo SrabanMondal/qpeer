@@ -5,7 +5,9 @@ import {
   type MapBusiness,
   markerLabel,
   markerStatus,
+  type QueueLiveSummary,
   summaryWait,
+  type WaitInputs,
   waitRangeAt,
 } from "@qpeer/shared";
 import type { Href } from "expo-router";
@@ -51,7 +53,29 @@ export function placeStatusParts(b: MapBusiness, now: number): LinePart[] {
       },
     ];
   }
-  const s = summaryWait(b);
+  return openParts(summaryWait(b), now);
+}
+
+/**
+ * The same line for one queue (business page): its live summary, and
+ * whether today's hours are on.
+ */
+export function queueStatusParts(
+  live: QueueLiveSummary | null | undefined,
+  withinHours: boolean | undefined,
+  now: number,
+): LinePart[] {
+  if (!live || live.status === "closed") {
+    return [{ text: withinHours ? "Queue not open yet" : "Closed now" }];
+  }
+  if (live.status === "paused") {
+    return [{ text: "Paused · walk-ins can't join now" }];
+  }
+  return openParts(live, now);
+}
+
+/** "Open · no wait", "Open · next in about 5 min", "Open · 3 waiting · about 15 min". */
+function openParts(s: WaitInputs, now: number): LinePart[] {
   const inService = s.inService ?? 0;
   const range = waitRangeAt(s, now);
   if (s.waiting <= 0) {

@@ -1,8 +1,9 @@
 import type { ListedBusiness } from "@qpeer/shared";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
+import { StatusLine } from "@/components/status-line";
 import { ThemedText } from "@/components/themed-text";
-import { Button, TimeText } from "@/components/ui";
+import { Button } from "@/components/ui";
 import { Radius, RIPPLE_ALPHA, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import {
@@ -71,21 +72,7 @@ export function ResultRow({
             {where}
           </ThemedText>
         ) : null}
-        {parts.length === 1 ? (
-          <TimeText type="small">{parts[0].text}</TimeText>
-        ) : (
-          <ThemedText type="small">
-            {parts.map((p) =>
-              p.muted ? (
-                <Text key={p.text} style={{ color: theme.muted }}>
-                  {p.text}
-                </Text>
-              ) : (
-                p.text
-              ),
-            )}
-          </ThemedText>
-        )}
+        <StatusLine parts={parts} />
       </Pressable>
       {canJoin(place) ? (
         <Button
