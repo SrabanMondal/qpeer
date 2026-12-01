@@ -1,12 +1,15 @@
 # QPeer Build Progress Notes
 
 ## Status
-<!-- updated 2026-11-15 -->
-Current task: **UI redesign** (owner's request, 2026-11-15). State: code done and merged (phase 1 ab95840, phase 2 merged 2026-11-16), **not yet seen on a phone**.
-- Owner chose direction **B · Token board** (2026-11-15): black LED board with amber Doto digits as the one signature (ticket, console, map pills), brass M3 primary from seed `#E89A00`, Archivo for figures, Roboto text. System is in `docs/QPeer_v1_UI_Design_Guide.md`. Mock-up: artifact https://claude.ai/artifact/149pjXDNQwXN4ZQfaULYbH.
-- Cut list `.orch/ui-cuts.md` (94 items): owner approved all unmarked items + my answers on the 16 decisions (2026-11-15). One deviation from the list: "Rejoin by number" kept as a text button (dead-phone path). Skipped: token/[id] 13 (Leave/Cancel into ⋮), not decided.
-- Briefs: `.orch/briefs/ui-redesign-phase1.md`, `ui-redesign-phase2.md`.
-Next step: new APK (fonts via expo-font plugin + splash colour need a rebuild), then the device check list: map pills (RN-view images, riskiest), Compose sheets + keyboard in the console rejoin sheet, menus, clock-guard dialog, pinned bars, queue page combined Save, "Run this queue", light/dark/1.3× text with the app-ui `check-device.mjs`. Then the Step 5 Insights phone check below.
+<!-- updated 2026-12-01 -->
+Current task: **UI redesign, round 2** (mockups first, no app code yet). The Token board redesign (phases 1–2, merged 2026-11-16, demo APK `.orch/apk/qpeer-demo-tokenboard.apk`) was judged "pure AI slop" by the owner on 2026-12-01; the app-ui skill was upgraded (psychology, archetypes, 33 exemplars, render + 8-test critique) and the redesign restarted from mockups. Token board code stays on `main` until the new design replaces it.
+- **Approved mockups** (all in `.orch/mockups/`, renders beside them):
+  - Customer ticket: `flow-b.html` → `r-flow-b/` (time hero while far; "people before you" shown as **the line in depth from where you stand** (style B), doorway comes closer as you near; paused = line + amber closed door; called/done = Kaggle art in `art/`). Owner: "B is actually good, I like it because of its depth".
+  - New-queue setup: `new-queue.html` → `r-nq/` (3 steps: name with category chips + customer preview; time per person with live "last one waits about 1 h 20 min"; how people join with plain money "you keep ₹14"; error state; "OPD is ready" summary). Owner: "This is what we call user experience with a clean and good looking UI."
+- **Look:** Mukta (one face), black/white/grey, green = you/done/go only, amber = paused, red = leave; ink pill primary; selected chips inverted; AM/PM at ~55% size beside times (owner 2026-12-01); UI changes by queue state, not clock.
+- Rejected (do not repeat): LED token board; bowling-pin figures; "N behind you" count; dot progress track; flat icon row; the 4 non-people styles in `place-styles.html`.
+- **In progress:** staff console (`console.html`) and map (`map.html`) mockups by a subagent. Then: write the system into `docs/QPeer_v1_UI_Design_Guide.md`, brief the build.
+- Open: art redo (paused shutter half up, no stray sandal on done); "Reserve from home" on/off needs an API tweak or fee=0 mapping; ticket needs "people before you at join" stored on the phone; sample/demo data rates must stay consistent.
 
 **Done, merged, pushed** (GitHub private repo `https://github.com/SrabanMondal/qpeer`, `main`; push after every merge, chain with `&&` so a failed check stops the push — INC-074):
 - Steps 0–3, Step 3.5 load test, fix batch (offline, storage, device hash, signed ticket, validity), Step 4 (payments, reservations, Priority Pass + upgrade, missed-turn rules, payment edge cases INC-057…066, device fixes INC-067…072), Step 5 (Insights tab: analytics owner+staff, earnings owner only; `scripts/demo` seed/simulate/reset with `DEMO_JWKS`), README.
