@@ -4,6 +4,7 @@ import Svg, { Circle, Ellipse, G, Path, Rect } from "react-native-svg";
 
 import { ThemedText } from "@/components/themed-text";
 import { Icon } from "@/components/ui/icon";
+import { TimeText } from "@/components/ui/time-text";
 import { FontFamily, Spacing, Type } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 
@@ -250,16 +251,18 @@ function peopleWords(low: number, high?: number | null): string {
 
 /** The whole picture in one sentence, for screen readers. */
 export function queueLineLabel(p: QueueLineProps): string {
+  if (p.missed) {
+    return "Your turn passed. You are out of the line until you rejoin.";
+  }
   const parts = [
     p.before === 0 && !(p.beforeHigh && p.beforeHigh > 0)
       ? "Nobody before you."
       : `${peopleWords(p.before, p.beforeHigh)} before you.`,
   ];
-  if (p.missed) parts.push("Your turn passed.");
-  else if (p.paused) parts.push("The queue is paused. Your place is kept.");
+  if (p.paused) parts.push("The queue is paused. Your place is kept.");
   else if (p.closed) parts.push("The queue is closed. Your number is kept.");
   else if (p.nowServing) parts.push(`Now serving ${p.nowServing}.`);
-  if (!p.missed && !p.paused && p.movedUp != null && p.movedUp > 0) {
+  if (!p.paused && p.movedUp != null && p.movedUp > 0) {
     parts.push(
       `You moved up ${p.movedUp} since you ${p.rejoined ? "rejoined" : "joined"}.`,
     );
@@ -297,7 +300,14 @@ export const QueueLine = memo(function QueueLine(props: QueueLineProps) {
   const s = width / W;
   const showCount = n > 3 || (beforeHigh != null && beforeHigh > 3);
   const showMoved = !missed && !paused && movedUp != null && movedUp > 0;
-  const sky = (showCount ? SKY_LONG : SKY_SHORT) * s;
+  // Door label: right of the door when there is room, else above it.
+  const doorRight = g.dx + g.dw / 2;
+  const doorTop = g.yD - g.dh;
+  const roomRight = doorRight + 70 < W;
+  // Free sky under the words: on shorter lines the doorway stands in the
+  // middle, so the words must stay above its top.
+  const baseSky = showCount ? SKY_LONG : SKY_SHORT;
+  const sky = (roomRight ? Math.min(baseSky, doorTop - 4) : baseSky) * s;
   const top = Math.max(0, wordsH - sky);
 
   // Colours: greyed when the turn passed.
@@ -309,10 +319,6 @@ export const QueueLine = memo(function QueueLine(props: QueueLineProps) {
   const doorFill = paused ? theme.pausedSoft : theme.surfaceLow;
   const doorLine = paused ? theme.paused : theme.muted;
 
-  // Door label: right of the door when there is room, else above it.
-  const doorRight = g.dx + g.dw / 2;
-  const doorTop = g.yD - g.dh;
-  const roomRight = doorRight + 70 < W;
   const doorLabel = paused ? "Paused" : closed ? "Closed" : nowServing;
 
   return (
@@ -346,13 +352,15 @@ export const QueueLine = memo(function QueueLine(props: QueueLineProps) {
               height={g.dh}
               fill={doorFill}
             />
-            {shut ? (
+            {/* Paused: the pause mark; closed or nobody called: an empty
+                doorway; else the person being seen. */}
+            {paused ? (
               <G
                 transform={`translate(${g.dx - 12 * Math.max(0.6, g.dw / 40)} ${g.yD - g.dh / 2 - 12 * Math.max(0.6, g.dw / 40)}) scale(${Math.max(0.6, g.dw / 40)})`}
               >
                 <Path d={PAUSE_PATH} fill={doorLine} />
               </G>
-            ) : (
+            ) : !closed && nowServing ? (
               <Person
                 x={g.dx}
                 y={g.yD - 1}
@@ -362,7 +370,7 @@ export const QueueLine = memo(function QueueLine(props: QueueLineProps) {
                 hair={missed ? theme.hair : theme.onSurface}
                 sep={theme.surfaceLow}
               />
-            )}
+            ) : null}
             <Path
               d={`M${g.dx - g.dw / 2} ${g.yD} V${doorTop} H${doorRight} V${g.yD}`}
               fill="none"
@@ -460,9 +468,11 @@ export const QueueLine = memo(function QueueLine(props: QueueLineProps) {
                 <ThemedText type="smallStrong" themeColor="you">
                   {`Moved up ${movedUp}`}
                 </ThemedText>
-                {joinedAtText
-                  ? ` since you ${rejoined ? "rejoined" : "joined"} at ${joinedAtText}`
-                  : ` since you ${rejoined ? "rejoined" : "joined"}`}
+                <TimeText type="small" themeColor="muted">
+                  {joinedAtText
+                    ? ` since you ${rejoined ? "rejoined" : "joined"} at ${joinedAtText}`
+                    : ` since you ${rejoined ? "rejoined" : "joined"}`}
+                </TimeText>
               </ThemedText>
             </View>
           ) : null}
