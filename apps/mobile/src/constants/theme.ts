@@ -316,12 +316,8 @@ export const Radius = {
   md: 12,
   /** @deprecated use `alert` */
   lg: 16,
-  /** @deprecated use `sheet` */
-  xl: 28,
   /** @deprecated use `panel` */
   card: 20,
-  /** @deprecated chips are full pills: use `full` */
-  chip: 999,
   /** @deprecated use `field` */
   input: 12,
 } as const;
