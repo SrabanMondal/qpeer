@@ -23,10 +23,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     googleServicesFile:
       process.env.GOOGLE_SERVICES_JSON ?? "./google-services.json",
     adaptiveIcon: {
-      // The icon's dark face (ink, `onSurface` light in
-      // src/constants/theme.ts). The background image below still wins
-      // where the launcher uses it.
-      backgroundColor: "#111315",
+      // White behind the three-people mark (owner's icon, 2026-12-02); the
+      // foreground is scaled to 75% so it stays inside the launcher's mask.
+      backgroundColor: "#FFFFFF",
       foregroundImage: "./assets/images/android-icon-foreground.png",
       backgroundImage: "./assets/images/android-icon-background.png",
       monochromeImage: "./assets/images/android-icon-monochrome.png",
@@ -47,10 +46,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         // Native config: needs a rebuild.
         backgroundColor: "#FFFFFF",
         image: "./assets/images/splash-icon.png",
-        imageWidth: 76,
+        imageWidth: 140,
         dark: {
           backgroundColor: "#0F1011",
-          image: "./assets/images/splash-icon.png",
+          // Same mark with the ink figure turned light so it shows on dark.
+          image: "./assets/images/splash-icon-dark.png",
         },
       },
     ],
