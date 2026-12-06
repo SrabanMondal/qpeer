@@ -214,6 +214,25 @@ export default function JoinScreen() {
         </View>
       ) : null}
 
+      {!held && live.status !== "closed" ? (
+        // Step 6 (EXT-01): staff already added this person; the slip's
+        // number + code put that ticket on the phone instead of joining.
+        <View style={styles.start}>
+          <Button
+            title="Have a slip from the counter?"
+            variant="link"
+            flush
+            onPress={() =>
+              router.push({
+                pathname: "/claim/[queueId]",
+                params: { queueId: queue.id },
+              })
+            }
+            accessibilityLabel="Have a slip from the counter? Put that ticket on this phone"
+          />
+        </View>
+      ) : null}
+
       {myRole ? (
         <ThemedText type="small" themeColor="muted">
           You manage this queue. You can still join it as a customer, for
