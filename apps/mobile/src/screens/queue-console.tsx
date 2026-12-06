@@ -606,12 +606,6 @@ function ConsoleBody({
               run={run}
               onRejoin={setRejoinFor}
               onSeeAll={() => router.push(waitingHref(queue.id))}
-              onShowQr={() =>
-                router.push({
-                  pathname: "/queue/[id]/qr",
-                  params: { id: queue.id },
-                })
-              }
               onNoShow={(t) => void noShow(t)}
             />
           )}
@@ -895,7 +889,6 @@ function OpenView({
   run,
   onRejoin,
   onSeeAll,
-  onShowQr,
   onNoShow,
 }: {
   state: ConsoleState;
@@ -908,7 +901,6 @@ function OpenView({
   run: (cmd: ConsoleCommand, errorTitle: string) => Promise<boolean>;
   onRejoin: (t: RejoinTarget) => void;
   onSeeAll: () => void;
-  onShowQr: () => void;
   onNoShow: (t: ConsoleToken) => void;
 }) {
   // B20: warn 15 min before the auto-close; "Keep open" adds an hour.
@@ -947,20 +939,11 @@ function OpenView({
           <ThemedText type="title" accessibilityRole="header">
             Nobody waiting
           </ThemedText>
+          {/* One path to the QR: ⋮ → Show queue QR code (phone review 3). */}
           {paused ? null : (
-            <>
-              <ThemedText type="body" themeColor="muted">
-                Share your QR code so people can join.
-              </ThemedText>
-              <View style={styles.start}>
-                <Button
-                  title="Show QR code"
-                  variant="link"
-                  flush
-                  onPress={onShowQr}
-                />
-              </View>
-            </>
+            <ThemedText type="body" themeColor="muted">
+              Share your QR code so people can join.
+            </ThemedText>
           )}
           {othersLine ? (
             <ThemedText type="small" themeColor="muted">
