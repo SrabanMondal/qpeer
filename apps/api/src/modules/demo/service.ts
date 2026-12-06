@@ -446,6 +446,9 @@ function scopedDeletes(d1: D1Database): [string, D1PreparedStatement][] {
     biz("payments"),
     biz("analytics_hourly"),
     biz("queue_snapshots"),
+    // Step 6: ratings of demo businesses and their summary rows.
+    biz("ratings"),
+    biz("rating_summary"),
     [
       "push_tickets",
       d1
@@ -479,6 +482,8 @@ const WIPE_ALL_TABLES = [
   "outbox_receipts",
   "analytics_hourly",
   "queue_snapshots",
+  "ratings",
+  "rating_summary",
   "tokens",
   "business_members",
   "queues",

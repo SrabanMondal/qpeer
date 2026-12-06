@@ -12,6 +12,8 @@ import {
   businessMembers,
   queueSnapshots,
   queues,
+  ratingSummary,
+  ratings,
   tokens,
 } from "../../db/schema";
 import type { Bindings } from "../../env";
@@ -303,6 +305,8 @@ export async function unseedMap({
   await db.batch([
     db.delete(queueSnapshots).where(inArray(queueSnapshots.businessId, ids)),
     db.delete(analyticsHourly).where(inArray(analyticsHourly.businessId, ids)),
+    db.delete(ratings).where(inArray(ratings.businessId, ids)),
+    db.delete(ratingSummary).where(inArray(ratingSummary.businessId, ids)),
     db.delete(tokens).where(inArray(tokens.businessId, ids)),
     db.delete(queues).where(inArray(queues.businessId, ids)),
     db.delete(businessMembers).where(inArray(businessMembers.businessId, ids)),

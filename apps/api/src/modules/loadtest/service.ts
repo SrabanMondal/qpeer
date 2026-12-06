@@ -188,6 +188,8 @@ export const RESET_TABLES = [
   "outbox_receipts",
   "analytics_hourly",
   "queue_snapshots",
+  "ratings",
+  "rating_summary",
   "tokens",
   "business_members",
   "queues",
