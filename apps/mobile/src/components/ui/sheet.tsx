@@ -9,6 +9,7 @@ import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ThemedText } from "@/components/themed-text";
+import { SurfaceContext } from "@/components/ui/surface-context";
 import { Spacing, withAlpha } from "@/constants/theme";
 import { useIsDark, useTheme } from "@/hooks/use-theme";
 
@@ -84,12 +85,14 @@ export function Sheet({
               { paddingBottom: insets.bottom + Spacing.four },
             ]}
           >
-            {title ? (
-              <ThemedText type="title" accessibilityRole="header">
-                {title}
-              </ThemedText>
-            ) : null}
-            {children}
+            <SurfaceContext value="surfaceLow">
+              {title ? (
+                <ThemedText type="title" accessibilityRole="header">
+                  {title}
+                </ThemedText>
+              ) : null}
+              {children}
+            </SurfaceContext>
           </View>
         </RNHostView>
       </ModalBottomSheet>
