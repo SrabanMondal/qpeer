@@ -272,7 +272,8 @@ Fits OPD, government offices, labs, service centres and salons. Doctors with lon
 | `ledger_entries` | id, payment_id, business_id, kind (capture / refund / forfeit / business_share / platform_share), amount_paise, created_at (**append-only**) |
 | `analytics_hourly` | queue_id, hour_start, joins, leaves, served, no_shows, sum_wait_s, sum_interval_s, intervals, eta_hits, eta_total |
 | `free_lane_strikes` | user_id, strikes, window_start |
-| `ratings` | id, token_id (unique), queue_id, business_id, user_id, lane (regular / priority), experience, service (1–5), created_at, reply_text, reply_at, reply_by (Step 6) |
+| `ratings` | id, token_id (unique), queue_id, business_id, user_id, lane (regular / priority), experience, service (1–5), created_at (Step 6; `reply_*` columns unused since 2026-12-06) |
+| `business_notes` | business_id, text (≤ 280), updated_at, updated_by — one public note per business (2026-12-06) |
 | `rating_summary` | business_id, lane, count, experience_sum, service_sum (last 90 days; read by the map, Step 6) |
 
 Multi-table writes (for example payment + ledger rows) use **D1 batches**, which run as one transaction.
@@ -370,14 +371,16 @@ Verified ratings, in the style of Trustpilot (stars only).
 
 Decided by the owner, 2026-10-18:
 - **RT1** Ratings are shown split by lane: "Regular customers 2.1★ · Priority customers 4.8★", next to "Priority lane on · 1 in N", so a blended average cannot hide unfairness.
-- **RT2** Integrity: only a served ticket can rate, once per ticket. Ratings show only after at least 5 ratings (counted per lane). The business cannot delete ratings but can reply in public.
+- **RT2** Integrity: only a served ticket can rate, once per ticket. Ratings show only after at least 5 ratings (counted per lane). The business cannot delete ratings. (It could reply in public until 2026-12-06; now it keeps one public note instead, below.)
 
 Built in Step 6 (2026-12-06; owner decisions of that day and calls in architecture §23):
 - Stars are **1–5** (a rating needs at least one star); within 3 days of being served; can't be changed.
 - Asked on the Done screen, ride-app style: "How was your visit to <place>?" (experience), then "And the service?"; Submit or Skip. Skipped → a "Rate your visit" card on Home and on the past ticket for 3 days.
-- Public numbers count the last 90 days. Map, Home and search rows show one number (regular customers' experience); the business page shows the lanes apart with "from N visits", and the business's public replies ("Replies from the business"). The owner replies in Insights; staff see the numbers.
+- Public numbers count the last 90 days. Map, Home and search rows show one number (regular customers' experience); the business page shows the lanes apart with "from N visits".
+- **One public note from the business** (owner decided 2026-12-06, instead of per-rating replies): up to 280 characters, shown under the ratings as "Note from <business> · 3 Dec". The owner writes, changes or clears it in Insights; staff see it read-only.
+- The business page has no "Last 4 weeks" averages card (owner decided 2026-12-06): the live queue line ("Open · 6 waiting · about 25–35 min") is its only wait answer. The averages stay in Insights.
 
-Claim code (EXT-01, decided 2026-12-06): a person staff added gets a slip "#7 · K7P2" (the check code). In the app they scan the queue QR, type the number and code, and the ticket is theirs: same place in the line, alerts on. Signed-in users only; once per ticket; 5 wrong tries per 10 min; the code still works at the counter.
+Claim code (EXT-01, decided 2026-12-06): a person staff added gets a slip with the ticket's 4-letter check code. In the app they scan the queue QR and type the code alone ("Code on your slip"); the ticket is theirs: same place in the line, alerts on. Codes are unique among a queue's active tickets, so one code names one ticket. Signed-in users only; once per ticket; 5 wrong tries per 10 min; the code still works at the counter.
 
 Recorded note (not a rule):
 - **RT3** Known limit: for a monopoly provider (the only hospital nearby), ratings do not move customers, but they stay public evidence for oversight.

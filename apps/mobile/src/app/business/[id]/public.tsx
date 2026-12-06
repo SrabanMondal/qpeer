@@ -4,7 +4,6 @@ import {
   openLook,
   priorityLaneLabel,
   type QueueView,
-  statsSummary,
 } from "@qpeer/shared";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
@@ -21,7 +20,7 @@ import {
   Screen,
   TimeText,
 } from "@/components/ui";
-import { Radius, Spacing } from "@/constants/theme";
+import { Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { type ActiveTicket, useHeldTickets } from "@/lib/active-ticket";
 import { useBusiness } from "@/lib/api";
@@ -43,7 +42,7 @@ import {
   WaysSheet,
   waysOf,
 } from "@/screens/join-flow";
-import { RatingsPanel, RepliesList } from "@/screens/ratings-panel";
+import { BusinessNoteBlock, RatingsPanel } from "@/screens/ratings-panel";
 
 /**
  * Public business page (MAP-05, design guide §4.5 commerce-light): what it
@@ -109,7 +108,6 @@ function BusinessPage({
   refreshing: boolean;
   refresh: () => void;
 }) {
-  const theme = useTheme();
   const now = useNow(true, 30_000);
   const offline = useOffline();
   // The queue whose "Reserve or skip the line" sheet is (or was last) open;
@@ -161,8 +159,6 @@ function BusinessPage({
   // RT1: lanes shown apart next to "Priority lane on · 1 in N".
   const pass = queues.find((q) => q.priority?.enabled)?.priority ?? null;
   const priorityLane = pass ? priorityLaneLabel(pass) : null;
-  const stats = b.stats ?? null;
-  const summary = stats ? statsSummary(stats) : null;
   const sheetQueue = queues.find((q) => q.id === sheetFor) ?? null;
   // One walk-in radius for the page when every queue has the same one.
   const radii = new Set(queues.map(radiusOf));
@@ -322,21 +318,9 @@ function BusinessPage({
         <ProblemCard problem={flow.problem} onFix={(p) => void flow.fix(p)} />
       ) : null}
 
-      {stats && summary && summary.parts.length > 0 ? (
-        <View style={[styles.panel, { backgroundColor: theme.surfaceLow }]}>
-          <ThemedText type="overline" themeColor="muted">
-            Last 4 weeks
-          </ThemedText>
-          <ThemedText type="bodyStrong">{summary.parts.join(" · ")}</ThemedText>
-          <ThemedText type="small" themeColor="muted">
-            {summary.basis.charAt(0).toUpperCase() + summary.basis.slice(1)}.
-          </ThemedText>
-        </View>
-      ) : null}
-
-      {/* Step 6: verified ratings split by lane, then the replies. */}
+      {/* Step 6: verified ratings split by lane, then the business's note. */}
       <RatingsPanel ratings={b.ratings} priorityLane={priorityLane} />
-      <RepliesList replies={b.ratings?.replies ?? []} />
+      <BusinessNoteBlock businessName={b.name} note={b.note} />
 
       <WaysSheet
         visible={sheetOpen && sheetQueue !== null}
@@ -519,10 +503,5 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: Spacing.twoHalf,
-  },
-  panel: {
-    borderRadius: Radius.panel,
-    padding: Spacing.three,
-    gap: Spacing.one,
   },
 });

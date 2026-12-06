@@ -439,7 +439,9 @@ export const webhookEvents = sqliteTable(
 /**
  * One rating per SERVED ticket (RAT-03: unique token id), by its owner. Two
  * star ratings 1–5; the ticket's lane is stored (RT1). The business can't
- * delete a row; it can set one public reply (`reply_*`).
+ * delete a row. `reply_*` held per-rating replies until the owner replaced
+ * them with one business note (2026-12-06): no longer read or written, kept
+ * so no migration drops data.
  */
 export const ratings = sqliteTable(
   "ratings",
@@ -483,3 +485,16 @@ export const ratingSummary = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.businessId, t.lane] })],
 );
+
+/**
+ * The business's one public note (owner decision 2026-12-06, replaces
+ * per-rating replies): shown under the ratings on its page with its date.
+ * The owner writes, changes or clears it in Insights (clearing deletes the
+ * row). At most 280 characters (checked by the API).
+ */
+export const businessNotes = sqliteTable("business_notes", {
+  businessId: text("business_id").primaryKey(),
+  text: text("text").notNull(),
+  updatedAt: ms("updated_at").notNull(),
+  updatedBy: text("updated_by").notNull(),
+});

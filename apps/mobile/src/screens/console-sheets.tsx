@@ -206,7 +206,7 @@ function AddedTicket({
       ) : null}
       <ThemedText type="bodyStrong">Write this down for them.</ThemedText>
       <ThemedText type="body" themeColor="muted">
-        {`${before === 0 ? "" : before === 1 ? "1 person is before them. " : `${before} people are before them. `}With the number and the code they can put the ticket on a phone later (scan the queue QR in Qpeer), and you can put them back in line if they miss their turn.`}
+        {`${before === 0 ? "" : before === 1 ? "1 person is before them. " : `${before} people are before them. `}With the code they can put the ticket on their phone: scan the queue QR in QPeer and type it. If they miss their turn, the number and the code let you put them back in line.`}
       </ThemedText>
       <Button title="Done" size="large" onPress={onDone} />
       <Button title="Add another person" variant="link" onPress={onAnother} />

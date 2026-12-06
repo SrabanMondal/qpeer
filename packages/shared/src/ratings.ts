@@ -6,7 +6,8 @@ import { z } from "zod";
  * ticket: two ratings of 1–5 stars, experience and service quality. The
  * ticket's lane is stored with the rating. Shown only once a lane has at
  * least 5 ratings (RT2), split by lane (RT1). The business can't delete a
- * rating; it can reply in public, once per rating.
+ * rating. Instead of replying to ratings it keeps one public note (owner
+ * decision 2026-12-06), shown under the ratings on its page.
  */
 
 /** A lane's averages stay hidden until it has this many ratings (RT2). */
@@ -15,10 +16,8 @@ export const RATING_MIN_COUNT = 5;
 export const RATING_WINDOW_DAYS = 90;
 /** A served ticket can be rated for this long (the "Rate your visit" card). */
 export const RATE_WITHIN_MS = 3 * 24 * 3_600_000;
-/** Longest public reply a business can write to one rating. */
-export const RATING_REPLY_MAX = 280;
-/** Replies shown on the public business page (newest first). */
-export const PUBLIC_REPLIES_LIMIT = 3;
+/** Longest public note a business can write (one note per business). */
+export const BUSINESS_NOTE_MAX = 280;
 /** Wrong claim codes allowed per person per queue in `CLAIM_WINDOW_MS`. */
 export const CLAIM_MAX_FAILS = 5;
 export const CLAIM_WINDOW_MS = 10 * 60_000;
@@ -43,11 +42,28 @@ export const RatingBody = z
   .strict();
 export type RatingBody = z.infer<typeof RatingBody>;
 
-/** POST /v1/ratings/:id/reply (owner of the business). */
-export const RatingReplyBody = z
-  .object({ text: z.string().trim().min(1).max(RATING_REPLY_MAX) })
+/**
+ * PUT /v1/businesses/:id/note (owner only, decided 2026-12-06): the
+ * business's one public note, up to 280 characters after trimming. Empty
+ * text clears it.
+ */
+export const BusinessNoteBody = z
+  .object({ text: z.string().trim().max(BUSINESS_NOTE_MAX) })
   .strict();
-export type RatingReplyBody = z.infer<typeof RatingReplyBody>;
+export type BusinessNoteBody = z.infer<typeof BusinessNoteBody>;
+
+/** The note as everyone sees it: "Note from <business> · 3 Dec". */
+export const BusinessNote = z.object({
+  text: z.string(),
+  updatedAt: z.number().int(),
+});
+export type BusinessNote = z.infer<typeof BusinessNote>;
+
+/** PUT /v1/businesses/:id/note answer: the note now (null once cleared). */
+export const BusinessNoteResponse = z.object({
+  note: BusinessNote.nullable(),
+});
+export type BusinessNoteResponse = z.infer<typeof BusinessNoteResponse>;
 
 /** One lane's numbers; the averages are null until it has 5 ratings. */
 export const LaneRating = z.object({
@@ -64,34 +80,30 @@ export const RatingItem = z.object({
   experience: z.number().int(),
   service: z.number().int(),
   createdAt: z.number().int(),
-  reply: z.object({ text: z.string(), at: z.number().int() }).nullable(),
 });
 export type RatingItem = z.infer<typeof RatingItem>;
 
 /**
  * Ratings on `GET /v1/businesses/:id` (public): a lane is null until it has
- * 5 ratings in the window. `replies`: the newest ratings the business
- * replied to (at most 3).
+ * 5 ratings in the window.
  */
 export const BusinessRatings = z.object({
   windowDays: z.number().int(),
   regular: LaneRating.nullable(),
   priority: LaneRating.nullable(),
-  replies: z.array(RatingItem),
 });
 export type BusinessRatings = z.infer<typeof BusinessRatings>;
 
 /**
  * GET /v1/businesses/:id/ratings (members): every lane's count (averages
- * still need 5), and the newest ratings with their replies. `canReply`:
- * only the owner replies (staff see, like earnings vs analytics).
+ * still need 5) and the newest ratings. The business note is on
+ * `BusinessView.note`; only the owner edits it.
  */
 export const OwnerRatingsResponse = z.object({
   windowDays: z.number().int(),
   regular: LaneRating,
   priority: LaneRating,
   recent: z.array(RatingItem),
-  canReply: z.boolean(),
 });
 export type OwnerRatingsResponse = z.infer<typeof OwnerRatingsResponse>;
 
@@ -122,19 +134,20 @@ export type RatingResponse = z.infer<typeof RatingResponse>;
 
 /**
  * POST /v1/queues/:id/claim (EXT-01, decided 2026-12-06): put a ticket staff
- * added ("Add a person") on this phone with the slip's number and check
- * code. Signed-in (non-guest) users only. The code stays the ticket's check
- * code at the counter; it can't claim the ticket a second time.
+ * added ("Add a person") on this phone with the slip's check code alone (the
+ * person scanned the queue's QR, so the queue is known; codes are unique
+ * among a queue's active tickets). Signed-in (non-guest) users only. The
+ * code stays the ticket's check code at the counter; it can't claim the
+ * ticket a second time.
  */
 export const ClaimBody = z
   .object({
-    /** The number on the slip: `7`, `#7`, `T2`. */
-    number: z
-      .string()
-      .trim()
-      .transform((s) => s.replace(/^#/, ""))
-      .pipe(z.string().regex(/^[PpTt]?\d{1,5}$/, "Expected a ticket number")),
     checkCode: z.string().trim().min(4).max(8),
+    /**
+     * Sent by builds before the code-only screen (2026-12-06). Accepted and
+     * ignored for one release; remove after.
+     */
+    number: z.string().max(16).optional(),
   })
   .strict();
 export type ClaimBody = z.infer<typeof ClaimBody>;

@@ -1,7 +1,9 @@
 import {
+  BUSINESS_NOTE_MAX,
+  type BusinessNote,
+  type BusinessView,
   type LaneRating,
   RATING_MIN_COUNT,
-  RATING_REPLY_MAX,
   type RatingItem,
   type RatingLane,
   ratingLines,
@@ -13,11 +15,15 @@ import { ThemedText } from "@/components/themed-text";
 import { Button, ErrorState, Sheet, TextField } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
-import { useOwnerRatings, useReplyToRating } from "@/lib/api";
+import { useBusiness, useOwnerRatings, useSetBusinessNote } from "@/lib/api";
 import { errorText } from "@/lib/error-messages";
 import { showToast } from "@/lib/toast";
 import { InsightSection } from "@/screens/insights/charts";
-import { RatingsPanel, shortDate } from "@/screens/ratings-panel";
+import {
+  BusinessNoteBlock,
+  RatingsPanel,
+  shortDate,
+} from "@/screens/ratings-panel";
 
 const LANE_WORD: Record<RatingLane, string> = {
   regular: "Regular customers",
@@ -32,20 +38,26 @@ function waitingLine(lane: RatingLane, l: LaneRating): string | null {
 
 /**
  * Insights → Ratings (Step 6, RAT-02/05): the same numbers customers see on
- * the business page, what is still hidden (under 5 per lane), and the
- * newest ratings. The owner replies in public, once per rating (writing
- * again replaces it); staff see the same without Reply (like earnings).
- * Nobody can delete a rating.
+ * the business page, what is still hidden (under 5 per lane), the newest
+ * ratings, and the business's one public note (owner decision 2026-12-06,
+ * instead of replies). The owner writes, changes or clears the note; staff
+ * see it read-only (like earnings). Nobody can delete a rating.
  */
 export function RatingsSection({
-  businessId,
+  business,
   priorityLane,
 }: {
-  businessId: string;
+  business: BusinessView;
   priorityLane: string | null;
 }) {
-  const ratings = useOwnerRatings(businessId);
-  const [replyTo, setReplyTo] = useState<RatingItem | null>(null);
+  const ratings = useOwnerRatings(business.id);
+  // The note comes with the business detail (the list has none).
+  const detail = useBusiness(business.id);
+  const noteKnown =
+    !detail.isPlaceholderData && detail.data?.note !== undefined;
+  const note = detail.data?.note ?? null;
+  const isOwner = business.myRole === "owner";
+  const [editing, setEditing] = useState(false);
   const data = ratings.data;
 
   let body: ReactNode;
@@ -90,11 +102,7 @@ export function RatingsSection({
             Newest ratings
           </ThemedText>
           {data.recent.map((r) => (
-            <RatingRow
-              key={r.id}
-              r={r}
-              onReply={data.canReply ? () => setReplyTo(r) : undefined}
-            />
+            <RatingRow key={r.id} r={r} />
           ))}
         </View>
       </>
@@ -103,43 +111,83 @@ export function RatingsSection({
 
   return (
     <InsightSection title="Ratings">
-      <View style={styles.body}>{body}</View>
-      <ReplySheet
-        businessId={businessId}
-        rating={replyTo}
-        onClose={() => setReplyTo(null)}
-      />
+      <View style={styles.body}>
+        {body}
+        {noteKnown ? (
+          <NotePart
+            businessName={business.name}
+            note={note}
+            isOwner={isOwner}
+            onEdit={() => setEditing(true)}
+          />
+        ) : null}
+      </View>
+      {isOwner ? (
+        <NoteSheet
+          businessId={business.id}
+          note={note}
+          visible={editing}
+          onClose={() => setEditing(false)}
+        />
+      ) : null}
     </InsightSection>
   );
 }
 
-/** One rating: its stars and lane, the date, the reply (and Reply for the owner). */
-function RatingRow({ r, onReply }: { r: RatingItem; onReply?: () => void }) {
+/** One rating: its stars, lane and date. */
+function RatingRow({ r }: { r: RatingItem }) {
   const theme = useTheme();
   const what = `Visit ${r.experience}★ · Service ${r.service}★`;
   const meta = `${r.lane === "priority" ? "Priority customer" : "Regular customer"} · ${shortDate(r.createdAt)}`;
   return (
-    <View style={[styles.row, { borderBottomColor: theme.outline }]}>
-      <View
-        accessible
-        accessibilityLabel={`Visit ${r.experience} of 5, service ${r.service} of 5. ${meta}.${r.reply ? ` Your reply: ${r.reply.text}` : ""}`}
-      >
-        <ThemedText type="bodyStrong">{what}</ThemedText>
-        <ThemedText type="small" themeColor="muted">
-          {meta}
+    <View
+      style={[styles.row, { borderBottomColor: theme.outline }]}
+      accessible
+      accessibilityLabel={`Visit ${r.experience} of 5, service ${r.service} of 5. ${meta}.`}
+    >
+      <ThemedText type="bodyStrong">{what}</ThemedText>
+      <ThemedText type="small" themeColor="muted">
+        {meta}
+      </ThemedText>
+    </View>
+  );
+}
+
+/**
+ * The public note as customers see it. The owner gets "Edit note" (or
+ * "Write a note" with none yet); staff see it read-only, and nothing when
+ * there is none.
+ */
+function NotePart({
+  businessName,
+  note,
+  isOwner,
+  onEdit,
+}: {
+  businessName: string;
+  note: BusinessNote | null;
+  isOwner: boolean;
+  onEdit: () => void;
+}) {
+  if (!note && !isOwner) return null;
+  return (
+    <View style={styles.note}>
+      <ThemedText type="title" accessibilityRole="header">
+        Note on your page
+      </ThemedText>
+      {note ? (
+        <BusinessNoteBlock businessName={businessName} note={note} />
+      ) : (
+        <ThemedText type="body" themeColor="muted">
+          Customers see it under your ratings, with its date.
         </ThemedText>
-        {r.reply ? (
-          <ThemedText type="body" style={styles.reply}>
-            {`Your reply: ${r.reply.text}`}
-          </ThemedText>
-        ) : null}
-      </View>
-      {onReply ? (
+      )}
+      {isOwner ? (
         <Button
-          title={r.reply ? "Change reply" : "Reply in public"}
+          title={note ? "Edit note" : "Write a note"}
           variant="link"
           flush
-          onPress={onReply}
+          onPress={onEdit}
           style={styles.start}
         />
       ) : null}
@@ -147,65 +195,69 @@ function RatingRow({ r, onReply }: { r: RatingItem; onReply?: () => void }) {
   );
 }
 
-/** The owner's public reply to one rating (shown on the business page). */
-function ReplySheet({
+/** The owner writes, changes or clears (empty) the one public note. */
+function NoteSheet({
   businessId,
-  rating,
+  note,
+  visible,
   onClose,
 }: {
   businessId: string;
-  rating: RatingItem | null;
+  note: BusinessNote | null;
+  visible: boolean;
   onClose: () => void;
 }) {
-  const reply = useReplyToRating(businessId);
+  const save = useSetBusinessNote(businessId);
   const [text, setText] = useState("");
   const [failure, setFailure] = useState<string | null>(null);
-  const [forId, setForId] = useState<string | null>(null);
-  // A new rating opens with its current reply.
-  if (rating && rating.id !== forId) {
-    setForId(rating.id);
-    setText(rating.reply?.text ?? "");
+  const [open, setOpen] = useState(false);
+  // Each opening starts from the note as it is now.
+  if (visible && !open) {
+    setOpen(true);
+    setText(note?.text ?? "");
     setFailure(null);
+  } else if (!visible && open) {
+    setOpen(false);
   }
-  const send = async () => {
-    if (!rating || text.trim().length === 0) return;
+  const trimmed = text.trim();
+  const unchanged = trimmed === (note?.text ?? "");
+  const submit = async () => {
     try {
-      await reply.mutateAsync({ ratingId: rating.id, text: text.trim() });
-      showToast({ title: "Reply posted", tone: "success" });
+      const r = await save.mutateAsync(trimmed);
+      showToast({
+        title: r.note ? "Note saved" : "Note removed",
+        tone: "success",
+      });
       onClose();
     } catch (e) {
       setFailure(errorText(e));
     }
   };
   return (
-    <Sheet
-      visible={rating !== null}
-      onDismiss={onClose}
-      title="Reply in public"
-    >
+    <Sheet visible={visible} onDismiss={onClose} title="Edit note">
       <ThemedText type="body" themeColor="muted">
-        {rating
-          ? `To a ${rating.experience}★ visit on ${shortDate(rating.createdAt)}. Everyone sees it on your business page. The rating itself stays.`
-          : ""}
+        Everyone sees it on your business page, under the ratings. Leave it
+        empty to remove it.
       </ThemedText>
       <TextField
-        label="Your reply"
+        label="Note"
+        placeholder="e.g. We now open a second counter at 10 AM."
         value={text}
         onChangeText={(v) => {
           setText(v);
           setFailure(null);
         }}
-        maxLength={RATING_REPLY_MAX}
+        maxLength={BUSINESS_NOTE_MAX}
         multiline
         error={failure}
       />
       <Button
-        title="Post reply"
+        title="Save"
         size="large"
-        loading={reply.isPending}
-        disabled={text.trim().length === 0}
+        loading={save.isPending}
+        disabled={unchanged}
         needsNetwork
-        onPress={() => void send()}
+        onPress={() => void submit()}
       />
     </Sheet>
   );
@@ -218,6 +270,6 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.twoHalf,
     gap: Spacing.one,
   },
-  reply: { marginTop: Spacing.one },
+  note: { gap: Spacing.one, marginTop: Spacing.two },
   start: { alignSelf: "flex-start" },
 });

@@ -273,7 +273,7 @@ export async function staffRejoin(
 
 /**
  * EXT-01 (decided 2026-12-06): put a staff-added ticket on this phone with
- * the slip's number + check code. The queue must exist (404); the DO checks
+ * the slip's check code alone. The queue must exist (404); the DO checks
  * the code, the owner and the state, and limits wrong tries per person.
  */
 export async function claimTicket(
@@ -288,11 +288,10 @@ export async function claimTicket(
     .where(eq(queues.id, queueId))
     .get();
   if (!q) throw notFound();
-  const label = parseTokenLabel(body.number);
-  if (!label) throw new AppError(404, "not_found", "No ticket matches");
+  // `body.number` (builds before 2026-12-06) is ignored: the code alone.
   const view = unwrap(
     await queueStub(env, queueId).claim(
-      { ...label, checkCode: normalizeCheckCode(body.checkCode) },
+      normalizeCheckCode(body.checkCode),
       user.id,
     ),
   );

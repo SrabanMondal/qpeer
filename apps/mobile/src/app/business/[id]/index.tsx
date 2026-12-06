@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 
 import { PlainSection } from "@/components/plain-section";
 import {
-  AppSwitch,
   Button,
   ConfirmDialog,
   ErrorState,
@@ -14,11 +13,7 @@ import {
   Screen,
   StatusBanner,
 } from "@/components/ui";
-import {
-  useBusiness,
-  useSetBusinessStatus,
-  useUpdateBusiness,
-} from "@/lib/api";
+import { useBusiness, useSetBusinessStatus } from "@/lib/api";
 import {
   categoryLabel,
   formatLatLng,
@@ -43,7 +38,6 @@ export default function BusinessScreen() {
   const offline = useOffline();
   const business = useBusiness(id);
   const setStatus = useSetBusinessStatus(id);
-  const update = useUpdateBusiness(id);
   const [showArchived, setShowArchived] = useState(false);
 
   // Insights opens on the business last opened here.
@@ -94,14 +88,6 @@ export default function BusinessScreen() {
       await setStatus.mutateAsync(false);
     } catch (e) {
       showErrorToast("Could not deactivate", e);
-    }
-  };
-
-  const onPublicStats = async (publicStats: boolean) => {
-    try {
-      await update.mutateAsync({ publicStats });
-    } catch (e) {
-      showErrorToast("Could not change public stats", e);
     }
   };
 
@@ -274,16 +260,9 @@ export default function BusinessScreen() {
         </PlainSection>
       ) : null}
 
+      {/* The four-week averages left the public page (owner decision
+          2026-12-06), so its "Show public stats" switch went too. */}
       <PlainSection title="Public page">
-        {b.myRole === "owner" ? (
-          <AppSwitch
-            label="Show public stats"
-            description="Average wait and service time on your public page. Shown automatically after 14 days on the map."
-            value={b.publicStats === true}
-            onValueChange={(v) => void onPublicStats(v)}
-            disabled={update.isPending || offline}
-          />
-        ) : null}
         <ListItem
           icon="storefront"
           title="View public page"

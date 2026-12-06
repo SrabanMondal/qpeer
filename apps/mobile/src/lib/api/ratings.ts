@@ -1,9 +1,11 @@
 import {
+  type BusinessNoteBody,
+  BusinessNoteResponse,
+  type BusinessView,
   type ClaimInput,
   ClaimResponse,
   OwnerRatingsResponse,
   type RatingBody,
-  RatingItem,
   RatingResponse,
   type TokenView,
 } from "@qpeer/shared";
@@ -28,7 +30,7 @@ export function rateToken(tokenId: string, body: RatingBody) {
   });
 }
 
-/** POST /v1/queues/:id/claim (EXT-01): a staff slip's number + code. */
+/** POST /v1/queues/:id/claim (EXT-01): a staff slip's code. */
 export function claimTicket(queueId: string, body: ClaimInput) {
   return apiFetch(`/v1/queues/${enc(queueId)}/claim`, ClaimResponse, {
     method: "POST",
@@ -44,12 +46,13 @@ export function getOwnerRatings(businessId: string) {
   );
 }
 
-/** POST /v1/ratings/:id/reply (owner). */
-export function replyToRating(ratingId: string, text: string) {
-  return apiFetch(`/v1/ratings/${enc(ratingId)}/reply`, RatingItem, {
-    method: "POST",
-    body: { text },
-  });
+/** PUT /v1/businesses/:id/note (owner): empty text clears the note. */
+export function setBusinessNote(businessId: string, body: BusinessNoteBody) {
+  return apiFetch(
+    `/v1/businesses/${enc(businessId)}/note`,
+    BusinessNoteResponse,
+    { method: "PUT", body },
+  );
 }
 
 /** Rate a served ticket; the ticket in the cache and the lists follow. */
@@ -90,19 +93,17 @@ export function useOwnerRatings(businessId: string | null) {
   });
 }
 
-export function useReplyToRating(businessId: string) {
+/** The owner's public note; the business (page and Insights) follows. */
+export function useSetBusinessNote(businessId: string) {
   const uid = useUid();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ ratingId, text }: { ratingId: string; text: string }) =>
-      replyToRating(ratingId, text),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.ownerRatings(uid, businessId),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.business(uid, businessId),
-      });
+    mutationFn: (text: string) => setBusinessNote(businessId, { text }),
+    onSuccess: (r) => {
+      const key = queryKeys.business(uid, businessId);
+      const current = queryClient.getQueryData<BusinessView>(key);
+      if (current) queryClient.setQueryData(key, { ...current, note: r.note });
+      void queryClient.invalidateQueries({ queryKey: key });
     },
   });
 }

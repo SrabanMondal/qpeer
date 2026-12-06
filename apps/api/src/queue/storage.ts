@@ -22,7 +22,7 @@ import {
  * Schema changes are applied lazily in `migrate()`, keyed by `schema_version`
  * in `meta`. Every value in `meta` is JSON text.
  */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 /** Active = holds a ticket (Step 4 adds BOOKED and MISSED). */
 const ACTIVE_SQL = "('BOOKED','WAITING','CALLED','GRACE','MISSED')";
@@ -394,6 +394,13 @@ export class QueueStore {
         CREATE INDEX IF NOT EXISTS claim_fails_user_idx ON claim_fails (user_id, at);
       `);
     }
+    if (version < 7) {
+      // Step 6 follow-up: the code alone claims a ticket, so new codes are
+      // checked against active ones and claims look tickets up by code.
+      this.sql.exec(
+        "CREATE INDEX IF NOT EXISTS tokens_check_code_idx ON tokens (check_code)",
+      );
+    }
     this.cache.clear();
     this.set("schema_version", SCHEMA_VERSION);
   }
@@ -474,6 +481,32 @@ export class QueueStore {
         )
         .toArray()[0] ?? null
     );
+  }
+
+  /** Step 6: an active ticket already holds this check code. */
+  activeCheckCodeTaken(code: string): boolean {
+    return (
+      this.count(
+        `SELECT COUNT(*) AS n FROM tokens WHERE check_code = ? AND state IN ${ACTIVE_SQL}`,
+        code,
+      ) > 0
+    );
+  }
+
+  /**
+   * Step 6 claim: tickets with this check code that are active (current
+   * session or carried over) or ended in the current session, newest first.
+   */
+  tokensByCheckCode(code: string, sessionId: string | null): TokenRow[] {
+    return this.sql
+      .exec<TokenRow>(
+        `SELECT * FROM tokens WHERE check_code = ?
+           AND (state IN ${ACTIVE_SQL} OR session_id = ?)
+         ORDER BY joined_at DESC, id`,
+        code,
+        sessionId,
+      )
+      .toArray();
   }
 
   insertToken(t: TokenRow): void {

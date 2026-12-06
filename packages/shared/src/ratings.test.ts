@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  BUSINESS_NOTE_MAX,
+  BusinessNoteBody,
   ClaimBody,
   formatStars,
   laneRating,
   RATE_WITHIN_MS,
   RatingBody,
-  RatingReplyBody,
   rateUntilOf,
   ratingLaneOf,
   ratingLines,
@@ -33,33 +34,41 @@ describe("RatingBody (RAT-01, 1–5 stars)", () => {
   });
 });
 
-describe("RatingReplyBody", () => {
-  it("trims, needs text, caps at 280", () => {
-    expect(RatingReplyBody.parse({ text: "  Thanks  " }).text).toBe("Thanks");
-    expect(RatingReplyBody.safeParse({ text: "   " }).success).toBe(false);
-    expect(RatingReplyBody.safeParse({ text: "x".repeat(281) }).success).toBe(
-      false,
+describe("BusinessNoteBody (one public note)", () => {
+  it("trims and caps at 280; empty text (clears the note) is allowed", () => {
+    expect(BusinessNoteBody.parse({ text: "  Open till 8  " }).text).toBe(
+      "Open till 8",
     );
+    expect(BusinessNoteBody.parse({ text: "   " }).text).toBe("");
+    expect(
+      BusinessNoteBody.safeParse({ text: "x".repeat(BUSINESS_NOTE_MAX) })
+        .success,
+    ).toBe(true);
+    expect(
+      BusinessNoteBody.safeParse({ text: "x".repeat(BUSINESS_NOTE_MAX + 1) })
+        .success,
+    ).toBe(false);
+    expect(BusinessNoteBody.safeParse({}).success).toBe(false);
   });
 });
 
-describe("ClaimBody (EXT-01)", () => {
-  it("accepts 7, #7, T2 and trims", () => {
-    expect(ClaimBody.parse({ number: " #7 ", checkCode: "k7p2" })).toEqual({
-      number: "7",
+describe("ClaimBody (EXT-01, code alone)", () => {
+  it("takes the code alone and trims it", () => {
+    expect(ClaimBody.parse({ checkCode: " k7p2 " })).toEqual({
       checkCode: "k7p2",
     });
-    expect(ClaimBody.parse({ number: "T2", checkCode: "K7P2" }).number).toBe(
-      "T2",
+  });
+  it("still accepts (and ignores) an old build's number", () => {
+    expect(ClaimBody.parse({ number: "#7", checkCode: "K7P2" }).checkCode).toBe(
+      "K7P2",
     );
   });
-  it("rejects words and short codes", () => {
+  it("rejects short codes, a missing code and extra keys", () => {
+    expect(ClaimBody.safeParse({ checkCode: "K7" }).success).toBe(false);
+    expect(ClaimBody.safeParse({ number: "7" }).success).toBe(false);
     expect(
-      ClaimBody.safeParse({ number: "seven", checkCode: "K7P2" }).success,
+      ClaimBody.safeParse({ checkCode: "K7P2", queueId: "x" }).success,
     ).toBe(false);
-    expect(ClaimBody.safeParse({ number: "7", checkCode: "K7" }).success).toBe(
-      false,
-    );
   });
 });
 

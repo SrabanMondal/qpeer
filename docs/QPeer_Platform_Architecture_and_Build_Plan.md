@@ -162,7 +162,7 @@ Triage always goes first. Priority does not simply go before every regular: the 
 
 - Only the owner of a **served** ticket can rate, once per ticket (enforced by the server). No review permits and no written text.
 - Two ratings, 1–5 stars each (Step 6: a rating needs at least one star): **customer experience** and **service quality**, within 3 days of being served. Each rating stores the lane (regular or priority) of the ticket.
-- Ratings are shown **split by lane** ("Regular customers 4.2★ · Priority customers 4.6★") next to "Priority lane on · 1 in N", and only after at least 5 ratings per lane, over the last 90 days. Map and list rows show one number, regular customers' experience. The business can't delete a rating but can reply in public (owner only, one reply per rating).
+- Ratings are shown **split by lane** ("Regular customers 4.2★ · Priority customers 4.6★") next to "Priority lane on · 1 in N", and only after at least 5 ratings per lane, over the last 90 days. Map and list rows show one number, regular customers' experience. The business can't delete a rating; instead of replies it keeps one public note, shown under its ratings (owner only, decided 2026-12-06).
 - The business page also shows the measured wait and service averages and ETA accuracy, kept apart from the stars. Rankings never use money.
 
 ### 3.8 Integrations (later)

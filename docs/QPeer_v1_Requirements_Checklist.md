@@ -175,7 +175,7 @@ M0 ──► M1 ──► M2 ─────────────┐
 - [ ] **MAP-02** Markers show live waiting count and open/closed. Clustering when zoomed out.
 - [ ] **MAP-03** Data refreshes when the map moves and every ~30 s while visible
 - [ ] **MAP-04** List view sorted by distance / wait / name. Category filter. "Open now" filter.
-- [ ] **MAP-05** Business detail: queues with live wait, hours, address, public stats (average wait, average service time over 4 weeks), Reserve and "how to walk in" actions
+- [ ] **MAP-05** Business detail: queues with live wait, hours, address, public stats (average wait, average service time over 4 weeks), Reserve and "how to walk in" actions. *Owner decided 2026-12-06: the 4-week averages card left the customer page (the live queue line is the only wait answer there); the averages stay in Insights.*
 - [ ] **MAP-06** Empty area / no results / offline / loading states
 - [ ] **MAP-07** Recenter-on-me button. Location permission denied still shows the map.
 
@@ -237,7 +237,7 @@ M0 ──► M1 ──► M2 ─────────────┐
 
 ## M11 Extras (x)
 
-- [x] **EXT-01** Add person (staff) with a claim code; claim from the app. Decided 2026-12-06: the claim code is the ticket's 4-character check code on the staff slip ("#7 · K7P2"); a signed-in user scans the queue QR (Tickets → "Have a slip from the counter?", or the join screen) and types number + code; the ticket becomes theirs (same place, alerts), once; the code stays the check code at the counter; 5 wrong tries per person per queue in 10 min, then wait.
+- [x] **EXT-01** Add person (staff) with a claim code; claim from the app. Decided 2026-12-06: the claim code is the ticket's 4-character check code on the staff slip; a signed-in user scans the queue QR (Tickets → "Have a slip from the counter?", or the join screen) and types the code alone (owner follow-up the same day: no number field; codes are unique among a queue's active tickets, a duplicate from before that rule is refused, never guessed); the ticket becomes theirs (same place, alerts), once; the code stays the check code at the counter; 5 wrong tries per person per queue in 10 min, then wait.
 - **EXT-02** Superseded 2026-10-18 (was: Priority Pass as a queue setting, 0 = no limit). Now PRI-01 to PRI-12 in M8, built in Step 4.
 - **EXT-03** Superseded 2026-10-18 (was: verified reviews, stars + text, within 7 days). Now RAT-01 to RAT-05.
 - **EXT-04 to EXT-08** Superseded 2026-10-18 (were: the PENDING "flexible pass" proposal). Replaced by the decided PRI-01 to PRI-12.
@@ -247,9 +247,9 @@ M0 ──► M1 ──► M2 ─────────────┐
 - [x] **RAT-02** Ratings show on the map, the business card and the business page (map items, Home "Shortest waits" rows and search result rows: one number, regular customers' experience; the business page: the full split)
 - [x] **RAT-03** One rating per served ticket (server-side)
 - [x] **RAT-04** Decided 2026-10-18 (RT1): ratings split by lane ("Regular customers 2.1★ · Priority customers 4.8★") next to "Priority lane on · 1 in N"
-- [x] **RAT-05** Decided 2026-10-18 (RT2): show ratings only after at least 5 ratings (per lane); stars only, no text; the business cannot delete ratings but can reply publicly (owner only, one reply per rating, shown as "Replies from the business")
+- [x] **RAT-05** Decided 2026-10-18 (RT2): show ratings only after at least 5 ratings (per lane); stars only, no text; the business cannot delete ratings. One public note instead of replies, owner decided 2026-12-06: the business keeps one note (≤ 280 characters, owner only, written in Insights) shown under its ratings as "Note from <business> · 3 Dec"; per-rating replies are gone
 
-*Step 6 note (2026-12-06, `feat/step6-claim-ratings`):* EXT-01 and RAT-01…05 ticked for **server done, phone check pending**: API + integration tests (`apps/api/test/step6.test.ts`), app screens built and typechecked, not yet checked on the phone. Ratings count over the last 90 days.
+*Step 6 note (2026-12-06, `feat/step6-claim-ratings`):* EXT-01 and RAT-01…05 ticked for **server done, phone check pending**: API + integration tests (`apps/api/test/step6.test.ts`), app screens built and typechecked, not yet checked on the phone. Ratings count over the last 90 days. *Follow-up (2026-12-06, `feat/step6-followup`):* claim by code alone, one business note instead of replies, no averages card on the business page; server tested, phone check pending.
 
 ## M12 Verification and payouts (Step 7)
 

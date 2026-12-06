@@ -249,6 +249,24 @@ export function makeCheckCode(
   return out;
 }
 
+/** Tries before `uniqueCheckCode` gives up (≈ 923k codes; a queue holds far fewer). */
+export const CHECK_CODE_TRIES = 20;
+
+/**
+ * A check code no active ticket of the queue holds (Step 6: the code alone
+ * claims a staff-added ticket, so it must name one ticket). Retries on a
+ * collision; after `CHECK_CODE_TRIES` it returns the last one drawn (the
+ * claim then refuses the duplicate instead of guessing).
+ */
+export function uniqueCheckCode(
+  taken: (code: string) => boolean,
+  make: () => string = makeCheckCode,
+): string {
+  let code = make();
+  for (let i = 1; i < CHECK_CODE_TRIES && taken(code); i++) code = make();
+  return code;
+}
+
 /** Normalises what staff typed ("k7p2 " → "K7P2"); null when it can't be a code. */
 export function normalizeCheckCode(text: string): string | null {
   const t = text.trim().toUpperCase();
