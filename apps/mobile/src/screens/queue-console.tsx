@@ -1231,21 +1231,6 @@ function ClosedView({
               value={`About ${formatMinutes(s.serviceMinutesHint)}`}
               rest={`per person · ${s.counters === 1 ? "1 counter" : `${s.counters} counters`}`}
             />
-            {s.priorityEnabled ? (
-              <SummaryRow
-                icon="bolt"
-                value="Priority Pass"
-                rest={[
-                  formatRupees(s.priorityFeePaise),
-                  `1 in ${s.priorityPerRegular}`,
-                  s.priorityDailyCap !== null
-                    ? `${s.priorityDailyCap} a day`
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              />
-            ) : null}
           </>
         ) : null}
       </SummaryRows>
