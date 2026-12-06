@@ -2,7 +2,7 @@ import {
   type AddPersonBody,
   AddPersonResponse,
   ConsoleState,
-  type ConsoleToken,
+  fillHolderNames,
   type StaffRejoinBody,
   TriageResponse,
 } from "@qpeer/shared";
@@ -82,44 +82,35 @@ export function storeConsole(
 ) {
   queryClient.setQueryData<ConsoleState>(
     queryKeys.console(uid, state.queueId),
-    (old) =>
-      old && old.updatedAt > state.updatedAt ? old : keepNames(old, state),
+    (old) => {
+      // Learn the cached state's names too (it may come from storage).
+      const cached = old ? withNames(uid, old) : old;
+      return cached && cached.updatedAt > state.updatedAt
+        ? cached
+        : withNames(uid, state);
+    },
   );
 }
 
+/** Names seen per signed-in user and queue (this app run). */
+const namesSeen = new Map<string, Map<string, string>>();
+/** A long day's tickets fit; past this the memory starts again. */
+const MAX_NAMES = 2000;
+
 /**
- * C4: holder names come only with `GET /console`, never on socket messages;
- * keep the names already known for the same tokens so they don't flicker
- * away on the next live update.
+ * C4: holder names come only with `GET /console` (and add-person), never on
+ * socket messages or action answers. Every name seen for this queue is
+ * kept, so a ticket that leaves the lists and comes back (Undo of "Mark
+ * served") keeps its name (phone review 4).
  */
-function keepNames(
-  old: ConsoleState | undefined,
-  next: ConsoleState,
-): ConsoleState {
-  if (!old) return next;
-  const names = new Map<string, string>();
-  for (const t of [
-    ...old.serving,
-    ...old.waiting,
-    ...old.grace,
-    ...(old.missed ?? []),
-  ]) {
-    if (t.holderName) names.set(t.id, t.holderName);
+function withNames(uid: string | null, state: ConsoleState): ConsoleState {
+  const key = `${uid ?? ""}:${state.queueId}`;
+  let known = namesSeen.get(key);
+  if (!known || known.size > MAX_NAMES) {
+    known = new Map();
+    namesSeen.set(key, known);
   }
-  if (names.size === 0) return next;
-  const fill = (list: ConsoleToken[]) =>
-    list.map((t) =>
-      t.holderName == null && names.has(t.id)
-        ? { ...t, holderName: names.get(t.id) }
-        : t,
-    );
-  return {
-    ...next,
-    serving: fill(next.serving),
-    waiting: fill(next.waiting),
-    grace: fill(next.grace),
-    missed: next.missed ? fill(next.missed) : next.missed,
-  };
+  return fillHolderNames(known, state);
 }
 
 export function useConsole(queueId: string | null) {
@@ -129,11 +120,13 @@ export function useConsole(queueId: string | null) {
   return useQuery({
     queryKey: queryKeys.console(uid, id),
     queryFn: async () => {
-      const fresh = await getConsole(id);
+      const fresh = withNames(uid, await getConsole(id));
       const old = queryClient.getQueryData<ConsoleState>(
         queryKeys.console(uid, id),
       );
-      return old && old.updatedAt > fresh.updatedAt ? old : fresh;
+      return old && old.updatedAt > fresh.updatedAt
+        ? withNames(uid, old)
+        : fresh;
     },
     enabled: uid !== null && id.length > 0,
     staleTime: 5_000,
