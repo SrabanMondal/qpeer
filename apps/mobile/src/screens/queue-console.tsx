@@ -1100,9 +1100,8 @@ function ClosedView({
   return (
     <>
       <View style={styles.closedHead}>
-        <ThemedText type="overline" themeColor="muted">
-          Not open yet
-        </ThemedText>
+        {/* One word for the state (phone review 2026-12-06): no "Not open
+            yet" overline over "… is closed". */}
         <ThemedText type="question" accessibilityRole="header">
           {`${queue.name} is closed`}
         </ThemedText>
