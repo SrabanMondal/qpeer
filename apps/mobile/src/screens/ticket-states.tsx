@@ -4,7 +4,7 @@ import { StyleSheet, View } from "react-native";
 
 import { QueueLine } from "@/components/queue-line";
 import { ThemedText } from "@/components/themed-text";
-import { Icon, type IconName, TimeText } from "@/components/ui";
+import { Icon, IconButton, type IconName, TimeText } from "@/components/ui";
 import { FontFamily, Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import {
@@ -16,6 +16,7 @@ import {
   formatWaitRange,
 } from "@/lib/queue-format";
 import type { JoinPlace } from "@/lib/storage";
+import { showToast } from "@/lib/toast";
 
 /** Near the front (design guide §4.1): 3 or fewer people before you. */
 export const NEAR = 3;
@@ -59,6 +60,45 @@ function peopleBefore(low: number, high?: number | null): string {
   return low === 1 ? "1 person before you" : `${low} people before you`;
 }
 
+/** True when the hero says the count ("3–5 people before you"), not the time. */
+export function heroSaysCount(t: TokenView): boolean {
+  const look = ticketLook(t);
+  return (
+    look === "near" ||
+    (look === "far" && (t.etaLowMs === null || t.etaHighMs === null))
+  );
+}
+
+/**
+ * The line under the hero, with a small (i) when the answer is a range:
+ * why it is a range is one tap away instead of a long sentence (phone
+ * review 2026-12-06). The button keeps its 48 dp target but takes no
+ * extra height.
+ */
+function SubLine({ text, ranged }: { text: string; ranged: boolean }) {
+  return (
+    <View style={styles.subRow}>
+      <TimeText type="body" themeColor="muted" style={styles.subText}>
+        {text}
+      </TimeText>
+      {ranged ? (
+        <View style={styles.info}>
+          <IconButton
+            icon="info"
+            accessibilityLabel="Why is this a range?"
+            onPress={() =>
+              showToast({
+                title: "Why a range",
+                message: "People with a Priority Pass may check in before you.",
+              })
+            }
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 /** The overline + hero + line under it: the answer to "when is my turn?". */
 export function WaitingHead({ t, now }: { t: TokenView; now: number }) {
   const look = ticketLook(t);
@@ -68,9 +108,6 @@ export function WaitingHead({ t, now }: { t: TokenView; now: number }) {
     t.etaLowMs !== null && t.etaHighMs !== null
       ? { low: t.etaLowMs, high: t.etaHighMs }
       : null;
-  const rangeNote = ranged
-    ? " The range allows for Priority Pass holders who may check in before you."
-    : "";
 
   if (look === "paused" || look === "closed") {
     const paused = look === "paused";
@@ -117,17 +154,23 @@ export function WaitingHead({ t, now }: { t: TokenView; now: number }) {
         <ThemedText type="overline" themeColor="you">
           {look === "near" ? "Almost your turn" : "Your turn"}
         </ThemedText>
-        <ThemedText type="heroLong" accessibilityRole="header">
+        {/* One line on a 360 dp phone: the words shrink to fit. */}
+        <ThemedText
+          type="heroLong"
+          accessibilityRole="header"
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.6}
+        >
           {peopleBefore(t.peopleAhead, t.peopleAheadHigh)}
         </ThemedText>
         {eta ? (
-          <TimeText type="body" themeColor="muted">
-            {`likely ${formatTimeRange(eta.low, eta.high)}${rangeNote}`}
-          </TimeText>
-        ) : rangeNote ? (
-          <ThemedText type="body" themeColor="muted">
-            {rangeNote.trim()}
-          </ThemedText>
+          <SubLine
+            text={`likely ${formatTimeRange(eta.low, eta.high)}`}
+            ranged={ranged}
+          />
+        ) : ranged ? (
+          <SubLine text="The count can change a little." ranged />
         ) : null}
       </View>
     );
@@ -138,12 +181,19 @@ export function WaitingHead({ t, now }: { t: TokenView; now: number }) {
       <ThemedText type="overline" themeColor="muted">
         Your turn, likely
       </ThemedText>
-      <TimeText type="hero" accessibilityRole="header">
+      <TimeText
+        type="hero"
+        accessibilityRole="header"
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.6}
+      >
         {formatTimeRange(eta.low, eta.high)}
       </TimeText>
-      <ThemedText type="body" themeColor="muted">
-        {`${formatWaitRange(eta.low - now, eta.high - now)} from now.${rangeNote}`}
-      </ThemedText>
+      <SubLine
+        text={`${formatWaitRange(eta.low - now, eta.high - now)} from now`}
+        ranged={ranged}
+      />
     </View>
   );
 }
@@ -164,6 +214,8 @@ export function TicketLine({
       before={look === "missed" ? 0 : t.peopleAhead}
       beforeHigh={look === "missed" ? null : t.peopleAheadHigh}
       nowServing={t.nowServing}
+      // The hero already says the count: the picture doesn't repeat it.
+      hideCount={heroSaysCount(t)}
       movedUp={moved}
       joinedAtText={place ? formatClock(place.at) : null}
       rejoined={place?.rejoined}
@@ -392,6 +444,10 @@ export function Group({ children }: { children: ReactNode }) {
 
 const styles = StyleSheet.create({
   head: { gap: Spacing.one },
+  subRow: { flexDirection: "row", alignItems: "center" },
+  subText: { flexShrink: 1 },
+  // 48 dp target, 22 dp of layout: the target overlaps the gaps around it.
+  info: { marginVertical: -13, marginLeft: -Spacing.one },
   gapTop: { marginTop: Spacing.two },
   chip: {
     flexDirection: "row",

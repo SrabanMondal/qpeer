@@ -557,20 +557,6 @@ export default function TicketScreen() {
             />
           ) : null}
           {alertsOff}
-          {(look === "far" || look === "near") && !offline ? (
-            <SkipAheadCard
-              t={t}
-              onPress={() =>
-                router.push(
-                  payHref({
-                    kind: "upgrade",
-                    queueId: t.queueId,
-                    tokenId: t.id,
-                  }),
-                )
-              }
-            />
-          ) : null}
         </>
       ) : missed ? (
         <>
@@ -624,6 +610,23 @@ export default function TicketScreen() {
             </SmallLine>
           ) : null}
         </Group>
+      ) : null}
+
+      {/* The offer comes after the stub: the ticket itself stays on the
+          first screen (phone review 2026-12-06). */}
+      {(look === "far" || look === "near") && !offline ? (
+        <SkipAheadCard
+          t={t}
+          onPress={() =>
+            router.push(
+              payHref({
+                kind: "upgrade",
+                queueId: t.queueId,
+                tokenId: t.id,
+              }),
+            )
+          }
+        />
       ) : null}
 
       {booked ? (
