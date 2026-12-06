@@ -5,13 +5,16 @@ import {
   RNHostView,
 } from "@expo/ui/jetpack-compose";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ThemedText } from "@/components/themed-text";
 import { SurfaceContext } from "@/components/ui/surface-context";
 import { Spacing, withAlpha } from "@/constants/theme";
 import { useIsDark, useTheme } from "@/hooks/use-theme";
+
+/** M3 modal bottom sheets are at most 640 dp wide. */
+const SHEET_MAX_WIDTH = 640;
 
 /** M3 scrim behind a modal sheet: `scrim` at 32 %. */
 const SCRIM_ALPHA = 0.32;
@@ -43,6 +46,11 @@ export function Sheet({
   // Edge to edge: the sheet reaches under the navigation bar, so its
   // content keeps clear of it.
   const insets = useSafeAreaInsets();
+  // The hosted RN view is only sized to its content: without an explicit
+  // width, rows (icon + flex text) were measured wider than the sheet and
+  // their text ran off the edge (phone review 5). Columns wrapped fine.
+  const { width: windowWidth } = useWindowDimensions();
+  const width = Math.min(windowWidth, SHEET_MAX_WIDTH);
   const sheetRef = useRef<ModalBottomSheetRef>(null);
   // Stays mounted until the hide animation has finished.
   const [mounted, setMounted] = useState(visible);
@@ -82,6 +90,7 @@ export function Sheet({
           <View
             style={[
               styles.content,
+              { width },
               { paddingBottom: insets.bottom + Spacing.four },
             ]}
           >
