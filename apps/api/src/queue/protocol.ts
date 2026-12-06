@@ -39,50 +39,72 @@ export const HEAD_BACK_LEAD_MS = 15 * 60_000;
 /** No head-back alert in the first minutes after joining (walk-ins are on site). */
 export const HEAD_BACK_MIN_AGE_MS = 10 * 60_000;
 
-/** English push texts (the app shows its own text in-app from `kind`). */
+/**
+ * English push texts (the app shows its own text in-app from `kind`).
+ * Title = what happened + the ticket number; body = where, and the one thing
+ * to do. Never the same words twice.
+ */
 export function alertText(
   kind: AlertKind,
-  ctx: { queueName: string; counter: number | null; graceMinutes: number },
+  ctx: {
+    queueName: string;
+    businessName: string;
+    /** Ticket label as shown on the ticket ("4", "P2"). */
+    ticket: string;
+    counter: number | null;
+    graceMinutes: number;
+  },
 ): { title: string; body: string } {
+  const n = `#${ctx.ticket}`;
+  const place = placeName(ctx.queueName, ctx.businessName);
   switch (kind) {
     case "head_back":
       return {
-        title: "Time to head back",
-        body: `Your turn at ${ctx.queueName} is coming up soon.`,
+        title: `Start heading back · ${n}`,
+        body: `Your turn at ${place} is about ${HEAD_BACK_LEAD_MS / 60_000} min away.`,
       };
     case "next":
-      return { title: "You're next", body: `You're next at ${ctx.queueName}.` };
+      return { title: `You're next · ${n}`, body: `${place}. Stay close.` };
     case "called":
       return {
-        title: "It's your turn",
+        title: `Your turn · ${n}`,
         body:
           ctx.counter !== null
-            ? `Please go to counter ${ctx.counter} now.`
-            : "Please go to the counter now.",
+            ? `Go to counter ${ctx.counter} at ${place}.`
+            : `Go to the counter at ${place}.`,
       };
     case "grace_started":
       // HLD §5.2 step 1: "you were called, come now".
       return {
-        title: "You were called — come now",
-        body: `Reach the counter within ${ctx.graceMinutes} min to keep your place.`,
+        title: `You were called · ${n}`,
+        body: `Come within ${ctx.graceMinutes} min to keep your place at ${place}.`,
       };
     case "missed":
       // ALR-08 (R3, decided 2026-10-18).
       return {
-        title: "You missed your turn",
-        body: "You missed your turn. Tap I'm here when you arrive.",
+        title: `Missed your turn · ${n}`,
+        body: `When you get to ${place}, open the ticket and tap I'm here.`,
       };
     case "queue_paused":
       return {
-        title: "Queue paused",
-        body: `${ctx.queueName} is paused. Your place is kept.`,
+        title: `Line paused · ${n}`,
+        body: `${place}. Your place is kept.`,
       };
     case "queue_closed":
       return {
-        title: "Queue closed",
-        body: `${ctx.queueName} has closed for today.`,
+        title: `Line closed for the day · ${n}`,
+        body: `${place}. You can join again when it opens.`,
       };
     case "refund_issued":
       return { title: "Refund issued", body: "Your refund is on its way." };
   }
+}
+
+/** "Eye OPD, Residency Road Eye Care", or just one name when they match. */
+function placeName(queueName: string, businessName: string): string {
+  const q = queueName.trim();
+  const b = businessName.trim();
+  if (!b || q.toLowerCase() === b.toLowerCase()) return q || b;
+  if (!q) return b;
+  return `${q}, ${b}`;
 }

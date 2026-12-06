@@ -183,9 +183,8 @@ describe("Missed turn (QUE-22…29, ALR-08)", () => {
     const missedPush = push.sent.find(
       (s) => s.data.tokenId === a.id && s.data.kind === "missed",
     );
-    expect(missedPush?.body).toBe(
-      "You missed your turn. Tap I'm here when you arrive.",
-    );
+    expect(missedPush?.title).toMatch(/^Missed your turn · #\d+$/);
+    expect(missedPush?.body).toContain("open the ticket and tap I'm here");
   });
 
   it("QUE-23/QUE-27: 'I'm here' within the window → behind K = ceil(15 ÷ 5) = 3 of its class; once only", async () => {

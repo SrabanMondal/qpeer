@@ -2445,8 +2445,11 @@ export class QueueDO extends DurableObject<Env> {
     this.store.setAlertFlags(row.id, current.alert_flags | bit);
     const queueId = this.store.get("queue_id");
     if (!current.user_id || !queueId) return;
+    const labels = this.store.get("labels");
     const text = alertText(kind, {
-      queueName: this.store.get("labels").queueName,
+      queueName: labels.queueName,
+      businessName: labels.businessName,
+      ticket: tokenLabel(current.series, current.number),
       counter: current.counter,
       graceMinutes: Math.round(current.grace_ms / 60_000),
     });
