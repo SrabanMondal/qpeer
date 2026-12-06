@@ -360,7 +360,16 @@ export function waitedText(t: TokenView): string {
  * TURN / Counter 2 / Go now and show #22 · M4T9". While late (GRACE): the
  * draining "Come within m:ss left" bar and the rejoin rule.
  */
-export function CalledBody({ t, now }: { t: TokenView; now: number }) {
+export function CalledBody({
+  t,
+  now,
+  here = false,
+}: {
+  t: TokenView;
+  now: number;
+  /** The phone is already at the place: "Show … at the counter". */
+  here?: boolean;
+}) {
   const theme = useTheme();
   const grace = t.state === "GRACE";
   const ends = t.graceEndsAt ?? t.graceUntil;
@@ -386,10 +395,11 @@ export function CalledBody({ t, now }: { t: TokenView; now: number }) {
         {t.counter !== null ? `Counter ${t.counter}` : "Go in now"}
       </ThemedText>
       <ThemedText type="title" themeColor="onFlood" style={styles.regular}>
-        {"Go now and show "}
+        {here ? "Show " : "Go now and show "}
         <ThemedText type="title" themeColor="onFlood">
           {show}
         </ThemedText>
+        {here ? " at the counter" : ""}
       </ThemedText>
       {grace ? (
         <View

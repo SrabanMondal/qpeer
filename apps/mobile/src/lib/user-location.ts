@@ -1,5 +1,6 @@
-import type { LatLng } from "@qpeer/shared";
+import { distanceMeters, type LatLng } from "@qpeer/shared";
 import * as Location from "expo-location";
+import { useEffect, useState } from "react";
 
 import { type LocationProblem, withTimeout } from "@/lib/join-location";
 
@@ -39,6 +40,38 @@ export async function quietUserLocation(): Promise<LatLng | null> {
   } catch {
     return null;
   }
+}
+
+/**
+ * True when the phone's quiet position (no prompt, last known first) is
+ * within `radiusM` of `place`: the called ticket then leads with the code
+ * to show, not Directions (phone review 2026-12-06). False while unknown,
+ * without permission, or when `enabled` is off. Kept in memory only.
+ */
+export function useAtPlace(
+  place: LatLng | null,
+  radiusM: number | null,
+  enabled: boolean,
+): boolean {
+  const [at, setAt] = useState(false);
+  const lat = place?.lat ?? null;
+  const lng = place?.lng ?? null;
+  useEffect(() => {
+    if (!enabled || lat === null || lng === null || radiusM === null) {
+      setAt(false);
+      return;
+    }
+    let current = true;
+    void quietUserLocation().then((me) => {
+      if (current) {
+        setAt(me !== null && distanceMeters(me, { lat, lng }) <= radiusM);
+      }
+    });
+    return () => {
+      current = false;
+    };
+  }, [enabled, lat, lng, radiusM]);
+  return at;
 }
 
 export type LocateResult =
