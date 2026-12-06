@@ -93,6 +93,8 @@ const KEYS = {
    * Insights; Insights opens on it.
    */
   lastBusiness: { v: 1, schema: z.string() },
+  /** Profile → Appearance: Light, Dark or System (the default when unset). */
+  themeChoice: { v: 1, schema: z.enum(["light", "dark", "system"]) },
   /** Home and search: the last 25 km list (`SavedPlaces`). */
   places: { v: 1, schema: SavedPlaces },
   /** Recent searches per Firebase uid, newest first. */
