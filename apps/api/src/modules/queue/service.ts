@@ -86,7 +86,7 @@ type ConsoleAction =
 
 /** BIZ-13: open a session. Sends identity/names/settings first (idempotent). */
 export async function openQueue(
-  { db, env }: QueueCtx,
+  { db, env, now }: QueueCtx,
   queueId: string,
 ): Promise<ConsoleState> {
   const q = await loadQueue(db, queueId);
@@ -97,7 +97,8 @@ export async function openQueue(
   if (b.status !== "active") {
     throw new AppError(409, "invalid_state", "Activate the business first");
   }
-  await initQueueDO(db, env, q);
+  // With `now`: also the 4-week average service time (§9.6), once a day.
+  await initQueueDO(db, env, q, now);
   return unwrap(await queueStub(env, queueId).open());
 }
 

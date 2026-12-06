@@ -4,6 +4,7 @@ import type {
   JoinMethod,
   LiveStatus,
   QueueSettings,
+  ServiceAverage,
   TokenClass,
   TokenSeries,
   TokenState,
@@ -165,6 +166,11 @@ export interface Meta {
   priority_credits: number;
   /** Priority passes + upgrades sold per IST day (daily cap). */
   priority_sales: { day: number; count: number };
+  /**
+   * The queue's 28-day average service time from D1 (sent by the Worker on
+   * open); the wait estimate's prior when it has enough samples (§9.6).
+   */
+  service_avg: ServiceAverage | null;
 }
 
 const META_DEFAULTS: Meta = {
@@ -195,6 +201,7 @@ const META_DEFAULTS: Meta = {
   keep_open_until: null,
   priority_credits: 0,
   priority_sales: { day: 0, count: 0 },
+  service_avg: null,
 };
 
 /** Class rank in the sort key: triage first, then priority, then regular. */

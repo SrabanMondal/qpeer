@@ -1,5 +1,6 @@
 import {
   estimateWait,
+  etaPriorMinutes,
   type ServiceRate,
   serviceRate,
   type WaitEstimate,
@@ -22,12 +23,24 @@ export function pausedTotalNow(store: QueueStore, now: number): number {
   return store.get("paused_total_ms") + (since === null ? 0 : now - since);
 }
 
+/**
+ * The queue's per-person time: the EWMA of this session's calls blended with
+ * the prior, which is the 4-week average service time (sent by the Worker
+ * on open) or, with too few samples, the configured service time.
+ */
+export function currentRate(store: QueueStore): ServiceRate {
+  return serviceRate(
+    store.get("ewma"),
+    etaPriorMinutes(
+      store.get("settings").serviceMinutesHint,
+      store.get("service_avg"),
+    ),
+  );
+}
+
 export function etaContext(store: QueueStore, now: number): EtaContext {
   return {
-    rate: serviceRate(
-      store.get("ewma"),
-      store.get("settings").serviceMinutesHint,
-    ),
+    rate: currentRate(store),
     // Only a service in progress shortens the wait. With nobody CALLED the
     // last call can be long past (served, no-show, idle counter): counting
     // that time made a queue with people waiting look "due now".

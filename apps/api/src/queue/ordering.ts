@@ -1,9 +1,5 @@
-import {
-  type Lane,
-  rejoinBehind,
-  serviceRate,
-  type TokenClass,
-} from "@qpeer/shared";
+import { type Lane, rejoinBehind, type TokenClass } from "@qpeer/shared";
+import { currentRate } from "./eta";
 import {
   CLASS_RANK,
   type QueueStore,
@@ -43,13 +39,15 @@ export function allocateSortKey(store: QueueStore, cls: TokenClass): number {
 
 /**
  * R1 / QUE-06: K = max(1, ceil(rejoinDelayMin ÷ avgServiceMin)), with the
- * queue's EWMA Next interval (the configured service time at cold start).
+ * queue's per-person time (`currentRate`: EWMA blended with the 4-week
+ * average or the configured service time).
  * Taken at the moment of the skip or rejoin.
  */
 export function currentRejoinK(store: QueueStore): number {
-  const settings = store.get("settings");
-  const rate = serviceRate(store.get("ewma"), settings.serviceMinutesHint);
-  return rejoinBehind(settings.rejoinDelayMin, rate.meanMs);
+  return rejoinBehind(
+    store.get("settings").rejoinDelayMin,
+    currentRate(store).meanMs,
+  );
 }
 
 /**

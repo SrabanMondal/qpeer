@@ -4,6 +4,8 @@
  * functions (e.g. leave-home-by, which needs the phone's own distance).
  */
 
+import { STATS_MIN_SAMPLES } from "./business";
+
 const MINUTE_MS = 60_000;
 
 /** EWMA smoothing factor. */
@@ -100,15 +102,48 @@ export interface ServiceRate {
 }
 
 /**
- * The interval estimate to use. Before ETA_MIN_INTERVALS: the configured hint.
- * After: the EWMA blended with the hint (the hint weighs ETA_HINT_WEIGHT
- * intervals), never below max(1 min, 25% of the hint).
+ * The queue's average time per person over the last 28 days (`analytics_hourly`
+ * intervals, the "Avg service" of the business page), sent to the QueueDO by
+ * the Worker when the queue opens.
+ */
+export interface ServiceAverage {
+  avgMs: number;
+  /** Next-to-Next intervals the average is taken over. */
+  samples: number;
+}
+
+/**
+ * Fewest intervals in 28 days before the average replaces the configured
+ * service time as the prior (the same bar as the public stats).
+ */
+export const ETA_AVG_MIN_SAMPLES = STATS_MIN_SAMPLES;
+
+/**
+ * The prior of the wait estimate, in minutes (owner 2026-12-06): the queue's
+ * 4-week average service time when it has at least ETA_AVG_MIN_SAMPLES
+ * intervals, else the configured `serviceMinutesHint`.
+ */
+export function etaPriorMinutes(
+  serviceMinutesHint: number,
+  avg: ServiceAverage | null | undefined,
+): number {
+  if (avg && avg.samples >= ETA_AVG_MIN_SAMPLES && avg.avgMs > 0) {
+    return avg.avgMs / MINUTE_MS;
+  }
+  return serviceMinutesHint;
+}
+
+/**
+ * The interval estimate to use. Before ETA_MIN_INTERVALS: the prior (the
+ * 4-week average or the configured time, `etaPriorMinutes`). After: the EWMA
+ * blended with the prior (the prior weighs ETA_HINT_WEIGHT intervals), never
+ * below max(1 min, 25% of the prior).
  */
 export function serviceRate(
   state: EwmaState,
-  serviceMinutesHint: number,
+  priorMinutes: number,
 ): ServiceRate {
-  const hintMs = Math.max(0, serviceMinutesHint) * MINUTE_MS;
+  const hintMs = Math.max(0, priorMinutes) * MINUTE_MS;
   if (state.count < ETA_MIN_INTERVALS) {
     return {
       meanMs: hintMs,
