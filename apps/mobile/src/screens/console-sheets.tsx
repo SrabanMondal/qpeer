@@ -286,10 +286,12 @@ export function CloseDaySheet({
           {lines.map((l) => (
             <View key={l.icon} style={styles.line}>
               <Icon name={l.icon} size={20} color="muted" />
-              <ThemedText type="body" style={styles.flex}>
-                <ThemedText type="bodyStrong">{l.strong}</ThemedText>
-                {` ${l.rest}`}
-              </ThemedText>
+              <View style={styles.lineText}>
+                <ThemedText type="body">
+                  <ThemedText type="bodyStrong">{l.strong}</ThemedText>
+                  {` ${l.rest}`}
+                </ThemedText>
+              </View>
             </View>
           ))}
         </View>
@@ -385,12 +387,15 @@ const styles = StyleSheet.create({
   codeText: { letterSpacing: 6 },
   lines: { gap: Spacing.twoHalf },
   line: {
+    alignSelf: "stretch",
     flexDirection: "row",
     gap: Spacing.twoHalf,
     alignItems: "flex-start",
   },
   buttons: { flexDirection: "row", gap: Spacing.twoHalf },
   flex: { flex: 1 },
+  // Wraps inside the sheet: the row alone does not bound its width there.
+  lineText: { flex: 1, minWidth: 0 },
   list: { gap: Spacing.two },
   addedHead: { gap: Spacing.one },
 });
