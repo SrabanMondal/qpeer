@@ -50,7 +50,7 @@ export function isNetworkError(error: unknown): boolean {
   return isFirebaseNetworkError(error);
 }
 
-type Method = "GET" | "POST" | "PATCH" | "DELETE";
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 /**
  * Calls the QPeer API with the current user's Firebase ID token and validates

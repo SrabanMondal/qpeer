@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  BUSINESS_NOTE_MAX,
+  BusinessNoteBody,
   ClaimBody,
   formatStars,
   laneRating,
   RATE_WITHIN_MS,
   RatingBody,
-  RatingReplyBody,
   rateUntilOf,
   ratingLaneOf,
   ratingLines,
@@ -33,13 +34,21 @@ describe("RatingBody (RAT-01, 1–5 stars)", () => {
   });
 });
 
-describe("RatingReplyBody", () => {
-  it("trims, needs text, caps at 280", () => {
-    expect(RatingReplyBody.parse({ text: "  Thanks  " }).text).toBe("Thanks");
-    expect(RatingReplyBody.safeParse({ text: "   " }).success).toBe(false);
-    expect(RatingReplyBody.safeParse({ text: "x".repeat(281) }).success).toBe(
-      false,
+describe("BusinessNoteBody (one public note)", () => {
+  it("trims and caps at 280; empty text (clears the note) is allowed", () => {
+    expect(BusinessNoteBody.parse({ text: "  Open till 8  " }).text).toBe(
+      "Open till 8",
     );
+    expect(BusinessNoteBody.parse({ text: "   " }).text).toBe("");
+    expect(
+      BusinessNoteBody.safeParse({ text: "x".repeat(BUSINESS_NOTE_MAX) })
+        .success,
+    ).toBe(true);
+    expect(
+      BusinessNoteBody.safeParse({ text: "x".repeat(BUSINESS_NOTE_MAX + 1) })
+        .success,
+    ).toBe(false);
+    expect(BusinessNoteBody.safeParse({}).success).toBe(false);
   });
 });
 

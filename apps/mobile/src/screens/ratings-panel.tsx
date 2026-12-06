@@ -1,6 +1,6 @@
 import {
+  type BusinessNote,
   type BusinessRatings,
-  type RatingItem,
   type RatingLine,
   ratingLines,
   visitsText,
@@ -29,11 +29,6 @@ export function shortDate(ms: number): string {
     "Dec",
   ];
   return `${d.getDate()} ${months[d.getMonth()]}`;
-}
-
-/** "To a 2★ visit · 3 Dec" (the visit's own experience stars). */
-export function replyContext(r: RatingItem): string {
-  return `To a ${r.experience}★ visit · ${shortDate(r.createdAt)}`;
 }
 
 /** Column width for the two numbers (grows with large text). */
@@ -114,27 +109,29 @@ function Stars({ text }: { text: string }) {
   );
 }
 
-/** "Replies from the business": the newest public replies, with their visit's stars. */
-export function RepliesList({ replies }: { replies: RatingItem[] }) {
-  const theme = useTheme();
-  if (replies.length === 0) return null;
+/** "Note from Dr. Mehta's Clinic · 3 Dec". */
+export function noteHeading(businessName: string, note: BusinessNote): string {
+  return `Note from ${businessName} · ${shortDate(note.updatedAt)}`;
+}
+
+/**
+ * The business's one public note (owner decision 2026-12-06), under the
+ * ratings: who and when, then the text. Nothing when there is no note.
+ */
+export function BusinessNoteBlock({
+  businessName,
+  note,
+}: {
+  businessName: string;
+  note: BusinessNote | null | undefined;
+}) {
+  if (!note) return null;
   return (
-    <View>
-      <ThemedText type="title" accessibilityRole="header" style={styles.title}>
-        Replies from the business
+    <View style={styles.note} accessible>
+      <ThemedText type="small" themeColor="muted">
+        {noteHeading(businessName, note)}
       </ThemedText>
-      {replies.map((r) => (
-        <View
-          key={r.id}
-          style={[styles.reply, { borderTopColor: theme.outline }]}
-          accessible
-        >
-          <ThemedText type="small" themeColor="muted">
-            {replyContext(r)}
-          </ThemedText>
-          <ThemedText type="body">{r.reply?.text ?? ""}</ThemedText>
-        </View>
-      ))}
+      <ThemedText type="body">{note.text}</ThemedText>
     </View>
   );
 }
@@ -154,10 +151,5 @@ const styles = StyleSheet.create({
   lane: { marginBottom: Spacing.two },
   flex: { flex: 1, minWidth: 0 },
   col: { minWidth: COL, textAlign: "right" },
-  title: { marginBottom: Spacing.one },
-  reply: {
-    borderTopWidth: 1,
-    paddingVertical: Spacing.twoHalf,
-    gap: Spacing.half,
-  },
+  note: { gap: Spacing.half },
 });

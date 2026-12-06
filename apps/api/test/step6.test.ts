@@ -2,6 +2,8 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
   AddPersonResponse,
+  BUSINESS_NOTE_MAX,
+  BusinessNoteResponse,
   BusinessView,
   CLAIM_MAX_FAILS,
   CLAIM_WINDOW_MS,
@@ -12,7 +14,6 @@ import {
   OwnerRatingsResponse,
   QueueView,
   RATE_WITHIN_MS,
-  RatingItem,
   RatingResponse,
   TokenView,
 } from "@qpeer/shared";
@@ -92,6 +93,14 @@ async function setup(
     ConsoleState,
   );
   return { biz, q: queue.id };
+}
+
+async function addStaff(businessId: string) {
+  await env.DB.prepare(
+    "INSERT INTO business_members (business_id, user_id, role, created_at, updated_at) VALUES (?, ?, 'staff', 0, 0)",
+  )
+    .bind(businessId, await userIdOf("s6-staff"))
+    .run();
 }
 
 async function addPerson(q: string, name = "Ravi") {
@@ -604,78 +613,150 @@ describe("Verified ratings (RAT-01…05)", () => {
     expect((await mapItem())?.rating).toEqual({ experienceAvg: 4.2, count: 5 });
   });
 
-  it("business numbers for owner and staff; only the owner replies; no delete", async () => {
+  it("business numbers for owner and staff; no replies; no delete", async () => {
     const { q, biz } = await setup();
     const t = await joinOk(q, customer);
     await serve(q, t.id);
     await expectOk(await rate(t.id, customer, 3, 4), 201, RatingResponse);
-    await env.DB.prepare(
-      "INSERT INTO business_members (business_id, user_id, role, created_at, updated_at) VALUES (?, ?, 'staff', 0, 0)",
-    )
-      .bind(biz.id, await userIdOf("s6-staff"))
-      .run();
+    await addStaff(biz.id);
 
     const mine = await expectOk(
       await api.call("GET", `/v1/businesses/${biz.id}/ratings`, owner),
       200,
       OwnerRatingsResponse,
     );
-    expect(mine.canReply).toBe(true);
     expect(mine.regular).toEqual({
       count: 1,
       experienceAvg: null,
       serviceAvg: null,
     });
-    expect(mine.recent).toHaveLength(1);
+    expect(mine.recent).toEqual([
+      {
+        id: expect.any(String),
+        lane: "regular",
+        experience: 3,
+        service: 4,
+        createdAt: expect.any(Number),
+      },
+    ]);
     const ratingId = mine.recent[0].id;
-    const seen = await expectOk(
+    await expectOk(
       await api.call("GET", `/v1/businesses/${biz.id}/ratings`, staff),
       200,
       OwnerRatingsResponse,
     );
-    expect(seen.canReply).toBe(false);
     await expectError(
       await api.call("GET", `/v1/businesses/${biz.id}/ratings`, other),
       404,
       "not_found",
     );
 
-    const reply = (tok: string, text: string) =>
-      api.call("POST", `/v1/ratings/${ratingId}/reply`, tok, { text });
-    await expectError(await reply(staff, "Sorry"), 403, "forbidden");
-    await expectError(await reply(other, "Sorry"), 404, "not_found");
-    await expectError(await reply(owner, "   "), 400, "invalid_input");
-    const r = await expectOk(
-      await reply(owner, "Sorry for the wait. We added a counter."),
-      200,
-      RatingItem,
+    // Per-rating replies are gone (one business note instead).
+    const reply = await api.call(
+      "POST",
+      `/v1/ratings/${ratingId}/reply`,
+      owner,
+      { text: "Sorry" },
     );
-    expect(r.reply?.text).toBe("Sorry for the wait. We added a counter.");
-
-    // The public page lists the reply with its stars (no rater).
+    expect(reply.status).toBe(404);
     const page = await expectOk(
       await api.call("GET", `/v1/businesses/${biz.id}`, other),
       200,
       BusinessView,
     );
-    expect(page.ratings?.replies).toEqual([
-      {
-        id: ratingId,
-        lane: "regular",
-        experience: 3,
-        service: 4,
-        createdAt: expect.any(Number),
-        reply: {
-          text: "Sorry for the wait. We added a counter.",
-          at: expect.any(Number),
-        },
-      },
-    ]);
-    expect(JSON.stringify(page.ratings)).not.toContain("user");
+    expect(page.ratings).toEqual({
+      windowDays: 90,
+      regular: null,
+      priority: null,
+    });
 
     // There is no way to delete a rating.
     const del = await api.call("DELETE", `/v1/ratings/${ratingId}`, owner);
     expect(del.status).toBe(404);
+  });
+
+  it("one public note: the owner sets, changes and clears it; everyone sees it", async () => {
+    const { biz } = await setup();
+    await addStaff(biz.id);
+    const note = (tok: string, text: unknown) =>
+      api.call("PUT", `/v1/businesses/${biz.id}/note`, tok, { text });
+    const page = async () =>
+      (
+        await expectOk(
+          await api.call("GET", `/v1/businesses/${biz.id}`, other),
+          200,
+          BusinessView,
+        )
+      ).note;
+
+    // None yet.
+    expect(await page()).toBeNull();
+
+    // Staff 403, others (and unknown businesses) 404, guests must sign in.
+    await expectError(await note(staff, "Hi"), 403, "forbidden");
+    await expectError(await note(other, "Hi"), 404, "not_found");
+    await expectError(
+      await api.call(
+        "PUT",
+        `/v1/businesses/${crypto.randomUUID()}/note`,
+        owner,
+        {
+          text: "Hi",
+        },
+      ),
+      404,
+      "not_found",
+    );
+    await expectError(await note(anon, "Hi"), 403, "registration_required");
+
+    // Up to 280 characters after trimming.
+    await expectError(
+      await note(owner, "x".repeat(BUSINESS_NOTE_MAX + 1)),
+      400,
+      "invalid_input",
+    );
+    await expectError(await note(owner, 5), 400, "invalid_input");
+    const long = await expectOk(
+      await note(owner, ` ${"x".repeat(BUSINESS_NOTE_MAX)} `),
+      200,
+      BusinessNoteResponse,
+    );
+    expect(long.note?.text).toHaveLength(BUSINESS_NOTE_MAX);
+
+    // Set, then change: the public page shows the latest with its date.
+    const at = api.clock.t;
+    const set = await expectOk(
+      await note(owner, "  We now open a second counter at 10 AM.  "),
+      200,
+      BusinessNoteResponse,
+    );
+    expect(set.note).toEqual({
+      text: "We now open a second counter at 10 AM.",
+      updatedAt: at,
+    });
+    expect(await page()).toEqual(set.note);
+    // Staff and the owner see the same note on the business.
+    const seen = await expectOk(
+      await api.call("GET", `/v1/businesses/${biz.id}`, staff),
+      200,
+      BusinessView,
+    );
+    expect(seen.note).toEqual(set.note);
+    const row = await env.DB.prepare(
+      "SELECT updated_by FROM business_notes WHERE business_id = ?",
+    )
+      .bind(biz.id)
+      .first<{ updated_by: string }>();
+    expect(row?.updated_by).toBe(await userIdOf("s6-owner"));
+
+    // Empty text clears it.
+    const cleared = await expectOk(
+      await note(owner, "   "),
+      200,
+      BusinessNoteResponse,
+    );
+    expect(cleared.note).toBeNull();
+    expect(await page()).toBeNull();
   });
 
   it("the daily job drops ratings older than 90 days from the numbers", async () => {

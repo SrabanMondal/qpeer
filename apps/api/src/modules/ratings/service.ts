@@ -1,10 +1,10 @@
 import {
+  type BusinessNote,
+  type BusinessNoteResponse,
   type BusinessRatings,
-  type BusinessRole,
   type LaneRating,
   laneRating,
   type OwnerRatingsResponse,
-  PUBLIC_REPLIES_LIMIT,
   RATING_WINDOW_DAYS,
   type RatingBody,
   type RatingItem,
@@ -14,17 +14,10 @@ import {
   ratingLaneOf,
   type TokenRating,
 } from "@qpeer/shared";
-import {
-  type AnyColumn,
-  and,
-  desc,
-  eq,
-  inArray,
-  isNotNull,
-  sql,
-} from "drizzle-orm";
+import { type AnyColumn, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../../db/client";
 import {
+  businessNotes,
   type Rating,
   ratingSummary,
   ratings,
@@ -34,7 +27,6 @@ import {
 import type { Bindings } from "../../env";
 import { AppError, notFound } from "../../lib/errors";
 import { toMs } from "../../lib/time";
-import { findRole } from "../../middleware/guards";
 import { queueStub } from "../queue/do-client";
 
 /**
@@ -43,7 +35,8 @@ import { queueStub } from "../queue/do-client";
  * ticket's lane is stored. Public numbers come from `rating_summary` (one
  * row per business and lane: +1 per rating, rebuilt daily over the last 90
  * days) so the map never aggregates `ratings`. A lane's averages show from
- * 5 ratings. The business replies in public (owner only); it can't delete.
+ * 5 ratings. The business can't delete a rating; instead of replying to
+ * ratings it keeps one public note (owner only, decided 2026-12-06).
  */
 
 export const WINDOW_MS = RATING_WINDOW_DAYS * 24 * 3_600_000;
@@ -210,10 +203,6 @@ function itemOf(r: Rating): RatingItem {
     experience: r.experience,
     service: r.service,
     createdAt: toMs(r.createdAt),
-    reply:
-      r.replyText && r.replyAt
-        ? { text: r.replyText, at: toMs(r.replyAt) }
-        : null,
   };
 }
 
@@ -222,36 +211,22 @@ export async function publicRatings(
   db: Db,
   businessId: string,
 ): Promise<BusinessRatings> {
-  const [l, replied] = await Promise.all([
-    lanes(db, businessId),
-    db
-      .select()
-      .from(ratings)
-      .where(
-        and(eq(ratings.businessId, businessId), isNotNull(ratings.replyText)),
-      )
-      .orderBy(desc(ratings.replyAt))
-      .limit(PUBLIC_REPLIES_LIMIT)
-      .all(),
-  ]);
+  const l = await lanes(db, businessId);
   const shown = (x: LaneRating) => (x.experienceAvg === null ? null : x);
   return {
     windowDays: RATING_WINDOW_DAYS,
     regular: shown(l.regular),
     priority: shown(l.priority),
-    replies: replied.map(itemOf),
   };
 }
 
 /**
  * GET /v1/businesses/:id/ratings (owner and staff): counts per lane (the
- * averages still need 5), the newest ratings with replies. Only the owner
- * replies (`canReply`), like earnings.
+ * averages still need 5) and the newest ratings.
  */
 export async function ownerRatings(
   db: Db,
   businessId: string,
-  role: BusinessRole,
 ): Promise<OwnerRatingsResponse> {
   const [l, recent] = await Promise.all([
     lanes(db, businessId),
@@ -268,38 +243,50 @@ export async function ownerRatings(
     regular: l.regular,
     priority: l.priority,
     recent: recent.map(itemOf),
-    canReply: role === "owner",
   };
 }
 
-/**
- * POST /v1/ratings/:id/reply: the business owner's one public reply to a
- * rating (writing again replaces it). Not a member → 404; staff → 403.
- */
-export async function replyToRating(
+// ---------- the business note (owner decision 2026-12-06) ----------
+
+/** The business's public note, or null (`BusinessView.note`). */
+export async function businessNote(
   db: Db,
-  ratingId: string,
+  businessId: string,
+): Promise<BusinessNote | null> {
+  const n = await db
+    .select({ text: businessNotes.text, updatedAt: businessNotes.updatedAt })
+    .from(businessNotes)
+    .where(eq(businessNotes.businessId, businessId))
+    .get();
+  return n ? { text: n.text, updatedAt: toMs(n.updatedAt) } : null;
+}
+
+/**
+ * PUT /v1/businesses/:id/note (owner; the route checks the role): writes
+ * or replaces the one public note; empty text deletes it.
+ */
+export async function setBusinessNote(
+  db: Db,
+  businessId: string,
   user: User,
   text: string,
   now: number,
-): Promise<RatingItem> {
-  const r = await db
-    .select()
-    .from(ratings)
-    .where(eq(ratings.id, ratingId))
-    .get();
-  if (!r) throw notFound();
-  const role = await findRole(db, r.businessId, user.id);
-  if (!role) throw notFound();
-  if (role !== "owner") {
-    throw new AppError(403, "forbidden", "Only the owner can reply");
+): Promise<BusinessNoteResponse> {
+  if (text === "") {
+    await db
+      .delete(businessNotes)
+      .where(eq(businessNotes.businessId, businessId));
+    return { note: null };
   }
   const at = new Date(now);
   await db
-    .update(ratings)
-    .set({ replyText: text, replyAt: at, replyBy: user.id })
-    .where(eq(ratings.id, ratingId));
-  return itemOf({ ...r, replyText: text, replyAt: at, replyBy: user.id });
+    .insert(businessNotes)
+    .values({ businessId, text, updatedAt: at, updatedBy: user.id })
+    .onConflictDoUpdate({
+      target: businessNotes.businessId,
+      set: { text, updatedAt: at, updatedBy: user.id },
+    });
+  return { note: { text, updatedAt: now } };
 }
 
 /** Rated flags for a user's tickets (the Tickets list). */

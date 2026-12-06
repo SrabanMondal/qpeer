@@ -382,9 +382,10 @@ export function InsightsScreen() {
         />
       ) : null}
       {body}
-      {/* Step 6: owner and staff see ratings; only the owner replies. */}
+      {/* Step 6: owner and staff see ratings and the business's note;
+          only the owner edits the note. */}
       {business ? (
-        <RatingsSection businessId={business.id} priorityLane={priorityLane} />
+        <RatingsSection business={business} priorityLane={priorityLane} />
       ) : null}
       {business && isOwner && data?.hasData !== false ? (
         <EarningsSection

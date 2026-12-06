@@ -42,7 +42,7 @@ import {
   WaysSheet,
   waysOf,
 } from "@/screens/join-flow";
-import { RatingsPanel, RepliesList } from "@/screens/ratings-panel";
+import { BusinessNoteBlock, RatingsPanel } from "@/screens/ratings-panel";
 
 /**
  * Public business page (MAP-05, design guide §4.5 commerce-light): what it
@@ -318,9 +318,9 @@ function BusinessPage({
         <ProblemCard problem={flow.problem} onFix={(p) => void flow.fix(p)} />
       ) : null}
 
-      {/* Step 6: verified ratings split by lane, then the replies. */}
+      {/* Step 6: verified ratings split by lane, then the business's note. */}
       <RatingsPanel ratings={b.ratings} priorityLane={priorityLane} />
-      <RepliesList replies={b.ratings?.replies ?? []} />
+      <BusinessNoteBlock businessName={b.name} note={b.note} />
 
       <WaysSheet
         visible={sheetOpen && sheetQueue !== null}

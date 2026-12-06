@@ -12,7 +12,7 @@ import {
   QueueSettings,
   QueueSettingsPatch,
 } from "./queue-settings";
-import { BusinessRatings } from "./ratings";
+import { BusinessNote, BusinessRatings } from "./ratings";
 
 export const BusinessCategory = z.enum([
   "clinic",
@@ -200,9 +200,14 @@ export const BusinessView = z.object({
   stats: BusinessStats.nullable().optional(),
   /**
    * `GET /v1/businesses/:id` only (Step 6): public ratings split by lane,
-   * each lane null until it has 5 ratings, plus the business's replies.
+   * each lane null until it has 5 ratings.
    */
   ratings: BusinessRatings.optional(),
+  /**
+   * `GET /v1/businesses/:id` only (decided 2026-12-06): the business's one
+   * public note, null when it has none.
+   */
+  note: BusinessNote.nullable().optional(),
   myRole: BusinessRole.nullable(),
   /** Members see every queue; others see active queues only. */
   queues: z.array(QueueView),

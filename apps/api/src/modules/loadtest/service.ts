@@ -190,6 +190,7 @@ export const RESET_TABLES = [
   "queue_snapshots",
   "ratings",
   "rating_summary",
+  "business_notes",
   "tokens",
   "business_members",
   "queues",

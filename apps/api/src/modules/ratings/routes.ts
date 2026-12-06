@@ -1,4 +1,4 @@
-import { RatingBody, RatingReplyBody } from "@qpeer/shared";
+import { BusinessNoteBody, RatingBody } from "@qpeer/shared";
 import { Hono } from "hono";
 import { db } from "../../db/client";
 import type { AppEnv } from "../../env";
@@ -9,12 +9,13 @@ import {
   requireBusinessRole,
   requireRegistered,
 } from "../../middleware/guards";
-import { ownerRatings, rateToken, replyToRating } from "./service";
+import { ownerRatings, rateToken, setBusinessNote } from "./service";
 
 /**
  * Verified ratings (Step 6, RAT-01…05). Rating: the owner of a SERVED ticket
  * (guests too: the ticket is the proof). Business numbers: owner and staff
- * (like analytics). Replies: the owner only (like earnings).
+ * (like analytics). The business's one public note: the owner only (staff
+ * 403, others 404), like earnings.
  */
 export const ratingRoutes = new Hono<AppEnv>()
   .post("/tokens/:id/rating", async (c) => {
@@ -35,18 +36,23 @@ export const ratingRoutes = new Hono<AppEnv>()
     requireBusinessRole("staff", "business"),
     async (c) => {
       const m = membership(c);
-      return c.json(await ownerRatings(db(c.env.DB), m.businessId, m.role));
+      return c.json(await ownerRatings(db(c.env.DB), m.businessId));
     },
   )
-  .post("/ratings/:id/reply", requireRegistered(), async (c) => {
-    const body = await parseBody(c, RatingReplyBody);
-    return c.json(
-      await replyToRating(
-        db(c.env.DB),
-        c.req.param("id"),
-        currentUser(c),
-        body.text,
-        c.get("clock").now(),
-      ),
-    );
-  });
+  .put(
+    "/businesses/:id/note",
+    requireRegistered(),
+    requireBusinessRole("owner", "business"),
+    async (c) => {
+      const body = await parseBody(c, BusinessNoteBody);
+      return c.json(
+        await setBusinessNote(
+          db(c.env.DB),
+          membership(c).businessId,
+          currentUser(c),
+          body.text,
+          c.get("clock").now(),
+        ),
+      );
+    },
+  );
