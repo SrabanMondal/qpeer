@@ -335,16 +335,21 @@ export function newerTokenView(
   if (current && current.id === incoming.id && current.rev > incoming.rev) {
     return current;
   }
+  if (!current || current.id !== incoming.id) return incoming;
+  let kept = incoming;
   // Socket views carry no signed ticket: keep the one we already have.
-  if (
-    current &&
-    current.id === incoming.id &&
-    incoming.signedTicket == null &&
-    current.signedTicket
-  ) {
-    return { ...incoming, signedTicket: current.signedTicket };
+  if (incoming.signedTicket == null && current.signedTicket) {
+    kept = { ...kept, signedTicket: current.signedTicket };
   }
-  return incoming;
+  // …nor the rating side (Step 6): keep it while the state is the same.
+  if (
+    incoming.rating === undefined &&
+    current.rating !== undefined &&
+    current.state === incoming.state
+  ) {
+    kept = { ...kept, rating: current.rating };
+  }
+  return kept;
 }
 
 /** One row of GET /v1/me/tokens (TOK-06), from the durable D1 record. */

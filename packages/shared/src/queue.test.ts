@@ -93,4 +93,16 @@ describe("newerTokenView (Step 3.5 H1)", () => {
     expect(kept.peopleAhead).toBe(1);
     expect(kept.signedTicket).toBe("QPT1.a.b");
   });
+
+  it("Step 6: a view without the rating side keeps it while the state is the same", () => {
+    const rating = { given: null, rateUntil: 5_000 };
+    const http = view({ state: "SERVED", rev: 3, rating });
+    const socket = view({ state: "SERVED", rev: 3 });
+    expect(newerTokenView(http, socket).rating).toEqual(rating);
+    // A new state drops it (the HTTP answer brings the right one).
+    const waiting = view({ state: "WAITING", rev: 1, rating });
+    expect(
+      newerTokenView(waiting, view({ state: "SERVED", rev: 2 })).rating,
+    ).toBe(undefined);
+  });
 });
