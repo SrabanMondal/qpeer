@@ -285,13 +285,13 @@ export function CloseDaySheet({
         <View style={styles.lines}>
           {lines.map((l) => (
             <View key={l.icon} style={styles.line}>
-              <Icon name={l.icon} size={20} color="muted" />
-              <View style={styles.lineText}>
-                <ThemedText type="body">
-                  <ThemedText type="bodyStrong">{l.strong}</ThemedText>
-                  {` ${l.rest}`}
-                </ThemedText>
+              <View style={styles.lineIcon}>
+                <Icon name={l.icon} size={LINE_ICON} color="muted" />
               </View>
+              <ThemedText type="body">
+                <ThemedText type="bodyStrong">{l.strong}</ThemedText>
+                {` ${l.rest}`}
+              </ThemedText>
             </View>
           ))}
         </View>
@@ -369,6 +369,9 @@ export function SwitchQueueSheet({
 /** The Switch queue list scrolls beyond this share of the screen height. */
 const LIST_MAX_SHARE = 0.6;
 
+/** Icon size of the close sheet's lines. */
+const LINE_ICON = 20;
+
 const styles = StyleSheet.create({
   form: { gap: Spacing.three },
   stub: {
@@ -386,16 +389,13 @@ const styles = StyleSheet.create({
   code: { alignItems: "flex-end" },
   codeText: { letterSpacing: 6 },
   lines: { gap: Spacing.twoHalf },
-  line: {
-    alignSelf: "stretch",
-    flexDirection: "row",
-    gap: Spacing.twoHalf,
-    alignItems: "flex-start",
-  },
+  // A column with the icon in its left padding, not a row: inside the
+  // bottom sheet a row's flex child is not bounded by the sheet width and
+  // its text ran off the edge (phone review 5). Plain column text wraps.
+  line: { paddingLeft: LINE_ICON + Spacing.twoHalf },
+  lineIcon: { position: "absolute", left: 0, top: 1 },
   buttons: { flexDirection: "row", gap: Spacing.twoHalf },
   flex: { flex: 1 },
-  // Wraps inside the sheet: the row alone does not bound its width there.
-  lineText: { flex: 1, minWidth: 0 },
   list: { gap: Spacing.two },
   addedHead: { gap: Spacing.one },
 });
