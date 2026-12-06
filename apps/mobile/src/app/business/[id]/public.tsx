@@ -143,6 +143,19 @@ function BusinessPage({
         : "open";
   const look = openLook(bizStatus, b.isOpenNow);
   const opensAt = bizStatus === "closed" ? (place?.opensAt ?? null) : null;
+  const closedToday = b.todayHours.ranges.length === 0;
+  // The quiet line under the hours: open after hours says only that;
+  // "Closed today" isn't followed by "Closed now".
+  const hoursSub =
+    look.kind === "open_after_hours"
+      ? "After usual hours"
+      : look.kind === "closed" && closedToday
+        ? opensAt
+          ? `Opens ${formatOpening(opensAt, now)}`
+          : null
+        : opensAt
+          ? `${look.label} · opens ${formatOpening(opensAt, now)}`
+          : look.label;
   const stats = b.stats ?? null;
   const summary = stats ? statsSummary(stats) : null;
   const sheetQueue = queues.find((q) => q.id === sheetFor) ?? null;
@@ -208,17 +221,21 @@ function BusinessPage({
           icon="schedule"
           title={
             <TimeText type="bodyStrong">
-              {b.todayHours.ranges.length > 0
-                ? `Today ${b.todayHours.text}`
-                : "Closed today"}
+              {/* Open outside its hours: "Open now", never "Closed today"
+                  beside it (phone review 2026-12-06). */}
+              {look.kind === "open_after_hours"
+                ? "Open now"
+                : closedToday
+                  ? "Closed today"
+                  : `Today ${b.todayHours.text}`}
             </TimeText>
           }
         >
-          <TimeText type="body" themeColor="muted">
-            {opensAt
-              ? `${look.label} · opens ${formatOpening(opensAt, now)}`
-              : look.label}
-          </TimeText>
+          {hoursSub ? (
+            <TimeText type="body" themeColor="muted">
+              {hoursSub}
+            </TimeText>
+          ) : null}
         </NoteRow>
         {b.location ? (
           <View style={styles.start}>
