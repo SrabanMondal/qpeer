@@ -167,7 +167,9 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="queue"
         options={{
-          title: "Queue",
+          // The customer's tab holds their tickets: named for them, as its
+          // title says (phone review 2026-12-06).
+          title: business ? "Queue" : "Tickets",
           headerTitle: business ? "Queue console" : "Your tickets",
           tabBarIcon: business
             ? tabIcon("queue")
