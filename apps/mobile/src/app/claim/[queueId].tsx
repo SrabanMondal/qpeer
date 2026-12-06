@@ -1,7 +1,7 @@
 import { CHECK_CODE_LENGTH } from "@qpeer/shared";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Keyboard, StyleSheet, View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import {
@@ -96,6 +96,9 @@ export default function ClaimScreen() {
       { checkCode: code.trim() },
       {
         onSuccess: (r) => {
+          // The code field still has focus; close the keyboard so the ticket
+          // opens full screen.
+          Keyboard.dismiss();
           showToast({
             title: `Ticket #${r.token.label} is on this phone`,
             message: "We'll alert you when it's your turn.",
