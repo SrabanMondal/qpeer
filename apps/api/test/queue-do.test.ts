@@ -419,6 +419,35 @@ describe("QueueDO operations", () => {
     await stub.testAdvanceClock(31_000);
     mustFail(await stub.undoNext(), "invalid_state");
   });
+
+  it("phone review 3: lastNext names only what the Next did; undo reverts exactly that", async () => {
+    const { stub } = await seedQueue();
+    const t5 = await join(stub);
+    const t6 = await join(stub);
+    const t7 = await join(stub);
+    let c = ConsoleState.parse(must(await stub.next(1))); // calls #1
+    expect(c.lastNext).toEqual({ served: [], called: "1" });
+    must(await stub.noShow(t5.id)); // #1 late (grace)
+    c = ConsoleState.parse(must(await stub.next(1))); // calls #2
+    expect(c.lastNext).toEqual({ served: [], called: "2" });
+    c = ConsoleState.parse(must(await stub.next(1))); // serves #2, calls #3
+    expect(c.lastNext).toEqual({ served: ["2"], called: "3" });
+    // "Mark #3 served": nobody waits, so nobody is called (#1 is still late).
+    c = ConsoleState.parse(must(await stub.next(1)));
+    expect(c.lastNext).toEqual({ served: ["3"], called: null });
+    expect(c.grace.map((g) => g.label)).toEqual(["1"]);
+    c = ConsoleState.parse(must(await stub.undoNext()));
+    expect(c.lastNext).toBeNull();
+    expect(c.undoUntil).toBeNull();
+    expect((await view(stub, t7.id)).state).toBe("CALLED");
+    expect((await view(stub, t6.id)).state).toBe("SERVED");
+    expect((await view(stub, t5.id)).state).toBe("GRACE");
+    expect(c.nowServing).toBe("3");
+    // The window passes: nothing to name.
+    must(await stub.next(1));
+    await stub.testAdvanceClock(31_000);
+    expect((await consoleOf(stub)).lastNext).toBeNull();
+  });
 });
 
 describe("QueueDO wait estimate", () => {

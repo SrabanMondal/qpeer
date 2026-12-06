@@ -3,7 +3,6 @@ import {
   type ConsoleState,
   type ConsoleToken,
   closeSummary,
-  lastCalledLabel,
   type QueueLiveSummary,
   type QueueSettings,
   reservationsAvailable,
@@ -224,7 +223,11 @@ export function QueueConsole() {
 }
 
 /** What the last Call did, for the Undo snackbar ("#6 served · #7 called"). */
-type LastCall = { served: string | null; undoUntil: number | null };
+type LastCall = {
+  served: string | null;
+  called: string | null;
+  undoUntil: number | null;
+};
 
 function ConsoleBody({
   queue,
@@ -499,7 +502,13 @@ function ConsoleBody({
         action: "next",
         counter: multi ? atCounterNo : undefined,
       });
-      setLastCall({ served, undoUntil: after.undoUntil });
+      // Called = whoever is at this counter now and wasn't before.
+      const atNow = servingAt(after, atCounterNo)?.label ?? null;
+      setLastCall({
+        served,
+        called: atNow !== null && atNow !== served ? atNow : null,
+        undoUntil: after.undoUntil,
+      });
     } catch (e) {
       showErrorToast("Could not call the next person", e);
       void consoleQ.refetch();
@@ -658,16 +667,26 @@ function servingAt(
   );
 }
 
-/** "#6 served · #7 called" (what the last Call did) for the snackbar. */
+/**
+ * "#6 served · #7 called" (what the last Call did) for the snackbar. Only
+ * what really happened: the server's record of that Call, or (older server)
+ * what this phone saw it do. Never a guess from the lists: "#5 called" once
+ * showed for a Call that only served #7 while #5 was late.
+ */
 function undoMessage(state: ConsoleState, last: LastCall | null): string {
-  const called = lastCalledLabel(state);
-  const served =
-    last && last.undoUntil === state.undoUntil ? last.served : null;
-  const parts = [
-    served ? `${shownLabel(served)} served` : null,
-    called ? `${shownLabel(called)} called` : null,
-  ].filter(Boolean);
-  return parts.length > 0 ? parts.join(" · ") : "Called the next person";
+  const mine = last && last.undoUntil === state.undoUntil ? last : null;
+  const done =
+    state.lastNext ??
+    (mine
+      ? { served: mine.served ? [mine.served] : [], called: mine.called }
+      : null);
+  const parts = done
+    ? [
+        ...done.served.map((l) => `${shownLabel(l)} served`),
+        done.called ? `${shownLabel(done.called)} called` : null,
+      ].filter(Boolean)
+    : [];
+  return parts.length > 0 ? parts.join(" · ") : "Done";
 }
 
 /** Which rejoin form is open (a blank one, or for one missed ticket). */

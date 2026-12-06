@@ -5,24 +5,6 @@ import type { ConsoleState, ConsoleToken } from "./queue";
  * unit-tested here).
  */
 
-/**
- * Label of the token the last NEXT called, for the Undo bar ("Called #P1").
- * The most recently called token still in the console (at a counter, late in
- * grace, or missed), so it stays right after a No-show, when "Now serving"
- * is already empty. Same `label` as the console lists (`47`, `P1`, `T2`).
- * Null when no called token is known.
- */
-export function lastCalledLabel(
-  state: Pick<ConsoleState, "serving" | "grace" | "missed">,
-): string | null {
-  let best: ConsoleToken | null = null;
-  for (const t of [...state.serving, ...state.grace, ...(state.missed ?? [])]) {
-    if (t.calledAt === null) continue;
-    if (!best || (best.calledAt ?? 0) < t.calledAt) best = t;
-  }
-  return best?.label ?? null;
-}
-
 /** What "Close for the day" does to the active tickets (console dialog). */
 export interface CloseSummary {
   /** Active tickets that end (waiting, called, late). */

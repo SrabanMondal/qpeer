@@ -2915,6 +2915,28 @@ export class QueueDO extends DurableObject<Env> {
     };
   }
 
+  /**
+   * What the undoable Next did, from its undo record: the Undo bar must not
+   * guess (it once said "#5 called" for a Next that only served #7, because
+   * #5 was the latest called token, late in grace).
+   */
+  private lastNextOf(undo: UndoRecord): {
+    served: string[];
+    called: string | null;
+  } {
+    const s = this.store;
+    const label = (id: string) => {
+      const t = s.token(id);
+      return t ? tokenLabel(t.series, t.number) : null;
+    };
+    return {
+      served: undo.served
+        .map((x) => label(x.id))
+        .filter((l): l is string => l !== null),
+      called: undo.calledId ? label(undo.calledId) : null,
+    };
+  }
+
   private consoleState(now: number): ConsoleState {
     const s = this.store;
     const settings = s.get("settings");
@@ -2948,6 +2970,7 @@ export class QueueDO extends DurableObject<Env> {
     const ctx = vc.eta;
     const sum = this.summary(now, vc);
     const undo = s.get("undo");
+    const undoOpen = undo !== null && now - undo.at <= UNDO_WINDOW_MS;
     const triage = s.get("triage");
     const usedToday = triage.day === istDay(now) ? triage.count : 0;
     const status = s.get("status");
@@ -2985,10 +3008,8 @@ export class QueueDO extends DurableObject<Env> {
         waitLowMs: sum.waitLowMs,
         waitHighMs: sum.waitHighMs,
       },
-      undoUntil:
-        undo && now - undo.at <= UNDO_WINDOW_MS
-          ? undo.at + UNDO_WINDOW_MS
-          : null,
+      undoUntil: undoOpen ? undo.at + UNDO_WINDOW_MS : null,
+      lastNext: undoOpen ? this.lastNextOf(undo) : null,
       triageLeftToday: Math.max(0, settings.triageDailyCap - usedToday),
       updatedAt: now,
       autoCloseAt: this.autoCloseDeadline(),

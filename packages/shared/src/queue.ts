@@ -488,6 +488,18 @@ export const ConsoleState = z.object({
   }),
   /** Undo of the last Next is possible until this time (QUE-12). */
   undoUntil: z.number().int().nullable(),
+  /**
+   * What that Next did (phone review 3): the labels it marked served and the
+   * label it called (null when nobody was waiting, e.g. "Mark #7 served").
+   * Null when there is nothing to undo. Optional: older servers don't send it.
+   */
+  lastNext: z
+    .object({
+      served: z.array(z.string()),
+      called: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
   triageLeftToday: z.number().int(),
   updatedAt: z.number().int(),
   /**

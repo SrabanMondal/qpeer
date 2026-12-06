@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closeSummary, lastCalledLabel } from "./console";
+import { closeSummary } from "./console";
 import type { ConsoleToken } from "./queue";
 
 function tok(over: Partial<ConsoleToken> & { id: string }): ConsoleToken {
@@ -19,51 +19,6 @@ function tok(over: Partial<ConsoleToken> & { id: string }): ConsoleToken {
     ...over,
   };
 }
-
-describe("lastCalledLabel (Undo bar)", () => {
-  it("a called Priority Pass → P1", () => {
-    const p1 = tok({
-      id: "p1",
-      series: "P",
-      label: "P1",
-      state: "CALLED",
-      calledAt: 100,
-    });
-    expect(lastCalledLabel({ serving: [p1], grace: [], missed: [] })).toBe(
-      "P1",
-    );
-  });
-
-  it("after a No-show the token is in grace → still its label, not ?", () => {
-    const p1 = tok({
-      id: "p1",
-      series: "P",
-      label: "P1",
-      state: "GRACE",
-      calledAt: 100,
-    });
-    expect(lastCalledLabel({ serving: [], grace: [p1] })).toBe("P1");
-  });
-
-  it("several called → the most recent one (triage T2)", () => {
-    const r = tok({ id: "r", label: "4", state: "CALLED", calledAt: 100 });
-    const t = tok({
-      id: "t",
-      series: "T",
-      label: "T2",
-      cls: "triage",
-      state: "CALLED",
-      calledAt: 200,
-    });
-    expect(lastCalledLabel({ serving: [r, t], grace: [], missed: [] })).toBe(
-      "T2",
-    );
-  });
-
-  it("nothing called → null", () => {
-    expect(lastCalledLabel({ serving: [], grace: [], missed: [] })).toBeNull();
-  });
-});
 
 describe("closeSummary (Close for the day)", () => {
   const now = 1_000;
