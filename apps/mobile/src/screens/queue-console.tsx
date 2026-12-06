@@ -565,6 +565,12 @@ function ConsoleBody({
               run={run}
               onRejoin={setRejoinFor}
               onSeeAll={() => router.push(waitingHref(queue.id))}
+              onShowQr={() =>
+                router.push({
+                  pathname: "/queue/[id]/qr",
+                  params: { id: queue.id },
+                })
+              }
             />
           )}
         </View>
@@ -789,12 +795,17 @@ function ConsoleBar({
     );
   }
 
-  const title = callTitle(nextToCall(state), atCounter);
-  const hint = atCounter
-    ? `${shownLabel(atCounter.label)} will count as served`
-    : title
-      ? null
-      : "New joiners appear under Next up at once";
+  const next = nextToCall(state);
+  const title = callTitle(next, atCounter);
+  // Nobody to call or serve: no button (the body says so once).
+  if (title === null)
+    return snack ? <View style={styles.bar}>{snack}</View> : null;
+  // "#6 will count as served" only above "Call #7"; "Mark #6 served"
+  // already says it.
+  const hint =
+    atCounter && next
+      ? `${shownLabel(atCounter.label)} will count as served`
+      : null;
   return (
     <View style={styles.bar}>
       {snack}
@@ -809,10 +820,10 @@ function ConsoleBar({
         </ThemedText>
       ) : null}
       <Button
-        title={title ?? "Nobody waiting"}
+        title={title}
         size="hero"
         loading={pending}
-        disabled={title === null || busy}
+        disabled={busy}
         needsNetwork
         onPress={onCall}
       />
@@ -832,6 +843,7 @@ function OpenView({
   run,
   onRejoin,
   onSeeAll,
+  onShowQr,
 }: {
   state: ConsoleState;
   paused: boolean;
@@ -843,6 +855,7 @@ function OpenView({
   run: (cmd: ConsoleCommand, errorTitle: string) => Promise<boolean>;
   onRejoin: (t: RejoinTarget) => void;
   onSeeAll: () => void;
+  onShowQr: () => void;
 }) {
   // B20: warn 15 min before the auto-close; "Keep open" adds an hour.
   const autoCloseAt = state.autoCloseAt ?? null;
@@ -855,6 +868,10 @@ function OpenView({
     (s) => s.counter !== null && s.counter !== counter,
   );
   const next = state.waiting.slice(0, NEXT_UP_ROWS);
+  // Nobody with you and nobody waiting: one calm line and one hint instead
+  // of "Nobody" in every section (phone review 2026-12-06).
+  const empty = !atCounter && state.waiting.length === 0;
+  const othersLine = othersText(others);
 
   return (
     <>
@@ -871,10 +888,35 @@ function OpenView({
         </ThemedText>
       ) : null}
 
-      {!paused || atCounter ? (
+      {empty ? (
+        <View style={styles.emptyState}>
+          <ThemedText type="title" accessibilityRole="header">
+            Nobody waiting
+          </ThemedText>
+          {paused ? null : (
+            <>
+              <ThemedText type="body" themeColor="muted">
+                Share your QR code so people can join.
+              </ThemedText>
+              <View style={styles.start}>
+                <Button
+                  title="Show QR code"
+                  variant="link"
+                  flush
+                  onPress={onShowQr}
+                />
+              </View>
+            </>
+          )}
+          {othersLine ? (
+            <ThemedText type="small" themeColor="muted">
+              {othersLine}
+            </ThemedText>
+          ) : null}
+        </View>
+      ) : !paused || atCounter ? (
         <WithYouNow
           token={atCounter}
-          waiting={state.counts.waiting}
           busy={busy}
           onNoShow={(t) =>
             void run(
@@ -882,7 +924,7 @@ function OpenView({
               "Could not mark as didn't come",
             )
           }
-          others={others}
+          othersLine={othersLine}
         />
       ) : null}
 
@@ -953,40 +995,66 @@ function OpenView({
         />
       ) : null}
 
-      <View style={styles.section}>
-        <ThemedText type="overline" themeColor="muted">
-          Next up
-        </ThemedText>
-        {next.length === 0 ? (
-          <ThemedText type="body" themeColor="muted" style={styles.empty}>
-            Nobody waiting. New joiners appear here at once.
-          </ThemedText>
-        ) : (
-          <View>
-            {next.map((t) => (
-              <PersonRow key={t.id} token={t} now={now} />
-            ))}
+      {empty ? (
+        // The full list still holds missed tickets.
+        missed.length > 0 ? (
+          <View style={styles.start}>
+            <Button
+              title="See all"
+              variant="link"
+              flush
+              onPress={onSeeAll}
+              accessibilityLabel="See the full list"
+            />
           </View>
-        )}
-        <View style={styles.foot}>
-          <ThemedText
-            type="small"
-            themeColor="muted"
-            style={styles.flex}
-            accessibilityLiveRegion="polite"
-          >
-            {waitingLine(state, now)}
+        ) : null
+      ) : (
+        <View style={styles.section}>
+          <ThemedText type="overline" themeColor="muted">
+            Next up
           </ThemedText>
-          <Button
-            title="See all"
-            variant="link"
-            onPress={onSeeAll}
-            accessibilityLabel="See everyone waiting"
-          />
+          {next.length === 0 ? (
+            <ThemedText type="body" themeColor="muted" style={styles.empty}>
+              Nobody waiting
+            </ThemedText>
+          ) : (
+            <View>
+              {next.map((t) => (
+                <PersonRow key={t.id} token={t} now={now} />
+              ))}
+            </View>
+          )}
+          <View style={styles.foot}>
+            <ThemedText
+              type="small"
+              themeColor="muted"
+              style={styles.flex}
+              accessibilityLiveRegion="polite"
+            >
+              {/* Said once: an empty list already says "Nobody waiting". */}
+              {next.length > 0 ? waitingLine(state, now) : ""}
+            </ThemedText>
+            <Button
+              title="See all"
+              variant="link"
+              onPress={onSeeAll}
+              accessibilityLabel="See everyone waiting"
+            />
+          </View>
         </View>
-      </View>
+      )}
     </>
   );
+}
+
+/** "Counter 2 has #5 · Asha" for the other counters, or "". */
+function othersText(others: ConsoleToken[]): string {
+  return others
+    .map(
+      (o) =>
+        `Counter ${o.counter} has ${shownLabel(o.label)}${o.holderName ? ` · ${o.holderName}` : ""}`,
+    )
+    .join(". ");
 }
 
 /**
@@ -995,24 +1063,18 @@ function OpenView({
  */
 function WithYouNow({
   token,
-  waiting,
   busy,
   onNoShow,
-  others,
+  othersLine,
 }: {
   token: ConsoleToken | undefined;
-  waiting: number;
   busy: boolean;
   onNoShow: (t: ConsoleToken) => void;
-  others: ConsoleToken[];
+  /** "Counter 2 has #5 · Asha", or "". */
+  othersLine: string;
 }) {
-  const othersLine = others
-    .map(
-      (o) =>
-        `Counter ${o.counter} has ${shownLabel(o.label)}${o.holderName ? ` · ${o.holderName}` : ""}`,
-    )
-    .join(". ");
   if (!token) {
+    // Someone is waiting (the empty console has its own line).
     return (
       <View style={styles.now}>
         <ThemedText type="overline" themeColor="muted">
@@ -1022,9 +1084,7 @@ function WithYouNow({
           Nobody yet
         </ThemedText>
         <ThemedText type="small" themeColor="muted">
-          {waiting > 0
-            ? "Call the next person when you're ready."
-            : "Nobody is waiting right now."}
+          Call the next person when you're ready.
         </ThemedText>
         {othersLine ? (
           <ThemedText type="small" themeColor="muted">
@@ -1208,5 +1268,6 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   closedHead: { gap: Spacing.two, paddingTop: Spacing.two },
+  emptyState: { gap: Spacing.one, paddingTop: Spacing.two },
   flex: { flex: 1 },
 });
