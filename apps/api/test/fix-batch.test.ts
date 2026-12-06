@@ -1,4 +1,8 @@
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import {
+  evictDurableObject,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
   autoCloseAt,
@@ -26,6 +30,7 @@ import {
   must,
   mustFail,
   seedQueue,
+  stubFor,
 } from "./queue-helpers";
 
 type Stub = Awaited<ReturnType<typeof seedQueue>>["stub"];
@@ -89,7 +94,7 @@ async function openedAt(stub: Stub): Promise<number> {
 // ---------------------------------------------------------------------------
 
 describe("Now serving (coordinator report 2026-10-16)", () => {
-  it("a called token that leaves stops showing; the last served shows instead", async () => {
+  it("a called token that leaves stops showing; nobody shows when nobody is with staff", async () => {
     const { stub } = await seedQueue();
     const a = await join(stub);
     const b = await join(stub);
@@ -99,9 +104,39 @@ describe("Now serving (coordinator report 2026-10-16)", () => {
     expect((await consoleOf(stub)).nowServing).toBe("2");
     must(await stub.leave(b.id, null)); // #2 leaves while CALLED
     const after = await consoleOf(stub);
-    expect(after.nowServing).toBe("1");
-    expect((await view(stub, c.id)).nowServing).toBe("1");
+    expect(after.nowServing).toBeNull();
+    expect((await view(stub, c.id)).nowServing).toBeNull();
     expect(a.number).toBe(1);
+  });
+
+  it("phone review 3: a served token stops showing (no stale 'Now 4')", async () => {
+    const { stub } = await seedQueue();
+    const a = await join(stub);
+    must(await stub.next(1)); // #1 called
+    must(await stub.served(a.id));
+    await stub.testAdvanceClock(40 * MIN);
+    const b = await join(stub);
+    expect((await view(stub, b.id)).nowServing).toBeNull();
+    expect((await consoleOf(stub)).nowServing).toBeNull();
+    expect((await stub.getSummary()).nowServing).toBeNull();
+    must(await stub.next(1)); // #2 called
+    expect((await view(stub, b.id)).nowServing).toBe("2");
+    must(await stub.noShow(b.id)); // late window: nobody with staff
+    expect((await view(stub, b.id)).nowServing).toBeNull();
+  });
+
+  it("schema v5 clears a stale stored label when nobody is CALLED", async () => {
+    const { stub, queueId } = await seedQueue();
+    const a = await join(stub);
+    must(await stub.next(1));
+    must(await stub.served(a.id));
+    await runInDurableObject(stub, (_i: QueueDO, state) => {
+      const sql = state.storage.sql;
+      sql.exec("UPDATE meta SET value = '\"1\"' WHERE key = 'now_serving'");
+      sql.exec("UPDATE meta SET value = '4' WHERE key = 'schema_version'");
+    });
+    await evictDurableObject(stub);
+    expect((await consoleOf(stubFor(queueId))).nowServing).toBeNull();
   });
 
   it("nothing served yet: a skipped or no-show called token leaves it empty", async () => {

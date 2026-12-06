@@ -21,7 +21,7 @@ import {
  * Schema changes are applied lazily in `migrate()`, keyed by `schema_version`
  * in `meta`. Every value in `meta` is JSON text.
  */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 /** Active = holds a ticket (Step 4 adds BOOKED and MISSED). */
 const ACTIVE_SQL = "('BOOKED','WAITING','CALLED','GRACE','MISSED')";
@@ -125,8 +125,6 @@ export interface UndoRecord {
     lastCallAt: number | null;
     pausedAtLastCall: number;
     nowServing: string | null;
-    /** Absent in undo records written before schema v2. */
-    lastServed?: string | null;
     /** Priority credit counter before the call (C1; schema v3). */
     credits?: number;
   };
@@ -159,8 +157,6 @@ export interface Meta {
   far: { dirty: boolean; lastAt: number | null };
   triage: { day: number; count: number };
   pings: number;
-  /** Label of the last token SERVED this session ("Now serving" fallback). */
-  last_served: string | null;
   /** B20: business hours, sent by the Worker (open, hours edit, cron). */
   hours: WeeklyHours | null;
   /** B20: "Keep open" moved the auto-close to this time (this session). */
@@ -195,7 +191,6 @@ const META_DEFAULTS: Meta = {
   far: { dirty: false, lastAt: null },
   triage: { day: 0, count: 0 },
   pings: 0,
-  last_served: null,
   hours: null,
   keep_open_until: null,
   priority_credits: 0,
@@ -364,6 +359,21 @@ export class QueueStore {
         this.sql.exec(
           "UPDATE meta SET value = ? WHERE key = 'settings'",
           JSON.stringify(parsed.success ? parsed.data : defaultQueueSettings()),
+        );
+      }
+    }
+    if (version < 5) {
+      // Phone review 3: "Now serving" is only a token at a counter. Drop the
+      // last-served fallback and the stale label it left behind.
+      this.sql.exec("DELETE FROM meta WHERE key = 'last_served'");
+      const called = this.sql
+        .exec<{ n: number }>(
+          "SELECT COUNT(*) AS n FROM tokens WHERE state = 'CALLED'",
+        )
+        .one().n;
+      if (called === 0) {
+        this.sql.exec(
+          "UPDATE meta SET value = 'null' WHERE key = 'now_serving'",
         );
       }
     }

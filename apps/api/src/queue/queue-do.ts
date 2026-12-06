@@ -419,7 +419,6 @@ export class QueueDO extends DurableObject<Env> {
         s.set("paused_total_ms", 0);
         s.set("paused_at_last_call", 0);
         s.set("undo", null);
-        s.set("last_served", null);
         s.set("keep_open_until", null);
         // C1: the first priority holder waits N regular calls.
         s.set("priority_credits", 0);
@@ -522,7 +521,6 @@ export class QueueDO extends DurableObject<Env> {
     s.set("paused_since", null);
     s.set("undo", null);
     s.set("now_serving", null);
-    s.set("last_served", null);
     s.set("keep_open_until", null);
     this.flushHourly(now, true);
     fx.changed = true;
@@ -1378,7 +1376,6 @@ export class QueueDO extends DurableObject<Env> {
             lastCallAt: s.get("last_call_at"),
             pausedAtLastCall: s.get("paused_at_last_call"),
             nowServing: s.get("now_serving"),
-            lastServed: s.get("last_served"),
             credits,
           },
           intervalId: null,
@@ -1521,9 +1518,6 @@ export class QueueDO extends DurableObject<Env> {
         s.set("last_call_at", u.prev.lastCallAt);
         s.set("paused_at_last_call", u.prev.pausedAtLastCall);
         s.set("now_serving", u.prev.nowServing);
-        if (u.prev.lastServed !== undefined) {
-          s.set("last_served", u.prev.lastServed);
-        }
         // C1: Undo of Next also undoes the credit change.
         if (u.prev.credits !== undefined) {
           s.set("priority_credits", u.prev.credits);
@@ -2210,9 +2204,6 @@ export class QueueDO extends DurableObject<Env> {
     fx: Fx,
   ): TokenRow {
     const row = this.store.updateToken(id, patch);
-    if (patch.state === "SERVED") {
-      this.store.set("last_served", tokenLabel(row.series, row.number));
-    }
     this.recordToken(id, now);
     fx.changed = true;
     fx.touched.add(id);
@@ -2320,19 +2311,19 @@ export class QueueDO extends DurableObject<Env> {
   }
 
   /**
-   * "Now serving" (coordinator report 2026-10-16): the token at a counter
-   * that was called last; when nobody is at a counter, the last token SERVED
-   * this session; null when closed. A called token that leaves, is skipped,
-   * misses its turn (grace) or is undone therefore stops showing at once.
+   * "Now serving": the token at a counter that was called last; null when
+   * nobody is with staff or the queue is closed. A called token that is
+   * served, leaves, is skipped, misses its turn (grace) or is undone
+   * therefore stops showing at once. (Until phone review 3 the last SERVED
+   * token showed when nobody was at a counter, so a ticket's door read
+   * "Now 4" 40 minutes after #4 was served.)
    */
   private refreshNowServing(status: Meta["status"]): void {
     const s = this.store;
     let label: string | null = null;
     if (status !== "closed") {
       const called = s.latestCalled();
-      label = called
-        ? tokenLabel(called.series, called.number)
-        : s.get("last_served");
+      label = called ? tokenLabel(called.series, called.number) : null;
     }
     if (label !== s.get("now_serving")) s.set("now_serving", label);
   }
