@@ -527,10 +527,11 @@ export function TimeOptions({
         disabled={disabled}
       />
       <View
-        style={[styles.effect, { backgroundColor: theme.youSoft }]}
+        // Neutral: green is only you / done / go (phone review 2026-12-06).
+        style={[styles.effect, { backgroundColor: theme.surfaceLow }]}
         accessibilityLiveRegion="polite"
       >
-        <Icon name="schedule" size={22} color="you" />
+        <Icon name="schedule" size={22} color="muted" />
         <ThemedText type="body" style={styles.flex}>
           With{" "}
           <ThemedText type="bodyStrong">{`${EXAMPLE_LINE} people`}</ThemedText>{" "}
