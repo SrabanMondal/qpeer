@@ -20,6 +20,7 @@ import { mapRoutes } from "./modules/map/routes";
 import { notificationRoutes } from "./modules/notifications/routes";
 import { paymentRoutes, webhookRoutes } from "./modules/payments/routes";
 import { queueRoutes } from "./modules/queue/routes";
+import { ratingRoutes } from "./modules/ratings/routes";
 
 export type { AppEnv } from "./env";
 
@@ -81,6 +82,7 @@ export function createApp(deps?: AppDeps) {
   app.route("/v1", mapRoutes);
   app.route("/v1", queueRoutes);
   app.route("/v1", paymentRoutes);
+  app.route("/v1", ratingRoutes);
   app.route("/v1", notificationRoutes);
   app.route("/v1", devRoutes);
   app.route("/v1", demoRoutes);

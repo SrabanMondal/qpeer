@@ -12,6 +12,7 @@ import {
   recoverRecentOrders,
 } from "../modules/payments/service";
 import { autoCloseQueues } from "../modules/queue/auto-close";
+import { rebuildRatingSummary } from "../modules/ratings/service";
 
 /**
  * Scheduled jobs (architecture doc §14). Cron expressions must match
@@ -92,6 +93,11 @@ export const JOBS: Record<string, { name: string; run: Job }[]> = {
     {
       name: "reconcile",
       run: (env, now, budget) => reconcile(env, db(env.DB), now, budget),
+    },
+    // Step 6: ratings older than 90 days drop out of the public numbers.
+    {
+      name: "rating_summary",
+      run: (env, now) => rebuildRatingSummary(env.DB, now),
     },
   ],
 };

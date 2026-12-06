@@ -1,8 +1,10 @@
 import {
   isOpenAt,
+  laneRating,
   type MapBusiness,
   type MapQuery,
   type MapQueue,
+  type MapRating,
   type MapResponse,
   nextOpeningAt,
   QUEUE_SETTINGS_DEFAULTS,
@@ -36,6 +38,9 @@ interface MapRow {
   res_fee: number | null;
   pri_on: number | null;
   pri_fee: number | null;
+  /** Step 6: regular-lane rating summary (null when none yet). */
+  r_count: number | null;
+  r_exp: number | null;
 }
 
 const D = QUEUE_SETTINGS_DEFAULTS;
@@ -176,10 +181,12 @@ export function mapSql(
            json_extract(q.settings_json, '$.reservationsEnabled') AS res_on,
            json_extract(q.settings_json, '$.reservationFeePaise') AS res_fee,
            json_extract(q.settings_json, '$.priorityEnabled') AS pri_on,
-           json_extract(q.settings_json, '$.priorityFeePaise') AS pri_fee
+           json_extract(q.settings_json, '$.priorityFeePaise') AS pri_fee,
+           rs.count AS r_count, rs.experience_sum AS r_exp
     FROM listed l
     JOIN queues q ON q.business_id = l.id AND q.status = 'active'
     LEFT JOIN queue_snapshots s ON s.queue_id = q.id
+    LEFT JOIN rating_summary rs ON rs.business_id = l.id AND rs.lane = 'regular'
     ORDER BY l.d, l.id, q.created_at, q.id`;
   return { sql, params };
 }
@@ -215,5 +222,21 @@ function mapBusiness(
       inService: best?.inService ?? 0,
       updatedAt: best?.updatedAt ?? null,
     },
+    rating: mapRating(row.r_count, row.r_exp),
   };
+}
+
+/**
+ * Step 6: the map's one number, regular customers' experience, once that
+ * lane has 5 ratings (RT2); null before.
+ */
+export function mapRating(
+  count: number | null,
+  experienceSum: number | null,
+): MapRating | null {
+  if (count === null || experienceSum === null) return null;
+  const l = laneRating(count, experienceSum, 0);
+  return l.experienceAvg === null
+    ? null
+    : { experienceAvg: l.experienceAvg, count };
 }
