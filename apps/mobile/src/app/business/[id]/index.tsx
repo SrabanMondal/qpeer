@@ -200,7 +200,15 @@ export default function BusinessScreen() {
       </PlainSection>
 
       <PlainSection
-        title={`Queues · ${activeQueues.length} active`}
+        // "Active" meant "not archived" and read as "open" (phone review
+        // 2026-12-06); each row says whether it is open.
+        title={
+          activeQueues.length === 0
+            ? "Queues"
+            : activeQueues.length === 1
+              ? "1 queue"
+              : `${activeQueues.length} queues`
+        }
         sub={
           activeQueues.length === 0
             ? "You need at least one to show on the map."
