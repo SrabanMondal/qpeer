@@ -120,6 +120,11 @@ const KEYS = {
     v: 1,
     schema: z.record(z.string(), SavedInsights),
   },
+  /**
+   * Step 6: "Rate your visit" cards closed on Home, token id → until when
+   * the rating was open (pruned after that).
+   */
+  rateDismissed: { v: 1, schema: z.record(z.string(), z.number()) },
   /** Join places per Firebase uid, by token id (`JoinPlace`). */
   joinPlaces: {
     v: 1,

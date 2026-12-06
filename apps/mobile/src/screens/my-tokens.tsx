@@ -11,6 +11,7 @@ import { ThemedText } from "@/components/themed-text";
 import {
   Button,
   ErrorState,
+  Icon,
   LoadingState,
   Screen,
   TimeText,
@@ -23,6 +24,7 @@ import { useAuth } from "@/lib/auth";
 import { useOffline } from "@/lib/network";
 import { formatAge, formatDateTime } from "@/lib/queue-format";
 import { useSavedTickets } from "@/lib/storage";
+import { canRateNow } from "@/screens/home/rate-card";
 import { TicketBanner } from "@/screens/home/ticket-banner";
 
 /** How an ended ticket ended, in the person's words (design guide §6). */
@@ -47,11 +49,14 @@ function PastRow({ t, onPress }: { t: TokenSummary; onPress: () => void }) {
   const theme = useTheme();
   const ended = ENDED[t.state] ?? "Ended";
   const when = formatDateTime(t.endedAt ?? t.joinedAt);
+  // Step 6: a visit that can still be rated (3 days) says so on its row;
+  // the ticket's Done screen asks.
+  const rate = canRateNow(t);
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`Ticket ${t.label}, ${t.queueName}, ${t.businessName}, ${when}. ${ended}`}
+      accessibilityLabel={`Ticket ${t.label}, ${t.queueName}, ${t.businessName}, ${when}. ${ended}${rate ? ". Rate your visit" : ""}`}
       android_ripple={{ color: theme.onSurface, alpha: RIPPLE_ALPHA }}
       style={[styles.past, { borderBottomColor: theme.outline }]}
     >
@@ -63,9 +68,16 @@ function PastRow({ t, onPress }: { t: TokenSummary; onPress: () => void }) {
           {`${t.businessName} · ${when}`}
         </TimeText>
       </View>
-      <ThemedText type="small" themeColor="muted">
-        {ended}
-      </ThemedText>
+      {rate ? (
+        <View style={styles.rate}>
+          <Icon name="star" size={18} />
+          <ThemedText type="smallStrong">Rate your visit</ThemedText>
+        </View>
+      ) : (
+        <ThemedText type="small" themeColor="muted">
+          {ended}
+        </ThemedText>
+      )}
     </Pressable>
   );
 }
@@ -114,6 +126,19 @@ export function MyTokens() {
   const activeIds = new Set(tickets.map((t) => t.id));
   const past = (recent.data?.items ?? []).filter((t) => !activeIds.has(t.id));
   const newestSave = saved.tickets.find((t) => isActiveState(t.view.state));
+  // Step 6 (EXT-01): staff added you and gave you a slip "#7 · K7P2".
+  const slipLink = (
+    <Button
+      title="Have a slip from the counter?"
+      variant="link"
+      flush
+      onPress={() =>
+        router.push({ pathname: "/scan", params: { for: "claim" } })
+      }
+      accessibilityLabel="Have a slip from the counter? Put that ticket on this phone"
+      style={styles.slip}
+    />
+  );
 
   let body: ReactNode;
   if (!active.data && tickets.length > 0) {
@@ -168,6 +193,7 @@ export function MyTokens() {
           icon="qr_code_scanner"
           onPress={() => router.push("/scan")}
         />
+        {slipLink}
       </Empty>
     );
   } else {
@@ -184,6 +210,7 @@ export function MyTokens() {
         ) : (
           tickets.map((t) => <ActiveRow key={t.id} ticket={t} />)
         )}
+        {slipLink}
         {past.length > 0 ? (
           <View>
             <Heading>Earlier</Heading>
@@ -252,6 +279,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   none: { flexDirection: "row", alignItems: "center", gap: Spacing.two },
+  rate: { flexDirection: "row", alignItems: "center", gap: Spacing.one },
+  slip: { alignSelf: "flex-start" },
   empty: { gap: Spacing.two, paddingTop: Spacing.four },
   actions: { gap: Spacing.twoHalf, marginTop: Spacing.three },
 });
