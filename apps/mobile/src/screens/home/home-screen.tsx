@@ -103,7 +103,7 @@ export function HomeScreen() {
     waits = (
       <ThemedText type="small" themeColor="muted">
         {places.items.length === 0
-          ? "No places on Qpeer near you yet."
+          ? "No places on QPeer near you yet."
           : "Nothing near you is taking people right now."}
       </ThemedText>
     );

@@ -147,6 +147,10 @@ export default function RootLayout() {
                 options={{ title: "Business" }}
               />
               <Stack.Screen
+                name="business/[id]/ratings"
+                options={{ title: "Newest ratings" }}
+              />
+              <Stack.Screen
                 name="business/[id]/new-queue"
                 options={{ title: "New queue" }}
               />

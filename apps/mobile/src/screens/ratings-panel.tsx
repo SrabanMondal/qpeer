@@ -31,6 +31,13 @@ export function shortDate(ms: number): string {
   return `${d.getDate()} ${months[d.getMonth()]}`;
 }
 
+/** The days the public numbers count (90 unless the server says else). */
+export function ratingWindowDays(
+  ratings?: Pick<BusinessRatings, "windowDays">,
+): number {
+  return ratings?.windowDays ?? 90;
+}
+
 /** Column width for the two numbers (grows with large text). */
 const COL = 68;
 
@@ -45,21 +52,33 @@ export function RatingsPanel({
   ratings,
   priorityLane,
   lines: given,
+  heading = true,
 }: {
   ratings?: Pick<BusinessRatings, "regular" | "priority" | "windowDays">;
   /** "Priority lane on · 1 in 3", or null with no Priority Pass. */
   priorityLane: string | null;
   /** Lines already built (Insights); else from `ratings`. */
   lines?: RatingLine[];
+  /**
+   * The "Ratings · last 90 days" overline. Off where the screen already
+   * heads the block (Insights' "Ratings" section, phone review step 6).
+   */
+  heading?: boolean;
 }) {
   const theme = useTheme();
   const lines = given ?? ratingLines(ratings, priorityLane !== null);
   if (lines.length === 0) return null;
   return (
     <View style={[styles.panel, { backgroundColor: theme.surfaceLow }]}>
-      <ThemedText type="overline" themeColor="muted" accessibilityRole="header">
-        {`Ratings · last ${ratings?.windowDays ?? 90} days`}
-      </ThemedText>
+      {heading ? (
+        <ThemedText
+          type="overline"
+          themeColor="muted"
+          accessibilityRole="header"
+        >
+          {`Ratings · last ${ratingWindowDays(ratings)} days`}
+        </ThemedText>
+      ) : null}
       <View
         style={styles.headRow}
         importantForAccessibility="no-hide-descendants"

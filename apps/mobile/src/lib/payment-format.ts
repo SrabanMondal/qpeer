@@ -44,7 +44,7 @@ export function paymentStatus(
       return {
         label: "Paid · confirming",
         tone: "warning",
-        detail: "Qpeer is making your ticket.",
+        detail: "QPeer is making your ticket.",
       };
     case "allocated":
       return { label: "Paid", tone: "success", detail: null };

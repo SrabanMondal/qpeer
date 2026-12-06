@@ -306,7 +306,7 @@ export function endedText(t: TokenView): {
         title: t.cls === "priority" ? "Pass cancelled" : "Ticket cancelled",
         message: t.paid
           ? "Any refund shows in Profile, My payments."
-          : "This ticket was cancelled.",
+          : "You can join again any time.",
       };
     default:
       if (t.endReason === "closed") {
@@ -343,16 +343,16 @@ export function endedText(t: TokenView): {
   }
 }
 
-/** "You waited 1 h 14 min with ticket #22." for the done moment. */
+/**
+ * "You waited 1 h 14 min with ticket #22." for the done moment. The title
+ * ("You've been seen") already says it ended, so no "The ticket is closed"
+ * (phone review step 6).
+ */
 export function waitedText(t: TokenView): string {
   const end = t.calledAt ?? t.endedAt;
-  const waited =
-    end !== null
-      ? ` You waited ${formatMinutes((end - t.joinedAt) / 60_000)}`
-      : "";
-  return waited
-    ? `${waited.trim()} with ticket #${t.label}. The ticket is closed.`
-    : `Ticket #${t.label} is closed.`;
+  return end !== null
+    ? `You waited ${formatMinutes((end - t.joinedAt) / 60_000)} with ticket #${t.label}.`
+    : `Ticket #${t.label}.`;
 }
 
 /**

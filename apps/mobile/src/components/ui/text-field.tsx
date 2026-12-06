@@ -1,5 +1,11 @@
 import { useContext, useState } from "react";
-import { StyleSheet, TextInput, type TextInputProps, View } from "react-native";
+import {
+  StyleSheet,
+  TextInput,
+  type TextInputProps,
+  useWindowDimensions,
+  View,
+} from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import { Icon } from "@/components/ui/icon";
@@ -26,6 +32,11 @@ type TextFieldProps = Omit<TextInputProps, "style"> & {
    * screens, `surfaceLow` in sheets).
    */
   background?: ThemeColor;
+  /**
+   * Lines of room a `multiline` field shows before it grows, so a longer
+   * placeholder or note isn't clipped (phone review step 6).
+   */
+  minLines?: number;
 };
 
 /** Height of the label on the border; the field leaves this much room above. */
@@ -47,9 +58,16 @@ export function TextField({
   maxLength,
   value,
   background: backgroundProp,
+  minLines,
   ...input
 }: TextFieldProps) {
   const theme = useTheme();
+  const { fontScale } = useWindowDimensions();
+  // Body lines (they grow with the font size) plus the vertical padding.
+  const linesHeight =
+    input.multiline && minLines
+      ? Math.ceil(minLines * Type.body.lineHeight * fontScale) + 2 * Spacing.two
+      : undefined;
   const container = useContext(SurfaceContext);
   const background = backgroundProp ?? container;
   const [focused, setFocused] = useState(false);
@@ -93,6 +111,9 @@ export function TextField({
               // The wider border comes out of the padding: no jump.
               paddingHorizontal: Spacing.three - width,
             },
+            linesHeight
+              ? { minHeight: linesHeight, textAlignVertical: "top" }
+              : null,
           ]}
           {...input}
         />

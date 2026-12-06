@@ -8,6 +8,7 @@ import {
   type RatingLane,
   ratingLines,
 } from "@qpeer/shared";
+import { type Href, useRouter } from "expo-router";
 import { type ReactNode, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -22,8 +23,12 @@ import { InsightSection } from "@/screens/insights/charts";
 import {
   BusinessNoteBlock,
   RatingsPanel,
+  ratingWindowDays,
   shortDate,
 } from "@/screens/ratings-panel";
+
+/** Newest ratings shown in Insights; "See all ratings" opens the rest. */
+const RECENT_SHOWN = 5;
 
 const LANE_WORD: Record<RatingLane, string> = {
   regular: "Regular customers",
@@ -58,7 +63,17 @@ export function RatingsSection({
   const note = detail.data?.note ?? null;
   const isOwner = business.myRole === "owner";
   const [editing, setEditing] = useState(false);
+  const router = useRouter();
   const data = ratings.data;
+
+  // One heading for the block: the section's "Ratings" overline, with the
+  // window under it, instead of the panel's own "Ratings · last 90 days"
+  // right below (phone review step 6).
+  const lines = data ? ratingLines(data, priorityLane !== null) : [];
+  const sub =
+    lines.length > 0
+      ? `Numbers count the last ${ratingWindowDays(data)} days.`
+      : undefined;
 
   let body: ReactNode;
   if (!data) {
@@ -90,7 +105,8 @@ export function RatingsSection({
         <RatingsPanel
           ratings={data}
           priorityLane={priorityLane}
-          lines={ratingLines(data, priorityLane !== null)}
+          lines={lines}
+          heading={false}
         />
         {hidden.map((h) => (
           <ThemedText key={h} type="small" themeColor="muted">
@@ -101,16 +117,29 @@ export function RatingsSection({
           <ThemedText type="title" accessibilityRole="header">
             Newest ratings
           </ThemedText>
-          {data.recent.map((r) => (
+          {data.recent.slice(0, RECENT_SHOWN).map((r) => (
             <RatingRow key={r.id} r={r} />
           ))}
+          {data.recent.length > RECENT_SHOWN ? (
+            <Button
+              title="See all ratings"
+              variant="link"
+              flush
+              onPress={() =>
+                router.push(
+                  `/business/${encodeURIComponent(business.id)}/ratings` as Href,
+                )
+              }
+              style={styles.start}
+            />
+          ) : null}
         </View>
       </>
     );
   }
 
   return (
-    <InsightSection title="Ratings">
+    <InsightSection title="Ratings" sub={sub}>
       <View style={styles.body}>
         {body}
         {noteKnown ? (
@@ -135,7 +164,7 @@ export function RatingsSection({
 }
 
 /** One rating: its stars, lane and date. */
-function RatingRow({ r }: { r: RatingItem }) {
+export function RatingRow({ r }: { r: RatingItem }) {
   const theme = useTheme();
   const what = `Visit ${r.experience}★ · Service ${r.service}★`;
   const meta = `${r.lane === "priority" ? "Priority customer" : "Regular customer"} · ${shortDate(r.createdAt)}`;
@@ -241,7 +270,7 @@ function NoteSheet({
       </ThemedText>
       <TextField
         label="Note"
-        placeholder="e.g. We now open a second counter at 10 AM."
+        placeholder="e.g. Second counter open from 10 AM"
         value={text}
         onChangeText={(v) => {
           setText(v);
@@ -249,6 +278,7 @@ function NoteSheet({
         }}
         maxLength={BUSINESS_NOTE_MAX}
         multiline
+        minLines={3}
         error={failure}
       />
       <Button

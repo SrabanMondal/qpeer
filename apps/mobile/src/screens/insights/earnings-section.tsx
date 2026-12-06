@@ -142,7 +142,7 @@ export function EarningsSection({
       <EmptyState
         icon="payments"
         title="No earnings yet"
-        message="Paid reservations and Priority Passes show here with your share. Walk-ins pay you directly, outside Qpeer."
+        message="Paid reservations and Priority Passes show here with your share. Walk-ins pay you directly, outside QPeer."
       />
     );
   } else {
@@ -169,7 +169,7 @@ export function EarningsSection({
             }
           />
           <InfoRow
-            label="Qpeer share"
+            label="QPeer share"
             value={formatRupees(t.platformSharePaise)}
           />
           <InfoRow

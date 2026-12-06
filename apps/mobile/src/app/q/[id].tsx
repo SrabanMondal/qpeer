@@ -106,7 +106,7 @@ export default function JoinScreen() {
         <Stack.Screen options={{ title: "Join queue" }} />
         <EmptyState
           icon="qr_code_scanner"
-          title="This isn't a Qpeer queue link"
+          title="This isn't a QPeer queue link"
           message="Scan the QR code shown at the business counter."
           action={
             <Button

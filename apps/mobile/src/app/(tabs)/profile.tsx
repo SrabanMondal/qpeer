@@ -266,7 +266,7 @@ export default function ProfileTab() {
           <ListItem
             icon="battery_saver"
             title="Alerts and battery"
-            subtitle="Let Qpeer run in the background so alerts arrive on time"
+            subtitle="Let QPeer run in the background so alerts arrive on time"
             onPress={() => void openBatterySettings()}
           />
         </PlainSection>

@@ -116,7 +116,7 @@ export default function BusinessPaymentsScreen() {
           </ThemedText>
           <ThemedText type="hero">{formatRupees(total.paise)}</ThemedText>
           <ThemedText type="small" themeColor="muted">
-            After refunds. Walk-ins pay you directly, outside Qpeer.
+            After refunds. Walk-ins pay you directly, outside QPeer.
           </ThemedText>
         </View>
         <View>

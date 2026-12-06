@@ -59,7 +59,7 @@ export default function QueueQrScreen() {
   const shareLink = async () => {
     try {
       await Share.share({
-        message: `Join the "${q.name}" queue at ${business.name} on Qpeer: ${q.joinUrl}`,
+        message: `Join the "${q.name}" queue at ${business.name} on QPeer: ${q.joinUrl}`,
       });
     } catch (e) {
       showErrorToast("Could not share", e);
@@ -102,8 +102,8 @@ export default function QueueQrScreen() {
       const perm = await MediaLibrary.requestPermissionsAsync(true, ["photo"]);
       if (!perm.granted) {
         Alert.alert(
-          "Allow Qpeer to save photos",
-          "Qpeer needs permission to save the QR code to your photos. You can also share the image instead.",
+          "Allow QPeer to save photos",
+          "QPeer needs permission to save the QR code to your photos. You can also share the image instead.",
           perm.canAskAgain
             ? [{ text: "OK" }]
             : [
@@ -146,7 +146,7 @@ export default function QueueQrScreen() {
         </Text>
         <Text style={[styles.printQueue, { color: PRINT_INK }]}>{q.name}</Text>
         <Text style={[styles.printHint, { color: PRINT_INK }]}>
-          Scan to join the queue with Qpeer
+          Scan to join the queue with QPeer
         </Text>
       </View>
       <ThemedText

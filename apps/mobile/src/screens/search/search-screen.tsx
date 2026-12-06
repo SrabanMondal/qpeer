@@ -336,13 +336,13 @@ export function SearchScreen() {
         <Message
           title={
             searched.kind
-              ? `No ${placeNoun(searched.kind, 2)} on Qpeer within ${LIST_RADIUS_KM} km yet`
+              ? `No ${placeNoun(searched.kind, 2)} on QPeer within ${LIST_RADIUS_KM} km yet`
               : `No place near you matches “${searched.q}”`
           }
           text={
             openKinds.length > 0
               ? "These kinds of place are open near you now:"
-              : `Qpeer shows places within ${LIST_RADIUS_KM} km of you.`
+              : `QPeer shows places within ${LIST_RADIUS_KM} km of you.`
           }
         />
         <View style={styles.chips}>

@@ -126,7 +126,7 @@ export async function askForAlertsAfterJoin(uid: string): Promise<void> {
       const ok = await ConfirmDialog.show({
         title: "Get alerts for your turn?",
         message:
-          "Qpeer tells you when to head back, when you are next and when you are called, even when the app is closed.",
+          "QPeer tells you when to head back, when you are next and when you are called, even when the app is closed.",
         confirmLabel: "Allow alerts",
         cancelLabel: "Not now",
         destructive: false,

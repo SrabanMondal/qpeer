@@ -123,7 +123,7 @@ export function locateProblemText(p: LocationProblem): {
         title: "Location permission is off",
         message: p.canAskAgain
           ? "Allow location to see queues near you. You can still move the map by hand."
-          : "Turn on location permission for Qpeer in Settings to see queues near you. You can still move the map by hand.",
+          : "Turn on location permission for QPeer in Settings to see queues near you. You can still move the map by hand.",
       };
     case "services_off":
       return {

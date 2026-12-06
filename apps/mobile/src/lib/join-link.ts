@@ -1,7 +1,7 @@
 /**
  * Queue QR codes encode `qpeer://q/<queue uuid>` (JON-01, JON-02). The same
  * `/q/<uuid>` path inside an https link is accepted too, for a future web
- * link. Anything else is not a Qpeer queue code.
+ * link. Anything else is not a QPeer queue code.
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

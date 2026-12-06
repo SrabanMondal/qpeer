@@ -51,7 +51,7 @@ const RESULT: Record<
   valid: {
     tone: "active",
     title: "Genuine ticket for this queue",
-    detail: "Signed by Qpeer and not expired.",
+    detail: "Signed by QPeer and not expired.",
   },
   expired: {
     tone: "paused",
@@ -66,7 +66,7 @@ const RESULT: Record<
   bad_signature: {
     tone: "closed",
     title: "Not a valid ticket",
-    detail: "The code was changed or not issued by Qpeer.",
+    detail: "The code was changed or not issued by QPeer.",
   },
   unknown_key: {
     tone: "closed",
@@ -76,8 +76,8 @@ const RESULT: Record<
   },
   malformed: {
     tone: "closed",
-    title: "Not a Qpeer ticket",
-    detail: "Ask the customer to open their ticket in the Qpeer app.",
+    title: "Not a QPeer ticket",
+    detail: "Ask the customer to open their ticket in the QPeer app.",
   },
 };
 
@@ -295,7 +295,7 @@ export default function VerifyTicketScreen() {
       </View>
       <ThemedText type="body" style={styles.hint}>
         Scan the customer's ticket code. It is on their ticket screen in the
-        Qpeer app. Works without internet.
+        QPeer app. Works without internet.
       </ThemedText>
     </Screen>
   );
