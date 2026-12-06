@@ -2,8 +2,17 @@
 
 ## Status
 <!-- updated 2026-12-06 -->
-Current task: **UI redesign — DONE** (owner agreed 2026-12-06 to close it after the round-5 fix). Phone review rounds 2–5 fixed, merged, deployed to dev + demo; APK `.orch/apk/qpeer-demo-round5.apk` (EAS build of `98007d1`) installed and checked on the phone 2026-12-06 17:33.
-Next step: Step 6 brief `.orch/briefs/step6-claim-and-ratings.md` → Opus subagent (worktree) → review + check + merge + deploy + APK + phone check.
+Current task: **Step 6 extras (claim code + verified ratings + business note)** — built, merged (`feat/step6-claim-ratings`, `feat/step6-followup`), migrations 0009 + 0010 applied on remote dev + demo, Workers deployed, APK `.orch/apk/qpeer-demo-step6.apk` (EAS build of `02ad997`) installed and checked on the phone 2026-12-06 19:12–19:17: claim by code (wrong code → "4 tries left", right code → ticket on phone, call alert arrives), rating from Home card + Done screen, Insights ratings + "Write a note", business page ratings split by lane + note, Home row "· 4.1★", no averages card. All work.
+Next step: owner to decide on the small Step 6 polish list below; then Plan item 3 (Step 7 verification + payouts; owner must enable Razorpay Route first).
+
+**Step 6 polish found on the phone (not fixed):**
+1. Claim: the keyboard stays open after the claim succeeds and the ticket opens.
+2. Insights: heading "RATINGS" sits right above the panel's own "RATINGS · LAST 90 DAYS" (said twice); "Newest ratings" lists up to 20 rows (long scroll before Note/Earnings) — show ~5 + "See all"?
+3. Insights note sheet: the 2-line placeholder is clipped in the field.
+4. "Qpeer" still in ~40 in-app strings (e.g. Insights "Qpeer share"); app name is "QPeer".
+5. Done screen: "The ticket is closed." after "You've been seen" repeats the state.
+6. Staff "Add a person" result paragraph is long (code + rejoin explanation).
+- Demo data: 11 test ratings `seed-r1…11` (token `seed-t*`, user `seed-user`) on Residency Road Eye Care + its `rating_summary`; a note on that business. Remove with `DELETE FROM ratings WHERE id LIKE 'seed-%'` + summary rebuild, or a demo reset.
 
 - Round 5: text in rows (icon + flex text) inside every bottom sheet ran off the right edge (close-for-the-day sheet, "Reserve or skip the line"). Cause: the `@expo/ui` `RNHostView` (matchContents vertical) does not bound row children; fix = explicit content width in `components/ui/sheet.tsx` (`min(window, 640)`). Column text always wrapped. Verified on the phone.
 - Note (not a bug): Eye OPD after reopen says "2 waiting · joining now waits about 11 min" (4-week avg ~8 min) because today's many quick test calls are blended in (prior weight 5 vs n intervals); real use converges.
@@ -15,7 +24,7 @@ Next step: Step 6 brief `.orch/briefs/step6-claim-and-ratings.md` → Opus subag
 - Merges: server batch `7436e4f`, part A `d2432d3`, B2 `13b17bf`, B1 `468ab46`, owner's icon `0d6a6df`, phone-fix batch + in-app Appearance `5881594`. Tests: API 283, shared 199.
 - Deployed 2026-12-02: dev + demo Workers with migration `0008_reservations_enabled`. Demo reseeded 2026-12-06 on owner phone +918082352132 (14 businesses, 19 queues incl. "Tawi Valley Co-operative Bank", "Rail Head Complex Revenue Office").
 - Demo data changed during the recheck: "Residency Road Eye Care" pin moved to the owner's phone location (32.7335, 74.8721) and its "Eye OPD" queue left open (3 staff-added + owner's served ticket #4). 8 simulator queues left open with many waiting.
-- APK installed on the phone: `.orch/apk/qpeer-demo-round5.apk` (EAS build of `98007d1`, demo API). Phone left in Business mode; Eye OPD reopened 16:26, test tokens #1–#3 served.
+- APK installed on the phone: `.orch/apk/qpeer-demo-step6.apk` (EAS build of `02ad997`, demo API). Phone left in Business mode; Eye OPD reopened 16:26, test tokens #1–#3 served.
 - Older small polish not done: pausedAt in TokenView + ConsoleState ("Paused since 1:02 PM"); `packages/shared/src/insights.ts` sentence still says "No-shows"; urgent-case confirm is a native alert; grace bar starts full from first seen value.
 
 **Done earlier (pushed, GitHub private `https://github.com/SrabanMondal/qpeer`, push after every merge, chain with `&&` — INC-074):** Steps 0–5, load test, payments, README. Every bug and fix: `docs/runbook/` (INC-001…075). Decisions per step: architecture §23.
@@ -31,7 +40,7 @@ Next step: Step 6 brief `.orch/briefs/step6-claim-and-ratings.md` → Opus subag
 
 ## Plan
 1. ~~UI redesign~~ done 2026-12-06.
-2. **Step 6 extras:** claim code, verified ratings (decided 2026-10-18; HLD §6.7, RAT-01…05). (Staff "Add a person" already built in the redesign.)
+2. **Step 6 extras (built + phone-checked 2026-12-06; polish list in Status):** claim code, verified ratings (decided 2026-10-18; HLD §6.7, RAT-01…05). (Staff "Add a person" already built in the redesign.)
 3. **Step 7: Business verification and payouts** (decided by the owner, 2026-11-14; build after Step 6): Razorpay Route linked account per business, business share transferred per paid ticket, Razorpay KYC = identity check, "Verify location" at the pin, "Report this business", admin document review for free-only businesses. Owner must enable Route on the Razorpay test account first. HLD §6.8, architecture §23, checklist VER-01…07, PAYOUT-01…05.
 4. **Finish:** NFR-11 rate limits; leave-home-by; optional R8 shrinking; full demo rehearsal on `demo` with the phone; server `q=` text search for bigger cities.
 - Later latency win: fold `checkJoin` into `allocate`.
