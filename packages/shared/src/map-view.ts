@@ -1,6 +1,12 @@
 import type { BusinessCategory, BusinessStats } from "./business";
 import { distanceMeters, type LatLng } from "./geo";
-import { approxDuration, type WaitInputs, waitText } from "./live-text";
+import {
+  approxDuration,
+  compareWaitKeys,
+  type WaitInputs,
+  waitSortKey,
+  waitText,
+} from "./live-text";
 import { MAP_MAX_BOX_DEG, type MapBusiness } from "./map";
 
 /**
@@ -256,34 +262,33 @@ const byName = (a: MapBusiness, b: MapBusiness) =>
 /**
  * List rows (MAP-04) with their distance, sorted by:
  * - `distance`: nearest first (falls back to name without a location);
- * - `wait`: open businesses with a known wait first, shortest first; then
- *   open without a known wait, paused, closed;
+ * - `wait`: open businesses with a fresh known wait first, shortest first
+ *   (as of `now`); then open with a stale wait (`waitIsStale`), open
+ *   without a known wait, paused, closed;
  * - `name`: A–Z.
  */
 export function sortBusinesses(
   items: readonly MapBusiness[],
   sort: MapSort,
   origin: LatLng | null,
+  now: number = Date.now(),
 ): ListedBusiness[] {
   const rows: ListedBusiness[] = items.map((b) => ({
     ...b,
     distanceM: origin ? distanceMeters(origin, b.location) : null,
   }));
-  const waitKey = (b: ListedBusiness) => {
+  // Open: tiers 0 (fresh) / 1 (stale) / 2 (unknown) of `waitSortKey`.
+  const waitKey = (b: ListedBusiness): readonly [number, number] => {
     const status = markerStatus(b);
-    if (status === "open" && b.summary.waitLowMs !== null) {
-      return [0, b.summary.waitLowMs] as const;
-    }
-    return [1 + STATUS_RANK[status], 0] as const;
+    if (status === "open") return waitSortKey(summaryWait(b), now);
+    return [3 + STATUS_RANK[status], 0];
   };
   rows.sort((a, b) => {
     if (sort === "distance" && a.distanceM !== null && b.distanceM !== null) {
       return a.distanceM - b.distanceM || byName(a, b);
     }
     if (sort === "wait") {
-      const ka = waitKey(a);
-      const kb = waitKey(b);
-      return ka[0] - kb[0] || ka[1] - kb[1] || byName(a, b);
+      return compareWaitKeys(waitKey(a), waitKey(b)) || byName(a, b);
     }
     return byName(a, b);
   });

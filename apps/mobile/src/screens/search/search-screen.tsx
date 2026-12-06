@@ -127,8 +127,8 @@ export function SearchScreen() {
 
   // Every place with its distance, shortest wait first.
   const listed = useMemo(
-    () => sortBusinesses(places.items, "wait", places.position),
-    [places.items, places.position],
+    () => sortBusinesses(places.items, "wait", places.position, places.now),
+    [places.items, places.position, places.now],
   );
   const counts = useMemo(() => kindCounts(places.items), [places.items]);
 
@@ -164,8 +164,9 @@ export function SearchScreen() {
         openOnly ? base.filter(canJoin) : base,
         effectiveSort,
         places.position,
+        places.now,
       ),
-    [base, openOnly, effectiveSort, places.position],
+    [base, openOnly, effectiveSort, places.position, places.now],
   );
   const openKinds = KIND_ORDER.filter((k) => counts[k].open > 0).map((k) => ({
     kind: k,

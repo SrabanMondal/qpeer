@@ -70,6 +70,7 @@ export function joinWaitText(state: ConsoleState, now: number): string | null {
   const r = waitRangeAt(
     {
       waiting: state.counts.waiting,
+      inService: state.counts.inService,
       waitLowMs: state.eta.waitLowMs,
       waitHighMs: state.eta.waitHighMs,
       updatedAt: state.updatedAt,

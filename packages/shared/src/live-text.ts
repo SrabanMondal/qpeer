@@ -4,6 +4,8 @@
  * business page, join screen, ticket and console. Pure functions, no React.
  */
 
+import { ETA_MIN_REMAINING_SHARE } from "./eta";
+
 const MINUTE_MS = 60_000;
 
 // ---------- open ----------
@@ -63,22 +65,87 @@ export type WaitInputs = {
 };
 
 /**
- * The wait range as durations from `now`. The QueueDO's estimate falls
- * linearly with time between changes (expected = last call + k·mean), so
- * subtracting the snapshot's age gives the same numbers the DO would give
- * now: a 30 s old snapshot and a live summary agree (coordinator report
- * 2026-10-16: pill, card and join screen showed three different waits).
+ * With people waiting (or someone at a counter) and no change for this long,
+ * the numbers are stale: staff stopped calling, or the phone is offline.
+ */
+export const WAIT_STALE_MIN_MS = 30 * MINUTE_MS;
+/** … or for this many per-person times, when that is longer. */
+export const WAIT_STALE_PER_PERSON = 2;
+
+/** The snapshot's age; 0 for a live summary. */
+const ageOf = (s: WaitInputs, now: number) =>
+  s.updatedAt == null ? 0 : Math.max(0, now - s.updatedAt);
+
+/**
+ * The per-person time behind a summary's wait: a new joiner waits for
+ * `waiting + 1` people (k), so the midpoint ÷ k. A lower bound of the DO's
+ * mean (its elapsed time only shortens the midpoint); null when unknown.
+ */
+function perPersonMs(s: WaitInputs): number | null {
+  if (s.waitLowMs === null || s.waitHighMs === null) return null;
+  const mid = (Math.max(0, s.waitLowMs) + Math.max(0, s.waitHighMs)) / 2;
+  return mid / (Math.max(0, s.waiting) + 1);
+}
+
+/**
+ * The wait range as durations from `now`, aged the way the QueueDO's own
+ * estimate ages (§9.6): while someone is at a counter the wait falls with
+ * that service's elapsed time, but by at most 75% of one per-person time;
+ * with nobody at a counter it doesn't fall at all. So a 30 s old snapshot
+ * and a live summary agree (coordinator report 2026-10-16), and a queue
+ * where staff stopped calling never counts down to "under a minute" while
+ * 86 people wait (phone review 4, 2026-12-06: the snapshot was subtracted
+ * without a floor).
  */
 export function waitRangeAt(
   s: WaitInputs,
   now: number,
 ): { lowMs: number; highMs: number } | null {
   if (s.waitLowMs === null || s.waitHighMs === null) return null;
-  const age = s.updatedAt == null ? 0 : Math.max(0, now - s.updatedAt);
+  const per = perPersonMs(s) ?? 0;
+  const maxAge =
+    (s.inService ?? 0) > 0 ? (1 - ETA_MIN_REMAINING_SHARE) * per : 0;
+  const age = Math.min(ageOf(s, now), maxAge);
   return {
     lowMs: Math.max(0, s.waitLowMs - age),
     highMs: Math.max(0, s.waitHighMs - age),
   };
+}
+
+/**
+ * True when a summary with people waiting (or someone at a counter) has not
+ * changed for max(30 min, 2 per-person times): nobody was called or joined,
+ * so its wait can't be trusted to be short. Such queues rank after fresh
+ * ones ("Shortest waits near you", sort by wait).
+ */
+export function waitIsStale(s: WaitInputs, now: number): boolean {
+  if (s.waiting <= 0 && (s.inService ?? 0) <= 0) return false;
+  const per = perPersonMs(s) ?? 0;
+  return (
+    ageOf(s, now) > Math.max(WAIT_STALE_MIN_MS, WAIT_STALE_PER_PERSON * per)
+  );
+}
+
+/**
+ * Sort key for "shortest wait first": fresh known waits by their midpoint
+ * ("No wait" = 0), then stale ones (`waitIsStale`), then unknown waits.
+ */
+export function waitSortKey(
+  s: WaitInputs,
+  now: number,
+): readonly [tier: number, ms: number] {
+  if (s.waiting <= 0 && (s.inService ?? 0) <= 0) return [0, 0];
+  const r = waitRangeAt(s, now);
+  if (!r) return [2, 0];
+  return [waitIsStale(s, now) ? 1 : 0, (r.lowMs + r.highMs) / 2];
+}
+
+/** Compares two sort keys from `waitSortKey`. */
+export function compareWaitKeys(
+  a: readonly [number, number],
+  b: readonly [number, number],
+): number {
+  return a[0] - b[0] || a[1] - b[1];
 }
 
 /** A duration as "~25 min", "~1 h 10 min", "< 1 min" (midpoint of a range). */
