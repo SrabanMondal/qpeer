@@ -182,6 +182,16 @@ export function Screen({
       {bottomBar}
     </View>
   ) : null;
+  // Edge to edge: content scrolls under a see-through navigation bar. A
+  // strip of the screen colour keeps it clear (the bar, when there is one,
+  // already covers the inset).
+  const navStrip =
+    bottomPad > 0 && !bar ? (
+      <View
+        pointerEvents="none"
+        style={[styles.navStrip, { height: bottomPad, backgroundColor: bg }]}
+      />
+    ) : null;
 
   if (!scroll) {
     const body = (
@@ -196,6 +206,7 @@ export function Screen({
       >
         {banner}
         {children}
+        {navStrip}
       </View>
     );
     if (!bar) return body;
@@ -240,6 +251,7 @@ export function Screen({
         {children}
       </ScrollView>
       {bar}
+      {navStrip}
     </KeyboardAvoidingView>
   );
 }
@@ -249,4 +261,5 @@ const styles = StyleSheet.create({
   content: { paddingTop: Spacing.three, gap: Spacing.three },
   bar: { paddingTop: Spacing.twoHalf, gap: Spacing.two },
   hint: { textAlign: "center" },
+  navStrip: { position: "absolute", left: 0, right: 0, bottom: 0 },
 });
