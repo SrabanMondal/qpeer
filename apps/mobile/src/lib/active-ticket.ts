@@ -18,7 +18,10 @@ export type ActiveTicket = {
   id: string;
   /** The last full view (people before you, likely time), when known. */
   view: TokenView | null;
-  summary: Pick<TokenSummary, "label" | "state" | "businessName" | "queueName">;
+  summary: Pick<
+    TokenSummary,
+    "label" | "state" | "businessName" | "queueName" | "queueId"
+  >;
 };
 
 /** Active tickets, newest first. `enabled` false in Business mode. */
@@ -45,6 +48,22 @@ export function useActiveTickets(enabled = true): ActiveTicket[] {
   return saved.tickets
     .filter((t) => isActiveState(t.view.state))
     .map((t) => ({ id: t.view.id, view: t.view, summary: t.view }));
+}
+
+/**
+ * The live ticket this person holds in each queue (queue id → ticket), from
+ * the tickets the app already has: the business page and the join screen
+ * offer "Open ticket" instead of Join (phone review 2026-12-06). No extra
+ * server call beyond the cached "My tickets" list.
+ */
+export function useHeldTickets(): Map<string, ActiveTicket> {
+  const all = useActiveTickets();
+  const held = new Map<string, ActiveTicket>();
+  // Newest first: the newest ticket of a queue wins.
+  for (const t of all) {
+    if (!held.has(t.summary.queueId)) held.set(t.summary.queueId, t);
+  }
+  return held;
 }
 
 /**
