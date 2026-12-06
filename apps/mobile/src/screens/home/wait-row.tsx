@@ -1,29 +1,37 @@
-import type { ListedBusiness } from "@qpeer/shared";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import { Icon } from "@/components/ui";
 import { Radius, RIPPLE_ALPHA, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
-import { categoryIcon } from "@/lib/format";
-import { placeWhere, waitColumn } from "@/lib/place-format";
+import { categoryIcon, categoryLabel } from "@/lib/format";
+import { type QueueWait, waitColumn } from "@/lib/place-format";
+import { formatDistance } from "@/lib/queue-format";
 
 /**
  * A "Shortest waits near you now" row (design guide §4.2): kind icon in a
- * circle, name, "Salon · 0.8 km", and the wait at the end in bold.
+ * circle, name, "Salon · 0.8 km" (the queue's name instead of the kind
+ * when the place has several), and that one queue's wait at the end in
+ * bold over its waiting count.
  */
 export function WaitRow({
-  place,
+  row,
   now,
   onPress,
 }: {
-  place: ListedBusiness;
+  row: QueueWait;
   now: number;
   onPress: () => void;
 }) {
   const theme = useTheme();
-  const where = placeWhere(place, { kind: true });
-  const wait = waitColumn(place, now);
+  const { place } = row;
+  const where = [
+    row.named ? row.queue.name : categoryLabel(place.category),
+    place.distanceM != null ? formatDistance(place.distanceM) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const wait = waitColumn(row.wait, now);
   return (
     <Pressable
       onPress={onPress}

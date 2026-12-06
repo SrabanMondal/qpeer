@@ -29,10 +29,9 @@ export const KIND_NAMES: Record<BusinessCategory, string> = {
   other: "Other places",
 };
 
-/** "5 open now", "None open now", "None near you". */
+/** "5 open now", "Nothing open". */
 export function openCountText(c: { total: number; open: number }): string {
-  if (c.open > 0) return `${c.open} open now`;
-  return c.total > 0 ? "None open now" : "None near you";
+  return c.open > 0 ? `${c.open} open now` : "Nothing open";
 }
 
 type TileProps = {
@@ -40,6 +39,8 @@ type TileProps = {
   name: string;
   /** The line under the name; null while the counts are not known. */
   line: string | null;
+  /** Nothing of this kind is open: the tile steps back (muted words). */
+  quiet?: boolean;
   outlined?: boolean;
   onPress: () => void;
   accessibilityLabel: string;
@@ -47,17 +48,20 @@ type TileProps = {
 
 /**
  * A category tile (design guide §3): `surfaceLow`, radius 20, icon and
- * name, "N open now" under them. The Scan a QR tile is outlined.
+ * name, "N open now" under them in bold; a kind with nothing open is
+ * quieter (muted name and "Nothing open"). The Scan a QR tile is outlined.
  */
 function Tile({
   icon,
   name,
   line,
+  quiet = false,
   outlined = false,
   onPress,
   accessibilityLabel,
 }: TileProps) {
   const theme = useTheme();
+  const counted = line !== null && !quiet && !outlined;
   return (
     <Pressable
       onPress={onPress}
@@ -72,12 +76,19 @@ function Tile({
       ]}
     >
       <View style={styles.top}>
-        <Icon name={icon} size={24} />
-        <ThemedText type="label" style={styles.name}>
+        <Icon name={icon} size={24} color={quiet ? "muted" : "onSurface"} />
+        <ThemedText
+          type="label"
+          themeColor={quiet ? "muted" : "onSurface"}
+          style={styles.name}
+        >
           {name}
         </ThemedText>
       </View>
-      <ThemedText type="small" themeColor="muted">
+      <ThemedText
+        type={counted ? "smallStrong" : "small"}
+        themeColor={counted ? "onSurface" : "muted"}
+      >
         {line ?? " "}
       </ThemedText>
     </Pressable>
@@ -86,7 +97,8 @@ function Tile({
 
 /**
  * The kinds of place as tiles with live counts, then Scan a QR, two per
- * row. `counts` is null while the list is loading.
+ * row: kinds with something open first (in the usual order), then the
+ * quiet ones. `counts` is null while the list is loading (usual order).
  */
 export function KindTiles({
   counts,
@@ -97,13 +109,19 @@ export function KindTiles({
   onKind: (kind: BusinessCategory) => void;
   onScan: () => void;
 }) {
+  const isOpen = (k: BusinessCategory) => (counts ? counts[k].open > 0 : true);
+  const kinds = [
+    ...KIND_ORDER.filter(isOpen),
+    ...KIND_ORDER.filter((k) => !isOpen(k)),
+  ];
   const tiles: TileProps[] = [
-    ...KIND_ORDER.map((k) => {
+    ...kinds.map((k) => {
       const line = counts ? openCountText(counts[k]) : null;
       return {
         icon: categoryIcon(k),
         name: KIND_NAMES[k],
         line,
+        quiet: !isOpen(k),
         onPress: () => onKind(k),
         accessibilityLabel: line ? `${KIND_NAMES[k]}, ${line}` : KIND_NAMES[k],
       };

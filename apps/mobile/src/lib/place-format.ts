@@ -2,7 +2,9 @@ import {
   approxDuration,
   type BusinessCategory,
   type LatLng,
+  type ListedBusiness,
   type MapBusiness,
+  type MapQueue,
   markerLabel,
   markerStatus,
   type QueueLiveSummary,
@@ -146,15 +148,85 @@ export function pinLabel(b: MapBusiness, now: number): string {
   return markerLabel(b, now);
 }
 
+/** One queue's numbers from the map payload, as `WaitInputs`. */
+function queueWait(q: MapQueue): WaitInputs {
+  return {
+    waiting: q.waiting,
+    inService: q.inService,
+    waitLowMs: q.waitLowMs,
+    waitHighMs: q.waitHighMs,
+    updatedAt: q.updatedAt,
+  };
+}
+
+/** The wait for someone joining now (midpoint, ms); 0 for no wait; null when unknown. */
+function waitMidMs(s: WaitInputs, now: number): number | null {
+  if (s.waiting <= 0 && (s.inService ?? 0) <= 0) return 0;
+  const r = waitRangeAt(s, now);
+  return r ? (r.lowMs + r.highMs) / 2 : null;
+}
+
+/** A "Shortest waits near you" row: one queue of a place, with its own numbers. */
+export type QueueWait = {
+  place: ListedBusiness;
+  queue: MapQueue;
+  /** The place has several queues: the row names this one. */
+  named: boolean;
+  wait: WaitInputs;
+  waitMs: number | null;
+};
+
 /**
- * The wait column of a "Shortest waits near you" row: big "No wait" / "~15
- * min", small "open now" / "3 waiting" / "nobody waiting".
+ * The shortest waits near you (design guide §4.2, phone review 2026-12-06):
+ * per queue, never a business's numbers mixed across its queues. A place
+ * with several open queues shows its best one, named. Shortest wait first,
+ * unknown waits last; nearer first on a tie.
+ */
+export function shortestWaits(
+  places: readonly ListedBusiness[],
+  now: number,
+  count: number,
+): QueueWait[] {
+  const rows: QueueWait[] = [];
+  for (const place of places) {
+    let best: QueueWait | null = null;
+    for (const queue of place.queues) {
+      if (!queue.isOpen || queue.isPaused) continue;
+      const wait = queueWait(queue);
+      const waitMs = waitMidMs(wait, now);
+      if (
+        !best ||
+        (waitMs !== null && (best.waitMs === null || waitMs < best.waitMs))
+      ) {
+        best = {
+          place,
+          queue,
+          named: place.queues.length > 1,
+          wait,
+          waitMs,
+        };
+      }
+    }
+    if (best) rows.push(best);
+  }
+  rows.sort(
+    (a, b) =>
+      (a.waitMs ?? Number.POSITIVE_INFINITY) -
+        (b.waitMs ?? Number.POSITIVE_INFINITY) ||
+      (a.place.distanceM ?? 0) - (b.place.distanceM ?? 0) ||
+      a.place.name.localeCompare(b.place.name),
+  );
+  return rows.slice(0, count);
+}
+
+/**
+ * The wait column of a "Shortest waits near you" row, for one queue: big
+ * "No wait" / "~15 min", small "open now" / "3 waiting" / "nobody waiting".
  */
 export function waitColumn(
-  b: MapBusiness,
+  s: WaitInputs,
   now: number,
 ): { big: string; small: string } {
-  const s = summaryWait(b);
   const range = waitRangeAt(s, now);
   const wait = range ? approxDuration(range.lowMs, range.highMs) : null;
   if (s.waiting <= 0) {
