@@ -235,10 +235,10 @@ A **session** is one open→close cycle (normally one day). Opening a queue star
 
 | Table | Contents |
 |---|---|
-| `meta` | key/value: queueId, businessId, sessionId, status (`closed`/`open`/`paused`), nextNumber per series, nowServing, lastServed, settings JSON + version, EWMA mean/variance, lastCallAt, pausedSince, pausedTotalMs, lastNextUndo, hours (B20), keepOpenUntil (B20), priorityCredits (Step 4) |
+| `meta` | key/value: queueId, businessId, sessionId, status (`closed`/`open`/`paused`), nextNumber per series, nowServing, settings JSON + version, EWMA mean/variance, lastCallAt, pausedSince, pausedTotalMs, lastNextUndo, hours (B20), keepOpenUntil (B20), priorityCredits (Step 4) |
 | `tokens` | id, number, series, class, method, userId, state, sortKey, joinedAt, calledAt, counter, graceUntil, paymentOrderId, alertFlags, deviceHash (C2), expiresAt (C4), carried (C4) — schema v2 adds the last three with `ALTER`s; Step 4 adds checkedInAt, the `BOOKED` and `MISSED` states, missedAt and the `rejoined` flag |
 
-**Now serving** (coordinator report 2026-10-16, INC-048): the CALLED token called last; when nobody is at a counter, the last token SERVED this session (`lastServed`); null when closed. It is recomputed after every change, so a called token that leaves, is skipped, misses its turn or is undone stops showing at once. Snapshot, token views and console all read the same value.
+**Now serving** (coordinator report 2026-10-16, INC-048; phone review 3, 2026-12-06): the CALLED token called last; null when nobody is at a counter or the queue is closed. (The earlier fallback to the last SERVED token, `lastServed`, showed "Now 4" 40 min after #4 was served; schema v5 drops it.) It is recomputed after every change, so a called token that leaves, is skipped, misses its turn or is undone stops showing at once. Snapshot, token views and console all read the same value.
 | `intervals` | recent Next-to-Next intervals (last ~50) for the median used in outlier capping |
 | `outbox` | id, kind (`d1_write` / `push`), payload JSON, attempts, nextAttemptAt |
 | `hourly` | counters for the current IST hour (flushed through the outbox) |
@@ -319,10 +319,11 @@ Every mutating method updates the token row, recalculates the wait estimate, enq
 
 ### 9.6 Wait estimate
 
-- Each `next` records `interval = now − lastCallAt − pausedDuring`. Values are capped at 5× the median of the last 50 intervals.
+- Each `next` records `interval = now − lastCallAt − pausedDuring`. Values are capped at 5× the median of the last 50 intervals. No interval is recorded when the called token joined (or checked in) after the last call: the counter was free, so the gap measures an arrival, not a service (phone review 3, 2026-12-06).
 - `ewma = α·interval + (1−α)·ewma` (α = 0.3), with matching exponentially weighted variance.
-- **Cold start:** before 3 intervals exist, `ewma = serviceMinutesHint` from settings.
-- For a token with `k = peopleAhead + 1`: `expectedCall = lastCallAt + k·ewma` (minus elapsed time of the current interval); range = `k·ewma ± 1.28·σ·√k`, low clamped to "now".
+- **Cold start:** before 3 intervals exist, the per-person time is `serviceMinutesHint` from settings.
+- **Warm (2026-12-06):** per-person time = `(n·ewma + 5·hint) ÷ (n + 5)` (n = intervals so far; the hint weighs 5 intervals), never below max(1 min, 25% of the hint). A few quick calls in a row (no-show, mis-tap, test) can't drag the estimate to seconds.
+- For a token with `k = peopleAhead + 1`: `expectedCall = now + k·mean − elapsed`; range = `k·mean ± 1.28·σ·√k`, low clamped to "now". `elapsed` is the active time since the last call **only while a token is CALLED**, and at most 75% of one mean. With nobody at a counter nothing is subtracted (before 2026-12-06 the time since a call 40 min earlier was, and 3 waiting read "under a minute").
 - **With the priority lane on (C3, 2026-10-18):** `k` is a range (§9.4); the low end of the wait uses the low `k`, the high end the high `k`. Regulars also see "Priority lane on · 1 in N".
 - **Be-back-by** = expected call − 5 min buffer. **Leave-home-by** = expected call − (straight-line distance ÷ 20 km/h) − 10 min buffer.
 - The math lives in `packages/shared` (pure functions) so the app can display consistent values; the DO is the source of the numbers it sends.

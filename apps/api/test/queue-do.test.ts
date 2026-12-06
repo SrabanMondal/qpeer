@@ -419,10 +419,39 @@ describe("QueueDO operations", () => {
     await stub.testAdvanceClock(31_000);
     mustFail(await stub.undoNext(), "invalid_state");
   });
+
+  it("phone review 3: lastNext names only what the Next did; undo reverts exactly that", async () => {
+    const { stub } = await seedQueue();
+    const t5 = await join(stub);
+    const t6 = await join(stub);
+    const t7 = await join(stub);
+    let c = ConsoleState.parse(must(await stub.next(1))); // calls #1
+    expect(c.lastNext).toEqual({ served: [], called: "1" });
+    must(await stub.noShow(t5.id)); // #1 late (grace)
+    c = ConsoleState.parse(must(await stub.next(1))); // calls #2
+    expect(c.lastNext).toEqual({ served: [], called: "2" });
+    c = ConsoleState.parse(must(await stub.next(1))); // serves #2, calls #3
+    expect(c.lastNext).toEqual({ served: ["2"], called: "3" });
+    // "Mark #3 served": nobody waits, so nobody is called (#1 is still late).
+    c = ConsoleState.parse(must(await stub.next(1)));
+    expect(c.lastNext).toEqual({ served: ["3"], called: null });
+    expect(c.grace.map((g) => g.label)).toEqual(["1"]);
+    c = ConsoleState.parse(must(await stub.undoNext()));
+    expect(c.lastNext).toBeNull();
+    expect(c.undoUntil).toBeNull();
+    expect((await view(stub, t7.id)).state).toBe("CALLED");
+    expect((await view(stub, t6.id)).state).toBe("SERVED");
+    expect((await view(stub, t5.id)).state).toBe("GRACE");
+    expect(c.nowServing).toBe("3");
+    // The window passes: nothing to name.
+    must(await stub.next(1));
+    await stub.testAdvanceClock(31_000);
+    expect((await consoleOf(stub)).lastNext).toBeNull();
+  });
 });
 
 describe("QueueDO wait estimate", () => {
-  it("QUE-13: cold start uses serviceMinutesHint, then the EWMA of real intervals", async () => {
+  it("QUE-13: cold start uses serviceMinutesHint, then the EWMA blended with it", async () => {
     const { stub } = await seedQueue({ settings: { serviceMinutesHint: 6 } });
     for (let i = 0; i < 6; i++) await join(stub);
     let c = await consoleOf(stub);
@@ -436,8 +465,48 @@ describe("QueueDO wait estimate", () => {
     c = await consoleOf(stub);
     expect(c.eta.coldStart).toBe(false);
     expect(c.eta.intervals).toBe(3);
-    expect(c.eta.meanIntervalMs).toBeGreaterThan(2 * MIN - 2000);
-    expect(c.eta.meanIntervalMs).toBeLessThan(2 * MIN + 2000);
+    // 3 measured 2-min intervals + the 6-min hint weighing 5: 4.5 min.
+    expect(c.eta.meanIntervalMs).toBeGreaterThan(4.5 * MIN - 2000);
+    expect(c.eta.meanIntervalMs).toBeLessThan(4.5 * MIN + 2000);
+  });
+
+  it("phone review 3: an idle counter and quick calls don't collapse the wait", async () => {
+    // Eye OPD: ~8 min per person. #1 was called and served, then 40 min of
+    // nothing. Staff add #2 and #3, a customer joins as #4.
+    const { stub } = await seedQueue({ settings: { serviceMinutesHint: 8 } });
+    const first = await join(stub);
+    must(await stub.next(1));
+    await stub.testAdvanceClock(2 * MIN);
+    must(await stub.served(first.id));
+    const now = await stub.testAdvanceClock(40 * MIN);
+    const p2 = must(await stub.addPerson("Asha")).token;
+    must(await stub.addPerson("Ravi"));
+    const p4 = await join(stub);
+    // 2 before #4: about 3 × 8 min, not "under a minute".
+    const v4 = await view(stub, p4.id);
+    expect((v4.etaLowMs as number) - now).toBeGreaterThan(10 * MIN);
+    expect((v4.etaHighMs as number) - now).toBeGreaterThan(20 * MIN);
+    // Joining now (3 waiting): about 4 × 8 min.
+    let sum = await stub.getSummary();
+    expect(sum.waitLowMs as number).toBeGreaterThan(20 * MIN);
+    expect((await consoleOf(stub)).eta.waitLowMs as number).toBeGreaterThan(
+      20 * MIN,
+    );
+    // Call #2 (staff-added just now: not a service-time sample), Didn't
+    // come, call #3, call #4 (serves #3), all within a minute.
+    must(await stub.next(1));
+    await stub.testAdvanceClock(20_000);
+    must(await stub.noShow(p2.id));
+    must(await stub.next(1));
+    await stub.testAdvanceClock(20_000);
+    must(await stub.next(1));
+    const c = await consoleOf(stub);
+    expect(c.eta.intervals).toBe(2);
+    expect(c.eta.meanIntervalMs).toBe(8 * MIN);
+    // Someone new joins behind #4 (at the counter): about one 8-min service.
+    sum = await stub.getSummary();
+    expect(sum.waitLowMs as number).toBeGreaterThan(MIN);
+    expect(sum.waitHighMs as number).toBeGreaterThan(5 * MIN);
   });
 
   it("QUE-13: an outlier interval is capped at 5x the median", async () => {
@@ -825,14 +894,22 @@ describe("QueueDO alerts", () => {
     const t = [];
     for (const u of users) t.push(await join(stub, u));
     await stub.flushOutbox();
-    // t[2] has 2 ahead → expected ~30 min; t[1] ~20 min. Nobody alerted yet (just joined).
+    // Nobody alerted yet (just joined).
     expect(t.flatMap((x) => push.kinds(x.id))).toEqual([]);
+    // Nobody is with staff: the estimates don't count down, so 10 min of an
+    // idle counter alerts nobody.
     await stub.testAdvanceClock(10 * MIN);
     await runDurableObjectAlarm(stub);
-    // after 10 min: t[1] expected ~10 min away → head back; t[2] ~20 min → not yet
-    expect(push.kinds(t[1].id)).toContain("head_back");
-    expect(push.kinds(t[2].id)).not.toContain("head_back");
-    expect(push.kinds(t[0].id)).not.toContain("head_back"); // head gets "next" instead
+    expect(t.flatMap((x) => push.kinds(x.id))).not.toContain("head_back");
+    // t[0] is called: t[2] has 1 ahead → ~20 min; t[3] ~30 min.
+    must(await stub.next());
+    await stub.flushOutbox();
+    await stub.testAdvanceClock(10 * MIN);
+    await runDurableObjectAlarm(stub);
+    // after 10 min with t[0]: t[2] ~12.5 min away → head back; t[3] ~22.5 → not yet
+    expect(push.kinds(t[2].id)).toContain("head_back");
+    expect(push.kinds(t[3].id)).not.toContain("head_back");
+    expect(push.kinds(t[1].id)).not.toContain("head_back"); // head gets "next" instead
   });
 
   it("F2: close alerts every waiting token once, batched (one dead device removed)", async () => {

@@ -21,6 +21,21 @@ export const ETA_COLD_SIGMA_SHARE = 0.5;
 /** The range is never narrower than ±max(1 min, 10% of the expected wait). */
 export const ETA_MIN_HALF_WIDTH_MS = MINUTE_MS;
 export const ETA_MIN_HALF_WIDTH_SHARE = 0.1;
+/**
+ * The configured service time counts as this many intervals when it is blended
+ * with the measured EWMA, so a few quick calls in a row (a no-show, a mis-tap,
+ * a test) can't drag the estimate to seconds.
+ */
+export const ETA_HINT_WEIGHT = 5;
+/** The per-person time is never below this share of the configured time … */
+export const ETA_FLOOR_HINT_SHARE = 0.25;
+/** … nor below one minute. */
+export const ETA_FLOOR_MS = MINUTE_MS;
+/**
+ * The person with staff is always assumed to need at least this share of a
+ * per-person time more, however long they have been there.
+ */
+export const ETA_MIN_REMAINING_SHARE = 0.25;
 /** Be-back-by = expected call − this buffer. */
 export const BE_BACK_BUFFER_MS = 5 * MINUTE_MS;
 /** Leave-home-by = expected call − travel time − this buffer. */
@@ -84,17 +99,29 @@ export interface ServiceRate {
   coldStart: boolean;
 }
 
-/** The interval estimate to use: EWMA once warm, the configured hint before. */
+/**
+ * The interval estimate to use. Before ETA_MIN_INTERVALS: the configured hint.
+ * After: the EWMA blended with the hint (the hint weighs ETA_HINT_WEIGHT
+ * intervals), never below max(1 min, 25% of the hint).
+ */
 export function serviceRate(
   state: EwmaState,
   serviceMinutesHint: number,
 ): ServiceRate {
+  const hintMs = Math.max(0, serviceMinutesHint) * MINUTE_MS;
   if (state.count < ETA_MIN_INTERVALS) {
-    const meanMs = serviceMinutesHint * MINUTE_MS;
-    return { meanMs, sigmaMs: meanMs * ETA_COLD_SIGMA_SHARE, coldStart: true };
+    return {
+      meanMs: hintMs,
+      sigmaMs: hintMs * ETA_COLD_SIGMA_SHARE,
+      coldStart: true,
+    };
   }
+  const blended =
+    (state.count * Math.max(0, state.mean) + ETA_HINT_WEIGHT * hintMs) /
+    (state.count + ETA_HINT_WEIGHT);
+  const floor = Math.max(ETA_FLOOR_MS, ETA_FLOOR_HINT_SHARE * hintMs);
   return {
-    meanMs: state.mean,
+    meanMs: Math.max(floor, blended),
     sigmaMs: Math.sqrt(Math.max(0, state.variance)),
     coldStart: false,
   };
@@ -106,8 +133,8 @@ export interface WaitInput {
   peopleAhead: number;
   rate: ServiceRate;
   /**
-   * Start of the current interval (last call, or session open when nothing was
-   * called yet). Null = nothing to subtract.
+   * When the person now with staff was called. Null when nobody is with staff
+   * (nothing to subtract: the next call waits on staff, not on a service).
    */
   intervalStartedAt: number | null;
   /** Paused time inside the current interval (ms), excluded from "elapsed". */
@@ -125,8 +152,9 @@ export interface WaitEstimate {
 
 /**
  * For `k = peopleAhead + 1`: expected = now + k·mean − elapsed (elapsed = active
- * time of the current interval), range = expected ± 1.28·σ·√k (at least
- * ±max(1 min, 10% of k·mean)), low clamped to now.
+ * time of the current interval, at most 75% of one mean, so a long service or
+ * an idle counter never makes the people waiting "due now"), range = expected
+ * ± 1.28·σ·√k (at least ±max(1 min, 10% of k·mean)), low clamped to now.
  */
 export function estimateWait(input: WaitInput): WaitEstimate {
   const { now, rate } = input;
@@ -134,9 +162,14 @@ export function estimateWait(input: WaitInput): WaitEstimate {
   const elapsed =
     input.intervalStartedAt === null
       ? 0
-      : Math.max(
-          0,
-          now - input.intervalStartedAt - Math.max(0, input.pausedInIntervalMs),
+      : Math.min(
+          (1 - ETA_MIN_REMAINING_SHARE) * rate.meanMs,
+          Math.max(
+            0,
+            now -
+              input.intervalStartedAt -
+              Math.max(0, input.pausedInIntervalMs),
+          ),
         );
   const expectedMs = Math.max(now, Math.round(now + k * rate.meanMs - elapsed));
   const halfWidth = Math.max(

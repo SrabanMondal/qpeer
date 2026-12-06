@@ -307,13 +307,17 @@ export default function TicketScreen() {
   const directions = location
     ? () => openDirections(location.lat, location.lng, t.businessName)
     : null;
-  // Leave (free) or Cancel (paid, with the refund line under it).
-  const leaveButton = (variant: "danger" | "flood-outlined") =>
-    t.paid ? (
+  // Leave (free) or Cancel (paid, with the refund line under it). On the
+  // called screen it is a quiet text action away from the bottom bar, so it
+  // can't be hit by mistake at the counter (phone review 3).
+  const leaveButton = (variant: "danger" | "flood-link") => {
+    const quiet = variant === "flood-link";
+    return t.paid ? (
       <Button
         title="Cancel ticket"
         variant={variant}
-        size="large"
+        size={quiet ? "medium" : "large"}
+        flush={quiet}
         loading={cancel.isPending}
         needsNetwork
         onPress={() => void onCancel()}
@@ -322,12 +326,14 @@ export default function TicketScreen() {
       <Button
         title="Leave queue"
         variant={variant}
-        size="large"
+        size={quiet ? "medium" : "large"}
+        flush={quiet}
         loading={leave.isPending}
         needsNetwork
         onPress={() => void onLeave()}
       />
     );
+  };
 
   const codeSheet = t.signedTicket ? (
     <Sheet
@@ -378,27 +384,22 @@ export default function TicketScreen() {
           flood={called}
           bottomBar={
             called ? (
-              <View style={styles.row}>
-                {showCode ? (
-                  <Button
-                    title="Show ticket code"
-                    variant="flood"
-                    size="large"
-                    onPress={() => setCodeOpen(true)}
-                    accessibilityLabel="Show ticket code to the staff"
-                    style={styles.flex}
-                  />
-                ) : directions && !atPlace ? (
-                  <Button
-                    title="Directions"
-                    variant="flood"
-                    size="large"
-                    onPress={directions}
-                    style={styles.flex}
-                  />
-                ) : null}
-                {leaveButton("flood-outlined")}
-              </View>
+              showCode ? (
+                <Button
+                  title="Show ticket code"
+                  variant="flood"
+                  size="large"
+                  onPress={() => setCodeOpen(true)}
+                  accessibilityLabel="Show ticket code to the staff"
+                />
+              ) : directions && !atPlace ? (
+                <Button
+                  title="Directions"
+                  variant="flood"
+                  size="large"
+                  onPress={directions}
+                />
+              ) : undefined
             ) : (
               <Button
                 title="Back to home"
@@ -416,16 +417,17 @@ export default function TicketScreen() {
                 now={now}
                 here={atPlace}
               />
-              {atPlace && directions ? (
-                <View style={styles.start}>
+              <View style={styles.calledLinks}>
+                {atPlace && directions ? (
                   <Button
                     title="Directions"
                     variant="flood-link"
                     flush
                     onPress={directions}
                   />
-                </View>
-              ) : null}
+                ) : null}
+                {leaveButton("flood-link")}
+              </View>
             </>
           ) : (
             <StateHead
@@ -715,7 +717,8 @@ const styles = StyleSheet.create({
   centre: { textAlign: "center" },
   staleRow: { minHeight: 24, justifyContent: "center" },
   linkStart: { alignSelf: "flex-start", paddingHorizontal: 0 },
-  start: { alignItems: "flex-start" },
+  // Directions, then Leave well apart from it and from the bottom bar.
+  calledLinks: { alignItems: "flex-start", gap: Spacing.four },
   qrBlock: { alignItems: "center", gap: Spacing.two },
   // The QR's quiet zone stays pure white in both themes so scanners read it.
   qrBox: {

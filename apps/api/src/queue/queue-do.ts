@@ -419,7 +419,6 @@ export class QueueDO extends DurableObject<Env> {
         s.set("paused_total_ms", 0);
         s.set("paused_at_last_call", 0);
         s.set("undo", null);
-        s.set("last_served", null);
         s.set("keep_open_until", null);
         // C1: the first priority holder waits N regular calls.
         s.set("priority_credits", 0);
@@ -522,7 +521,6 @@ export class QueueDO extends DurableObject<Env> {
     s.set("paused_since", null);
     s.set("undo", null);
     s.set("now_serving", null);
-    s.set("last_served", null);
     s.set("keep_open_until", null);
     this.flushHourly(now, true);
     fx.changed = true;
@@ -1378,7 +1376,6 @@ export class QueueDO extends DurableObject<Env> {
             lastCallAt: s.get("last_call_at"),
             pausedAtLastCall: s.get("paused_at_last_call"),
             nowServing: s.get("now_serving"),
-            lastServed: s.get("last_served"),
             credits,
           },
           intervalId: null,
@@ -1400,11 +1397,13 @@ export class QueueDO extends DurableObject<Env> {
           // A pass holder's wait starts at check-in, not at purchase.
           const waitFrom = waitStart(head);
           const lastCall = s.get("last_call_at");
-          if (lastCall !== null) {
-            const ref = Math.max(lastCall, waitFrom);
+          // A head who arrived after the last call found the counter free:
+          // the gap measures when they came, not how long a service takes
+          // (staff adding a person and calling them at once read as seconds).
+          if (lastCall !== null && waitFrom <= lastCall) {
             const pausedDuring =
               s.get("paused_total_ms") - s.get("paused_at_last_call");
-            const raw = Math.max(0, now - ref - pausedDuring);
+            const raw = Math.max(0, now - lastCall - pausedDuring);
             const capped = capInterval(
               raw,
               s.recentIntervals(ETA_INTERVAL_WINDOW),
@@ -1521,9 +1520,6 @@ export class QueueDO extends DurableObject<Env> {
         s.set("last_call_at", u.prev.lastCallAt);
         s.set("paused_at_last_call", u.prev.pausedAtLastCall);
         s.set("now_serving", u.prev.nowServing);
-        if (u.prev.lastServed !== undefined) {
-          s.set("last_served", u.prev.lastServed);
-        }
         // C1: Undo of Next also undoes the credit change.
         if (u.prev.credits !== undefined) {
           s.set("priority_credits", u.prev.credits);
@@ -2210,9 +2206,6 @@ export class QueueDO extends DurableObject<Env> {
     fx: Fx,
   ): TokenRow {
     const row = this.store.updateToken(id, patch);
-    if (patch.state === "SERVED") {
-      this.store.set("last_served", tokenLabel(row.series, row.number));
-    }
     this.recordToken(id, now);
     fx.changed = true;
     fx.touched.add(id);
@@ -2320,19 +2313,19 @@ export class QueueDO extends DurableObject<Env> {
   }
 
   /**
-   * "Now serving" (coordinator report 2026-10-16): the token at a counter
-   * that was called last; when nobody is at a counter, the last token SERVED
-   * this session; null when closed. A called token that leaves, is skipped,
-   * misses its turn (grace) or is undone therefore stops showing at once.
+   * "Now serving": the token at a counter that was called last; null when
+   * nobody is with staff or the queue is closed. A called token that is
+   * served, leaves, is skipped, misses its turn (grace) or is undone
+   * therefore stops showing at once. (Until phone review 3 the last SERVED
+   * token showed when nobody was at a counter, so a ticket's door read
+   * "Now 4" 40 minutes after #4 was served.)
    */
   private refreshNowServing(status: Meta["status"]): void {
     const s = this.store;
     let label: string | null = null;
     if (status !== "closed") {
       const called = s.latestCalled();
-      label = called
-        ? tokenLabel(called.series, called.number)
-        : s.get("last_served");
+      label = called ? tokenLabel(called.series, called.number) : null;
     }
     if (label !== s.get("now_serving")) s.set("now_serving", label);
   }
@@ -2922,6 +2915,28 @@ export class QueueDO extends DurableObject<Env> {
     };
   }
 
+  /**
+   * What the undoable Next did, from its undo record: the Undo bar must not
+   * guess (it once said "#5 called" for a Next that only served #7, because
+   * #5 was the latest called token, late in grace).
+   */
+  private lastNextOf(undo: UndoRecord): {
+    served: string[];
+    called: string | null;
+  } {
+    const s = this.store;
+    const label = (id: string) => {
+      const t = s.token(id);
+      return t ? tokenLabel(t.series, t.number) : null;
+    };
+    return {
+      served: undo.served
+        .map((x) => label(x.id))
+        .filter((l): l is string => l !== null),
+      called: undo.calledId ? label(undo.calledId) : null,
+    };
+  }
+
   private consoleState(now: number): ConsoleState {
     const s = this.store;
     const settings = s.get("settings");
@@ -2955,6 +2970,7 @@ export class QueueDO extends DurableObject<Env> {
     const ctx = vc.eta;
     const sum = this.summary(now, vc);
     const undo = s.get("undo");
+    const undoOpen = undo !== null && now - undo.at <= UNDO_WINDOW_MS;
     const triage = s.get("triage");
     const usedToday = triage.day === istDay(now) ? triage.count : 0;
     const status = s.get("status");
@@ -2992,10 +3008,8 @@ export class QueueDO extends DurableObject<Env> {
         waitLowMs: sum.waitLowMs,
         waitHighMs: sum.waitHighMs,
       },
-      undoUntil:
-        undo && now - undo.at <= UNDO_WINDOW_MS
-          ? undo.at + UNDO_WINDOW_MS
-          : null,
+      undoUntil: undoOpen ? undo.at + UNDO_WINDOW_MS : null,
+      lastNext: undoOpen ? this.lastNextOf(undo) : null,
       triageLeftToday: Math.max(0, settings.triageDailyCap - usedToday),
       updatedAt: now,
       autoCloseAt: this.autoCloseDeadline(),

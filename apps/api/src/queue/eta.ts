@@ -28,7 +28,11 @@ export function etaContext(store: QueueStore, now: number): EtaContext {
       store.get("ewma"),
       store.get("settings").serviceMinutesHint,
     ),
-    intervalStartedAt: store.get("last_call_at") ?? store.get("opened_at"),
+    // Only a service in progress shortens the wait. With nobody CALLED the
+    // last call can be long past (served, no-show, idle counter): counting
+    // that time made a queue with people waiting look "due now".
+    intervalStartedAt:
+      store.countState("CALLED") > 0 ? store.get("last_call_at") : null,
     pausedInIntervalMs:
       pausedTotalNow(store, now) - store.get("paused_at_last_call"),
   };

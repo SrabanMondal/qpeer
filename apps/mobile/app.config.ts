@@ -6,7 +6,7 @@ const RNFB_IOS_PODS = ["RNFBApp", "RNFBAuth"];
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
-  name: "Qpeer",
+  name: "QPeer",
   slug: "qpeer",
   version: "1.0.0",
   orientation: "portrait",
@@ -79,13 +79,13 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       "expo-location",
       {
         locationWhenInUsePermission:
-          "Qpeer checks you are near the business when you join its queue.",
+          "QPeer checks you are near the business when you join its queue.",
       },
     ],
     [
       "expo-camera",
       {
-        cameraPermission: "Qpeer uses the camera to scan queue QR codes.",
+        cameraPermission: "QPeer uses the camera to scan queue QR codes.",
         microphonePermission: false,
         recordAudioAndroid: false,
       },
@@ -103,8 +103,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     [
       "expo-media-library",
       {
-        photosPermission: "Qpeer saves the queue QR code to your photos.",
-        savePhotosPermission: "Qpeer saves the queue QR code to your photos.",
+        photosPermission: "QPeer saves the queue QR code to your photos.",
+        savePhotosPermission: "QPeer saves the queue QR code to your photos.",
         isAccessMediaLocationEnabled: false,
         granularPermissions: ["photo"],
       },
