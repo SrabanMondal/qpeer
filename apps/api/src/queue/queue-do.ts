@@ -2,6 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 import {
   type AlertKind,
   autoCloseAt,
+  CLAIM_MAX_FAILS,
+  CLAIM_WINDOW_MS,
   type ConsoleState,
   type ConsoleToken,
   callOrder,
@@ -11,6 +13,7 @@ import {
   ETA_INTERVAL_WINDOW,
   etaHit,
   ewmaUpdate,
+  isActiveState,
   isOpenAt,
   istDayStart,
   type JoinMethod,
@@ -114,7 +117,9 @@ export type DoErrorCode =
   | "priority_off"
   | "reservations_off"
   | "sold_out"
-  | "conflict";
+  | "conflict"
+  | "already_claimed"
+  | "rate_limited";
 
 /** RPC results are values, not thrown errors (custom errors don't survive RPC). */
 export type DoResult<T> =
@@ -881,6 +886,72 @@ export class QueueDO extends DurableObject<Env> {
     );
   }
 
+  /**
+   * EXT-01 claim code (decided 2026-12-06): a person staff added holds a
+   * slip "#N · CODE" (the ticket's check code). With both, a signed-in user
+   * puts that ticket on their phone: same place in the line, alerts to
+   * their devices. Only an active staff-made ticket of this session with no
+   * owner can be claimed, once; the code stays its check code at the
+   * counter. Wrong number or code: at most `CLAIM_MAX_FAILS` per person in
+   * `CLAIM_WINDOW_MS` (then `rate_limited`), so codes can't be guessed.
+   */
+  async claim(
+    ref: { series: TokenSeries; number: number; checkCode: string | null },
+    userId: string,
+  ): Promise<DoResult<TokenView>> {
+    const s = this.store;
+    const now = this.now();
+    // Synchronous up to `mutate`: the count, the lookup and a failure's
+    // record can't interleave with another attempt.
+    const fails = s.claimFails(userId, now - CLAIM_WINDOW_MS);
+    if (fails.count >= CLAIM_MAX_FAILS) {
+      return fail("rate_limited", "Too many tries. Wait a few minutes.", {
+        retryAt: fails.first + CLAIM_WINDOW_MS,
+      });
+    }
+    const sessionId = s.get("session_id");
+    if (sessionId === null) return fail("queue_closed", "Queue is closed");
+    const found = s.tokenByNumber(sessionId, ref.series, ref.number);
+    if (
+      !found ||
+      ref.checkCode === null ||
+      found.check_code !== ref.checkCode
+    ) {
+      s.addClaimFail(userId, now);
+      return fail("not_found", "That number and code don't match", {
+        triesLeft: Math.max(0, CLAIM_MAX_FAILS - fails.count - 1),
+      });
+    }
+    const id = found.id;
+    return this.mutate(
+      "claim",
+      (now, fx) => {
+        const t = this.store.token(id);
+        if (!t) return fail("not_found", "That number and code don't match");
+        // Retrying a claim that worked answers the same ticket.
+        if (t.user_id === userId) return ok(null);
+        if (t.user_id !== null || t.method !== "staff") {
+          return fail("already_claimed", "This ticket is already on a phone");
+        }
+        if (!isActiveState(t.state)) {
+          return fail("invalid_state", "This ticket has ended", {
+            state: t.state,
+          });
+        }
+        const mine = this.activeTicketOf(userId);
+        if (mine) {
+          return fail("already_in_queue", "You already have a ticket here", {
+            tokenId: mine.id,
+          });
+        }
+        this.change(id, { user_id: userId }, now, fx);
+        this.audit("claim", now, { tokenId: id });
+        return ok(null);
+      },
+      (now) => this.viewById(id, now),
+    );
+  }
+
   private allocateCore(
     input: AllocateInput,
     now: number,
@@ -909,11 +980,11 @@ export class QueueDO extends DurableObject<Env> {
       if (!paid) {
         // One free ticket per person; a Priority Pass (booked, checked in or
         // an upgrade) is "one active ticket" too (HLD §5.2).
+        // A staff-added ticket the person claimed (Step 6) counts as free.
         const free = mine.find(
           (t) =>
-            t.method !== "staff" &&
-            ((t.payment_order_id === null && t.upgrade_order_id === null) ||
-              t.cls === "priority"),
+            (t.payment_order_id === null && t.upgrade_order_id === null) ||
+            t.cls === "priority",
         );
         if (free) {
           return fail("already_in_queue", "You already have a token here", {
@@ -925,7 +996,7 @@ export class QueueDO extends DurableObject<Env> {
         // any other active ticket (paid or free, BOOKED or MISSED too) →
         // `already_in_queue` and the payment is refunded in full (INC-065).
         // `paidPerUserCap` is retired (kept in the settings, never read).
-        const other = mine.find((t) => t.method !== "staff");
+        const other = mine[0];
         if (other) {
           return fail("already_in_queue", "You already have a ticket here", {
             tokenId: other.id,
@@ -1010,9 +1081,12 @@ export class QueueDO extends DurableObject<Env> {
     return ok({ id, created: true });
   }
 
-  /** The user's active ticket here (any active state; staff-made ones aside). */
+  /**
+   * The user's active ticket here (any active state). Staff-made tickets
+   * have no owner until claimed (Step 6); a claimed one is theirs.
+   */
   private activeTicketOf(userId: string) {
-    return this.store.activeForUser(userId).find((t) => t.method !== "staff");
+    return this.store.activeForUser(userId)[0];
   }
 
   private remoteQuotaAvailable(): boolean {
@@ -1079,9 +1153,7 @@ export class QueueDO extends DurableObject<Env> {
       return fail("sold_out", "Priority Passes are sold out for today");
     }
     if (input.kind === "priority") {
-      const mine = s
-        .activeForUser(input.userId)
-        .find((t) => t.method !== "staff");
+      const mine = this.activeTicketOf(input.userId);
       if (mine) {
         return fail("already_in_queue", "You already have a ticket here", {
           tokenId: mine.id,
@@ -1142,9 +1214,7 @@ export class QueueDO extends DurableObject<Env> {
         if (this.sales(now).soldOut) {
           return fail("sold_out", "Priority Passes are sold out for today");
         }
-        const mine = s
-          .activeForUser(input.userId)
-          .find((t) => t.method !== "staff");
+        const mine = this.activeTicketOf(input.userId);
         if (mine) {
           return fail("already_in_queue", "You already have a ticket here", {
             tokenId: mine.id,
@@ -1925,7 +1995,8 @@ export class QueueDO extends DurableObject<Env> {
     const names: Record<string, string> = {};
     for (const t of this.store.sessionTokens()) {
       if (t.user_id) users[t.id] = t.user_id;
-      else if (t.holder_name) names[t.id] = t.holder_name;
+      // A claimed ticket keeps the name staff typed when the account has none.
+      if (t.holder_name) names[t.id] = t.holder_name;
     }
     return { users, names };
   }

@@ -15,5 +15,6 @@ export * from "./place-search";
 export * from "./priority";
 export * from "./queue";
 export * from "./queue-settings";
+export * from "./ratings";
 export * from "./schemas";
 export * from "./ticket";

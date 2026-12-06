@@ -236,7 +236,9 @@ export async function applyOutboxItem(
  * Upsert by id; only a higher `rev` applies, so a token never moves
  * backwards. Step 4: a pass gets its session and P number at check-in and an
  * upgrade changes the class, so those columns follow too (a check code that
- * was missing on an older row is filled in, never replaced).
+ * was missing on an older row is filled in, never replaced). Step 6: a
+ * staff-added ticket gets its owner when it is claimed; an owner is never
+ * replaced.
  */
 function upsertTokenStmt(d1: D1Database, t: TokenUpsertPayload) {
   return d1
@@ -252,6 +254,7 @@ function upsertTokenStmt(d1: D1Database, t: TokenUpsertPayload) {
          session_id = excluded.session_id, number = excluded.number, series = excluded.series,
          class = excluded.class, expires_at = excluded.expires_at,
          check_code = COALESCE(tokens.check_code, excluded.check_code),
+         user_id = COALESCE(tokens.user_id, excluded.user_id),
          checked_in_at = excluded.checked_in_at, missed_at = excluded.missed_at
        WHERE excluded.rev > tokens.rev`,
     )

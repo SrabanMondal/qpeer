@@ -141,7 +141,7 @@ The QR code encodes `qpeer://q/<queueId>`. Scanning it with the phone camera ope
 | Queues (owner) | `POST /businesses/:id/queues` · `PATCH /queues/:id/settings` · `GET /queues/:id/qr` |
 | Join | `POST /queues/:id/join/walkin` `{lat, lng, accuracy, mocked}` |
 | Reserve / pay | `POST /queues/:id/orders` `{kind: reservation \| priority}` → Razorpay order · `POST /tokens/:id/upgrade` → Razorpay order (Skip ahead) · `POST /payments/verify` · `POST /webhooks/razorpay` |
-| Tokens | `GET /tokens/:id` · `POST /tokens/:id/leave` · `POST /tokens/:id/cancel` · `POST /tokens/:id/rejoin` `{lat, lng, accuracy, mocked}` ("I'm here" after MISSED) · `POST /tokens/:id/checkin` `{lat, lng, accuracy, mocked}` (Priority Pass on arrival) · `POST /tokens/:id/rating` `{experience, service}` (x) |
+| Tokens | `GET /tokens/:id` · `POST /tokens/:id/leave` · `POST /tokens/:id/cancel` · `POST /tokens/:id/rejoin` `{lat, lng, accuracy, mocked}` ("I'm here" after MISSED) · `POST /tokens/:id/checkin` `{lat, lng, accuracy, mocked}` (Priority Pass on arrival) · `POST /tokens/:id/rating` `{experience, service}` (Step 6) · `POST /queues/:id/claim` `{number, checkCode}` (Step 6) |
 | Live | `GET /queues/:id/live?token=` (WebSocket upgrade, forwarded to QueueDO) |
 | Console (staff) | `POST /queues/:id/{next, skip, pause, resume, close}` · `POST /queues/:id/tokens/:tid/{noshow, admit}` |
 | Insights | `GET /businesses/:id/analytics?range=` · `GET /businesses/:id/earnings?range=` |
@@ -272,7 +272,8 @@ Fits OPD, government offices, labs, service centres and salons. Doctors with lon
 | `ledger_entries` | id, payment_id, business_id, kind (capture / refund / forfeit / business_share / platform_share), amount_paise, created_at (**append-only**) |
 | `analytics_hourly` | queue_id, hour_start, joins, leaves, served, no_shows, sum_wait_s, sum_interval_s, intervals, eta_hits, eta_total |
 | `free_lane_strikes` | user_id, strikes, window_start |
-| `ratings` (x) | id, token_id (unique), business_id, user_id, lane (regular / priority), experience_stars, service_stars, created_at |
+| `ratings` | id, token_id (unique), queue_id, business_id, user_id, lane (regular / priority), experience, service (1–5), created_at, reply_text, reply_at, reply_by (Step 6) |
+| `rating_summary` | business_id, lane, count, experience_sum, service_sum (last 90 days; read by the map, Step 6) |
 
 Multi-table writes (for example payment + ledger rows) use **D1 batches**, which run as one transaction.
 
@@ -361,7 +362,7 @@ Priority Pass (2026-10-18): a customer who cancels a BOOKED pass (before check-i
 
 ### 6.7 Ratings (decided by the owner, 2026-10-18; Step 6 extra)
 Verified ratings, in the style of Trustpilot (stars only).
-- Every SERVED customer gets an in-app option to rate two things, 0–5 stars each: **customer experience** and **service quality**.
+- Every SERVED customer gets an in-app option to rate two things, 1–5 stars each (0–5 until Step 6): **customer experience** and **service quality**.
 - Ratings show on the map, the business card and the business page, where people decide which queue to join.
 - Purpose: they close the fairness loop. A business that favours priority too much gets low ratings from regulars and loses customers to other places.
 - Each rating stores the lane (regular or priority) of the rated ticket.
@@ -370,6 +371,13 @@ Verified ratings, in the style of Trustpilot (stars only).
 Decided by the owner, 2026-10-18:
 - **RT1** Ratings are shown split by lane: "Regular customers 2.1★ · Priority customers 4.8★", next to "Priority lane on · 1 in N", so a blended average cannot hide unfairness.
 - **RT2** Integrity: only a served ticket can rate, once per ticket. Ratings show only after at least 5 ratings (counted per lane). The business cannot delete ratings but can reply in public.
+
+Built in Step 6 (2026-12-06; owner decisions of that day and calls in architecture §23):
+- Stars are **1–5** (a rating needs at least one star); within 3 days of being served; can't be changed.
+- Asked on the Done screen, ride-app style: "How was your visit to <place>?" (experience), then "And the service?"; Submit or Skip. Skipped → a "Rate your visit" card on Home and on the past ticket for 3 days.
+- Public numbers count the last 90 days. Map, Home and search rows show one number (regular customers' experience); the business page shows the lanes apart with "from N visits", and the business's public replies ("Replies from the business"). The owner replies in Insights; staff see the numbers.
+
+Claim code (EXT-01, decided 2026-12-06): a person staff added gets a slip "#7 · K7P2" (the check code). In the app they scan the queue QR, type the number and code, and the ticket is theirs: same place in the line, alerts on. Signed-in users only; once per ticket; 5 wrong tries per 10 min; the code still works at the counter.
 
 Recorded note (not a rule):
 - **RT3** Known limit: for a monopoly provider (the only hospital nearby), ratings do not move customers, but they stay public evidence for oversight.

@@ -164,6 +164,7 @@ export default function RootLayout() {
               />
               <Stack.Screen name="scan" options={{ title: "Scan queue QR" }} />
               <Stack.Screen name="q/[id]" options={{ title: "Join queue" }} />
+              <Stack.Screen name="claim/[queueId]" options={{ title: "" }} />
               <Stack.Screen
                 name="token/[id]"
                 options={{ title: "Your ticket" }}

@@ -141,6 +141,7 @@ Material standard springs, quiet. Moments that move: the line's people step forw
 - **Paused:** chip "Paused since 10:44 AM", hero "Your place is kept", the line with an amber closed door and pause mark, "We'll tell you when it restarts". No time estimate while paused.
 - **Called:** the open-door art on top, then "IT'S YOUR TURN / Counter 2 / Go now and show #22 · M4T9", a draining "Come within 4:12 left" bar, "If you're late, you can rejoin once with I'm here", Directions (inverted) + Leave queue.
 - **Done:** the open-lane art, "DONE · 11:48 AM / You've been seen / You waited 1 h 14 min with ticket #22", one ink "Back to home".
+- **Done + rate (Step 6, `.orch/mockups/step6/step6.html`):** while the visit can be rated (3 days), the art shrinks to ~33% and the sheet asks "How was your visit to <place>?" with five 52 dp ink stars (experience); after the first tap "And the service?" appears. Pinned bar: a quiet "Skip" link and the ink "Submit" (dimmed with "Tap a star…" above it until both rows have stars). Each tap gives a short vibration; stars read "3 of 5 stars". After Submit: one `surfaceLow` note "Thanks for rating your visit", then "Back to home". Stars are ink, never green or amber.
 - **Missed, booked pass, skip ahead, offline:** same structure; missed shows the line greyed with an "I'm here" ink pill; the skip-ahead offer is one row "Be seen about 20 min sooner · Move to the priority lane, keep #22 · Pay ₹40" (hidden under a 5 min saving); offline keeps the last state with "Saved at 10:38 AM".
 - Data: the phone stores how many were before you at join (for "Moved up N"); everything else is in `TokenView`.
 
@@ -150,6 +151,9 @@ Material standard springs, quiet. Moments that move: the line's people step forw
 - **Results:** search bar with back and clear, map on the top ~35–40% with pins, sort chips (Shortest wait default, Nearest, Open now), "6 salons within 25 km · 4 open now", result rows.
 - **Nothing open / offline:** say only what the data knows; offer "Show all anyway" and other open kinds; offline keeps the list with "These waits are from 10:38 AM", Join disabled with the reason.
 - Search runs on the phone over the 25 km list (names, areas, queue names, category words such as barber → salon). A server `q=` comes later.
+- **Ratings (Step 6):** a skipped rating comes back as a dismissible "Rate your visit to <place>" card at the top of Home (five 48 dp stars; a star opens the ticket's Done screen with it set) and as "Rate your visit" on the past ticket in Tickets, for 3 days. Shortest-waits rows and result rows add one number to the place line ("Salon · 0.6 km · 4.2★", regular customers' experience) only from 5 ratings; nothing before (no "New").
+- **Business page ratings (Step 6):** a `surfaceLow` panel "RATINGS · LAST 90 DAYS" under "Last 4 weeks": a small table with Visit and Service columns, one row per lane that has 5 ratings ("Regular customers", "Priority customers"; "Customers" with no Priority Pass), "from 38 visits" under each, and "Priority lane on · 1 in N" when passes are sold. Then "Replies from the business" ("To a 2★ visit · 3 Dec" + the reply). Insights shows the same panel, what is still hidden, the newest ratings and (owner) "Reply in public" in a sheet.
+- **Claim a slip (EXT-01, Step 6):** Tickets → "Have a slip from the counter?" (and the join screen) → scan the queue QR → "Put your ticket on this phone": number + code fields, ink "Put ticket on this phone"; errors under the code field ("That number and code don't match. Check the slip. 4 tries left.").
 
 ### 4.3 New queue (`new-queue.html`)
 Step 1 name (category suggestion chips, customer preview), Step 2 time per person (presets + stepper, counters segmented, the "last one waits about …" line), Step 3 how people join (walk-in always on with radius; reserve from home with price and "you keep"; Priority Pass off by default), then "OPD is ready" with summary rows and **Open queue now**. Rare rules (grace, rejoin, late window, validity, caps) are named with their defaults in one "Fair-play rules" row and edited on the settings screen, which uses the same option cards and plain-word summaries.
@@ -182,4 +186,4 @@ Short, plain, from the person's side. "People before you", not "ahead"/"position
 | £ amounts | ₹ (paise internally) | India |
 | Earnings "Walk-ins / QPeer users" | "Reservations / Priority Pass" and the owner's share | QPeer only knows money that went through it |
 | Photo in the place card | Category icon | Photos come after v1 |
-| One star rating | Two ratings split by lane (Step 6) | Verified ratings; shows whether priority is fair |
+| One star rating | Two ratings split by lane (Step 6); one number (regular customers' visit) on rows | Verified ratings; shows whether priority is fair |

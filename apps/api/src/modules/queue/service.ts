@@ -3,6 +3,8 @@ import {
   type AddPersonBody,
   type AddPersonResponse,
   type CancelResponse,
+  type ClaimBody,
+  type ClaimResponse,
   type ConsoleState,
   type ConsoleToken,
   distanceMeters,
@@ -13,6 +15,7 @@ import {
   type PriorityPreview,
   parseTokenLabel,
   QueueSettings,
+  rateUntilOf,
   type StaffRejoinBody,
   type TokenSummary,
   type TokenView,
@@ -54,6 +57,7 @@ import {
   refundDueForToken,
   refundOutcomes,
 } from "../payments/service";
+import { ratedTokenIds, tokenRating } from "../ratings/service";
 import { queueStub, unwrap } from "./do-client";
 
 /**
@@ -222,8 +226,8 @@ async function withNames(
   }
   const named = (t: ConsoleToken): ConsoleToken => {
     const uid = owners.users[t.id];
-    if (uid) return { ...t, holderName: names.get(uid) ?? null };
-    const given = owners.names[t.id];
+    const given = owners.names[t.id] ?? null;
+    if (uid) return { ...t, holderName: names.get(uid) ?? given };
     return given ? { ...t, holderName: given } : t;
   };
   return {
@@ -265,6 +269,34 @@ export async function staffRejoin(
     ref = { ...label, checkCode: code };
   }
   return unwrap(await queueStub(env, queueId).staffRejoin(ref));
+}
+
+/**
+ * EXT-01 (decided 2026-12-06): put a staff-added ticket on this phone with
+ * the slip's number + check code. The queue must exist (404); the DO checks
+ * the code, the owner and the state, and limits wrong tries per person.
+ */
+export async function claimTicket(
+  { db, env }: QueueCtx,
+  user: User,
+  queueId: string,
+  body: ClaimBody,
+): Promise<ClaimResponse> {
+  const q = await db
+    .select({ id: queues.id })
+    .from(queues)
+    .where(eq(queues.id, queueId))
+    .get();
+  if (!q) throw notFound();
+  const label = parseTokenLabel(body.number);
+  if (!label) throw new AppError(404, "not_found", "No ticket matches");
+  const view = unwrap(
+    await queueStub(env, queueId).claim(
+      { ...label, checkCode: normalizeCheckCode(body.checkCode) },
+      user.id,
+    ),
+  );
+  return { token: await withTicket(env, view, user) };
 }
 
 /** PRI-02: the honest preview before buying a pass (any signed-in user). */
@@ -577,17 +609,25 @@ async function holderOf(
 
 /** TOK-01/TOK-03: live token view (owner or staff of its business). */
 export async function getToken(
-  { db, env }: QueueCtx,
+  { db, env, now }: QueueCtx,
   tokenId: string,
   user: User,
 ): Promise<TokenView> {
-  const { row } = await loadTokenFor(db, tokenId, user.id);
+  const { row, isOwner } = await loadTokenFor(db, tokenId, user.id);
   const r = await queueStub(env, row.queueId).getToken(tokenId);
+  let view: TokenView;
   if (r.ok) {
     const holder = await holderOf(db, r.value.userId, user);
-    return withTicket(env, r.value.token, holder);
+    view = await withTicket(env, r.value.token, holder);
+  } else {
+    view = viewFromRow(row, await namesFor(db, row.queueId));
   }
-  return viewFromRow(row, await namesFor(db, row.queueId));
+  // Step 6: the owner's served ticket says whether it can still be rated.
+  if (isOwner && view.state === "SERVED") {
+    const servedAt = view.endedAt ?? (row.servedAt ? toMs(row.servedAt) : null);
+    view.rating = await tokenRating(db, tokenId, servedAt, now);
+  }
+  return view;
 }
 
 /**
@@ -632,6 +672,7 @@ export async function myTokens(
   db: Db,
   userId: string,
   status: MyTokensQuery["status"],
+  now = Date.now(),
 ): Promise<TokenSummary[]> {
   const where =
     status === "active"
@@ -654,7 +695,21 @@ export async function myTokens(
     )
     .limit(status === "active" ? 100 : RECENT_LIMIT)
     .all();
+  // Step 6: served tickets say whether they were rated or can still be.
+  const served = rows
+    .filter((r) => r.token.state === "SERVED")
+    .map((r) => r.token.id);
+  const rated =
+    served.length > 0 ? await ratedTokenIds(db, served) : new Set<string>();
+  const rateUntilFor = (t: TokenRow): number | null => {
+    if (t.state !== "SERVED" || rated.has(t.id)) return null;
+    const at = t.servedAt ?? t.endedAt;
+    const until = at ? rateUntilOf(toMs(at)) : null;
+    return until !== null && now < until ? until : null;
+  };
   return rows.map(({ token: t, queueName, businessName }) => ({
+    rateUntil: rateUntilFor(t),
+    rated: rated.has(t.id),
     id: t.id,
     queueId: t.queueId,
     businessId: t.businessId,

@@ -2,6 +2,7 @@ import {
   approxDuration,
   type BusinessCategory,
   compareWaitKeys,
+  formatStars,
   type LatLng,
   type ListedBusiness,
   type MapBusiness,
@@ -238,6 +239,23 @@ export function placeWhere(
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+/**
+ * Step 6: the one rating number on rows and cards, regular customers'
+ * experience ("4.2★"), only from 5 ratings (the server sends null before);
+ * no "New" badge. `spoken` is for screen readers.
+ */
+export function placeRating(
+  b: Pick<MapBusiness, "rating">,
+): { text: string; spoken: string } | null {
+  const r = b.rating;
+  if (!r) return null;
+  const stars = formatStars(r.experienceAvg);
+  return {
+    text: `${stars}★`,
+    spoken: `Rated ${stars} of 5 by ${r.count} visits`,
+  };
 }
 
 /** True when someone can join this place now (open, not paused). */

@@ -24,6 +24,7 @@ import {
 } from "@/lib/place-format";
 import { refreshQuietPosition, usePlaces } from "@/lib/places";
 import { KindTiles } from "@/screens/home/kind-tiles";
+import { RateCard, usePendingRating } from "@/screens/home/rate-card";
 import { TicketBanner } from "@/screens/home/ticket-banner";
 import { WaitRow } from "@/screens/home/wait-row";
 
@@ -48,6 +49,7 @@ export function HomeScreen() {
   const focused = useIsFocused();
   const places = usePlaces(focused);
   const ticket = useLatestTicket();
+  const rating = usePendingRating();
 
   // Permission may have been given elsewhere (join screen) since last time.
   useFocusEffect(useCallback(() => refreshQuietPosition(), []));
@@ -128,6 +130,15 @@ export function HomeScreen() {
         ]}
       >
         {ticket ? <TicketBanner ticket={ticket} /> : null}
+        {/* Step 6: a visit not rated yet (3 days), until closed. */}
+        {rating.ticket ? (
+          <RateCard
+            ticket={rating.ticket}
+            onDismiss={() => {
+              if (rating.ticket) rating.dismiss(rating.ticket);
+            }}
+          />
+        ) : null}
 
         <View style={styles.group}>
           {/* One line on a 360 dp phone: shrinks to fit rather than wrap. */}

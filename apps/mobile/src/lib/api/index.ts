@@ -8,4 +8,5 @@ export * from "./map";
 export * from "./me";
 export * from "./payments";
 export * from "./queues";
+export * from "./ratings";
 export * from "./tokens";

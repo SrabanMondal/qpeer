@@ -1,5 +1,6 @@
 import {
   AddPersonBody,
+  ClaimBody,
   JoinBody,
   LocationCheckBody,
   MyTokensQuery,
@@ -11,7 +12,11 @@ import { db } from "../../db/client";
 import type { AppEnv } from "../../env";
 import { AppError } from "../../lib/errors";
 import { parseBody, parseOptionalBody, parseQuery } from "../../lib/validate";
-import { currentUser, requireBusinessRole } from "../../middleware/guards";
+import {
+  currentUser,
+  requireBusinessRole,
+  requireRegistered,
+} from "../../middleware/guards";
 import { queueStub } from "./do-client";
 import * as service from "./service";
 
@@ -91,6 +96,18 @@ routes
     );
     return c.json(token, 201);
   })
+  // ----- claim code (EXT-01, Step 6): signed-in users, like Priority Pass -----
+  .post("/queues/:id/claim", requireRegistered(), async (c) => {
+    const body = await parseBody(c, ClaimBody);
+    return c.json(
+      await service.claimTicket(
+        ctx(c),
+        currentUser(c),
+        c.req.param("id"),
+        body,
+      ),
+    );
+  })
   // ----- live -----
   .get("/queues/:id/live", async (c) => {
     if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
@@ -115,6 +132,7 @@ routes
       db(c.env.DB),
       currentUser(c).id,
       q.status,
+      c.get("clock").now(),
     );
     return c.json({ items });
   })

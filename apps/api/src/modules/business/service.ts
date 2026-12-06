@@ -41,6 +41,7 @@ import { findRole } from "../../middleware/guards";
 import type { PaidOutcome } from "../../queue/queue-do";
 import { type PayEnv, refundOutcomes } from "../payments/service";
 import { queueStub, unwrap } from "../queue/do-client";
+import { publicRatings } from "../ratings/service";
 
 export const MAX_ACTIVE_QUEUES = 10;
 
@@ -385,9 +386,13 @@ export async function getBusinessForViewer(
     ),
     now,
   );
-  view.stats = statsVisible(b, role, now)
-    ? await businessStats(db, b.id, now)
-    : null;
+  const [stats, ratings] = await Promise.all([
+    statsVisible(b, role, now) ? businessStats(db, b.id, now) : null,
+    // Step 6: public from the start; each lane hides itself under 5 (RT2).
+    publicRatings(db, b.id),
+  ]);
+  view.stats = stats;
+  view.ratings = ratings;
   return view;
 }
 

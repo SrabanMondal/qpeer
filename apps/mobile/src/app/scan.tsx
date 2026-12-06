@@ -3,7 +3,7 @@ import {
   CameraView,
   useCameraPermissions,
 } from "expo-camera";
-import { useIsFocused, useRouter } from "expo-router";
+import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { AppState, Linking, StyleSheet, View } from "react-native";
 
@@ -22,9 +22,13 @@ import { parseJoinCode } from "@/lib/join-link";
 /** How long the "not a Qpeer code" message stays before scanning again. */
 const BAD_CODE_PAUSE_MS = 2500;
 
-/** JON-01: in-app QR scanner (QR codes only). */
+/**
+ * JON-01: in-app QR scanner (QR codes only). `?for=claim` (Step 6): the
+ * queue code opens "Put your ticket on this phone" instead of joining.
+ */
 export default function ScanScreen() {
   const router = useRouter();
+  const claim = useLocalSearchParams<{ for?: string }>().for === "claim";
   const focused = useIsFocused();
   const theme = useTheme();
   const [permission, requestPermission, getPermission] = useCameraPermissions();
@@ -56,7 +60,11 @@ export default function ScanScreen() {
       setBadCode(true);
       return;
     }
-    router.replace({ pathname: "/q/[id]", params: { id: queueId } });
+    router.replace(
+      claim
+        ? { pathname: "/claim/[queueId]", params: { queueId } }
+        : { pathname: "/q/[id]", params: { id: queueId } },
+    );
   };
 
   if (!permission) {
@@ -125,7 +133,9 @@ export default function ScanScreen() {
         />
       ) : (
         <ThemedText type="body" style={styles.hint}>
-          Point the camera at the queue's QR code at the business counter.
+          {claim
+            ? "Scan the queue's QR code at the counter, then type the number and code from your slip."
+            : "Point the camera at the queue's QR code at the business counter."}
         </ThemedText>
       )}
     </Screen>

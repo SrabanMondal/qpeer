@@ -7,7 +7,7 @@ import {
   useLocalSearchParams,
   useRouter,
 } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Linking, Platform, StyleSheet, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 
@@ -66,6 +66,13 @@ import { useJoinPlace, useSavedTicket, useStored } from "@/lib/storage";
 import { showErrorToast, showToast } from "@/lib/toast";
 import { useAtPlace } from "@/lib/user-location";
 import {
+  RateAsk,
+  RateBar,
+  RateThanks,
+  rateHint,
+  useRateVisit,
+} from "@/screens/rate-visit";
+import {
   CheckInAction,
   canRejoin,
   checkInHint,
@@ -92,6 +99,8 @@ import {
 // art is replaced.
 const calledArt = require("../../../assets/art/called.webp");
 const doneArt = require("../../../assets/art/served.webp");
+/** Art share on the Done screen while the stars are asked (mockup: 300 dp). */
+const RATE_ART_SHARE = 0.33;
 
 /** The app bar title: the place, and the queue under it. */
 function HeaderTitle({
@@ -126,7 +135,8 @@ function HeaderTitle({
  * state with the time it was saved.
  */
 export default function TicketScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // `stars`: tapped on Home's "Rate your visit" card (Step 6).
+  const { id, stars } = useLocalSearchParams<{ id: string; stars?: string }>();
   const tokenId = id ?? "";
   const focused = useIsFocused();
   const queryClient = useQueryClient();
@@ -154,6 +164,15 @@ export default function TicketScreen() {
   const tip = useStored("batteryTipDismissed");
   const [alerts, setAlerts] = useState<AlertPermission>("granted");
   const [codeOpen, setCodeOpen] = useState(false);
+  const rate = useRateVisit(t, Number(stars ?? 0));
+  // A socket view of the call → served change carries no rating side:
+  // fetch the ticket once over HTTP to learn whether it can be rated.
+  const servedNoRating =
+    t?.state === "SERVED" && t.rating === undefined && !fromSaved && !offline;
+  const refetchForRating = token.refetch;
+  useEffect(() => {
+    if (servedNoRating) void refetchForRating();
+  }, [servedNoRating, refetchForRating]);
 
   const onPositionChange = (fresh: TokenView, title: string) => {
     showToast({
@@ -382,6 +401,10 @@ export default function TicketScreen() {
           source={called ? calledArt : doneArt}
           contentPosition={called ? "center" : { left: "20%", top: "50%" }}
           flood={called}
+          // Step 6: smaller art while the stars are asked, so they fit.
+          artShare={
+            !called && rate.phase === "ask" ? RATE_ART_SHARE : undefined
+          }
           bottomBar={
             called ? (
               showCode ? (
@@ -400,6 +423,20 @@ export default function TicketScreen() {
                   onPress={directions}
                 />
               ) : undefined
+            ) : rate.phase === "ask" ? (
+              <>
+                {rateHint(rate) ? (
+                  <ThemedText
+                    type="small"
+                    themeColor="muted"
+                    style={styles.centre}
+                    accessibilityLiveRegion="polite"
+                  >
+                    {rateHint(rate)}
+                  </ThemedText>
+                ) : null}
+                <RateBar r={rate} />
+              </>
             ) : (
               <Button
                 title="Back to home"
@@ -430,11 +467,18 @@ export default function TicketScreen() {
               </View>
             </>
           ) : (
-            <StateHead
-              overline={`Done${t.endedAt !== null ? ` · ${formatClock(t.endedAt)}` : ""}`}
-              title="You've been seen"
-              message={waitedText(t)}
-            />
+            <>
+              <StateHead
+                overline={`Done${t.endedAt !== null ? ` · ${formatClock(t.endedAt)}` : ""}`}
+                title="You've been seen"
+                message={waitedText(t)}
+              />
+              {rate.phase === "ask" ? (
+                <RateAsk r={rate} place={t.businessName} />
+              ) : rate.phase === "thanks" ? (
+                <RateThanks />
+              ) : null}
+            </>
           )}
         </ArtMoment>
         {codeSheet}

@@ -433,3 +433,53 @@ export const webhookEvents = sqliteTable(
   },
   (t) => [index("webhook_events_received_at_idx").on(t.receivedAt)],
 );
+
+// ---------- Step 6: verified ratings (HLD §6.7, architecture doc §8) ----------
+
+/**
+ * One rating per SERVED ticket (RAT-03: unique token id), by its owner. Two
+ * star ratings 1–5; the ticket's lane is stored (RT1). The business can't
+ * delete a row; it can set one public reply (`reply_*`).
+ */
+export const ratings = sqliteTable(
+  "ratings",
+  {
+    id: text("id").primaryKey(),
+    tokenId: text("token_id").notNull(),
+    queueId: text("queue_id").notNull(),
+    businessId: text("business_id").notNull(),
+    userId: text("user_id").notNull(),
+    lane: text("lane", { enum: ["regular", "priority"] }).notNull(),
+    experience: integer("experience").notNull(),
+    service: integer("service").notNull(),
+    createdAt: ms("created_at").notNull(),
+    replyText: text("reply_text"),
+    replyAt: ms("reply_at"),
+    replyBy: text("reply_by"),
+  },
+  (t) => [
+    uniqueIndex("ratings_token_id_uq").on(t.tokenId),
+    index("ratings_business_id_created_at_idx").on(t.businessId, t.createdAt),
+  ],
+);
+
+export type Rating = typeof ratings.$inferSelect;
+
+/**
+ * Per business and lane: count and star sums of the ratings in the window
+ * (90 days). +1 on each rating (same batch); the daily cron rebuilds it from
+ * `ratings` so old ratings drop out. The map reads one row per business
+ * instead of aggregating `ratings` on every request.
+ */
+export const ratingSummary = sqliteTable(
+  "rating_summary",
+  {
+    businessId: text("business_id").notNull(),
+    lane: text("lane", { enum: ["regular", "priority"] }).notNull(),
+    count: integer("count").notNull(),
+    experienceSum: integer("experience_sum").notNull(),
+    serviceSum: integer("service_sum").notNull(),
+    updatedAt: ms("updated_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.businessId, t.lane] })],
+);

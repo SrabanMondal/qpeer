@@ -22,7 +22,7 @@ import {
  * Schema changes are applied lazily in `migrate()`, keyed by `schema_version`
  * in `meta`. Every value in `meta` is JSON text.
  */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 /** Active = holds a ticket (Step 4 adds BOOKED and MISSED). */
 const ACTIVE_SQL = "('BOOKED','WAITING','CALLED','GRACE','MISSED')";
@@ -384,6 +384,16 @@ export class QueueStore {
         );
       }
     }
+    if (version < 6) {
+      // Step 6: wrong claim codes per person (rate limit, EXT-01).
+      this.sql.exec(`
+        CREATE TABLE IF NOT EXISTS claim_fails (
+          user_id TEXT NOT NULL,
+          at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS claim_fails_user_idx ON claim_fails (user_id, at);
+      `);
+    }
     this.cache.clear();
     this.set("schema_version", SCHEMA_VERSION);
   }
@@ -542,6 +552,28 @@ export class QueueStore {
         userId,
       )
       .toArray();
+  }
+
+  // ---------- claim code attempts (Step 6, EXT-01) ----------
+
+  /** Wrong claim attempts by this user since `since` (older ones are pruned). */
+  claimFails(userId: string, since: number): { count: number; first: number } {
+    this.sql.exec("DELETE FROM claim_fails WHERE at < ?", since);
+    const r = this.sql
+      .exec<{ n: number; first: number | null }>(
+        "SELECT COUNT(*) AS n, MIN(at) AS first FROM claim_fails WHERE user_id = ?",
+        userId,
+      )
+      .one();
+    return { count: r.n, first: r.first ?? 0 };
+  }
+
+  addClaimFail(userId: string, at: number): void {
+    this.sql.exec(
+      "INSERT INTO claim_fails (user_id, at) VALUES (?, ?)",
+      userId,
+      at,
+    );
   }
 
   /** C2: active free walk-in tokens joined from this device (any account). */

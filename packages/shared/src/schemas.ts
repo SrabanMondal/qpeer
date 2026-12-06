@@ -63,6 +63,10 @@ export const ErrorCode = z.enum([
   "no_location_fix",
   "free_lane_blocked",
   "rate_limited",
+  /** Step 6: this slip's ticket is already on a phone (claim code used). */
+  "already_claimed",
+  /** Step 6: this ticket was already rated. */
+  "already_rated",
   "payment_provider_error",
   "internal",
 ]);

@@ -21,6 +21,8 @@ const STATUS: Record<DoErrorCode, ContentfulStatusCode> = {
   reservations_off: 409,
   sold_out: 409,
   conflict: 409,
+  already_claimed: 409,
+  rate_limited: 429,
 };
 
 /** Returns the value of a DO result or throws the matching AppError (§7). */

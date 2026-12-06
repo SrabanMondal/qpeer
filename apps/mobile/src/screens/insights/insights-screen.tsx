@@ -1,9 +1,10 @@
-import type {
-  AnalyticsResponse,
-  BusinessView,
-  EarningsResponse,
-  Insight,
-  InsightsRangeDays,
+import {
+  type AnalyticsResponse,
+  type BusinessView,
+  type EarningsResponse,
+  type Insight,
+  type InsightsRangeDays,
+  priorityLaneLabel,
 } from "@qpeer/shared";
 import { useRouter } from "expo-router";
 import { type ReactNode, useEffect } from "react";
@@ -39,6 +40,7 @@ import {
   UnitText,
 } from "@/screens/insights/charts";
 import { EarningsSection } from "@/screens/insights/earnings-section";
+import { RatingsSection } from "@/screens/insights/ratings-section";
 
 /** Saved Insights answers kept on the phone (newest first). */
 const MAX_SAVED = 6;
@@ -216,6 +218,8 @@ export function InsightsScreen() {
   const queues = business?.queues ?? [];
   const queueId = queues.find((q) => q.id === prefs.value?.queueId)?.id ?? null;
   const isOwner = business?.myRole === "owner";
+  const pass = queues.find((q) => q.priority?.enabled)?.priority ?? null;
+  const priorityLane = pass ? priorityLaneLabel(pass) : null;
   const setPrefs = (
     p: Partial<{
       businessId: string;
@@ -378,6 +382,10 @@ export function InsightsScreen() {
         />
       ) : null}
       {body}
+      {/* Step 6: owner and staff see ratings; only the owner replies. */}
+      {business ? (
+        <RatingsSection businessId={business.id} priorityLane={priorityLane} />
+      ) : null}
       {business && isOwner && data?.hasData !== false ? (
         <EarningsSection
           businessId={business.id}
