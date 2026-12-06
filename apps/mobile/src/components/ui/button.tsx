@@ -32,9 +32,9 @@ import { OFFLINE_ACTION_TEXT, useOffline } from "@/lib/network";
  * - `link`: underlined 600 text, 48 dp tall ("See all", "Edit").
  * - `danger`: red text ("Leave queue", "Didn't come").
  * - `danger-soft`: `errorSoft` fill, red text (a destructive action in a row).
- * - `flood` / `flood-outlined`: the two buttons on the called screen's
- *   green flood; `flood-link`: a text action there (Directions when the
- *   person is already at the place).
+ * - `flood` / `flood-outlined`: buttons on the called screen's green flood;
+ *   `flood-link`: a text action there (Directions when the person is
+ *   already at the place, Leave queue).
  */
 export type ButtonVariant =
   | "ink"
