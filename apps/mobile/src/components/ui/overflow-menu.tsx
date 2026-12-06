@@ -17,6 +17,9 @@ import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { useIsDark, useTheme } from "@/hooks/use-theme";
 
+/** Shadow under the menu popup, dp (M3 level 3 is 6 dp; menus float). */
+const MENU_ELEVATION = 6;
+
 export type MenuItem = {
   label: string;
   onPress: () => void;
@@ -34,7 +37,8 @@ export type OverflowMenuHandle = {
 
 /**
  * An M3 menu anchored to a ⋮ icon button (Jetpack Compose `DropdownMenu`
- * from `@expo/ui`, stable API), design guide §3: `surface`, 48 dp items
+ * from `@expo/ui`, stable API), design guide §3: `surfaceHigh` with a
+ * shadow, 48 dp items
  * named by their result, destructive items last, in `error`, after a
  * divider. Picking an item closes the menu, then runs it. For rare actions
  * in a top app bar or on a list row.
@@ -81,7 +85,10 @@ export function OverflowMenu({
       <DropdownMenu
         expanded={open}
         onDismissRequest={() => setOpen(false)}
-        color={theme.surface}
+        // A raised container in both themes (phone review 2026-12-06: on
+        // `surface` the menu had no edge against the screen).
+        color={theme.surfaceHigh}
+        shadowElevation={MENU_ELEVATION}
         // Unclipped popups stay attached to their anchor near the screen's
         // bottom edge (edge to edge).
         properties={{ clippingEnabled: false }}
