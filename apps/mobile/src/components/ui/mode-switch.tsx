@@ -1,106 +1,35 @@
 import type { AppMode } from "@qpeer/shared";
-import { Pressable, StyleSheet, View } from "react-native";
 
-import { ThemedText } from "@/components/themed-text";
-import {
-  DISABLED_ALPHA,
-  Radius,
-  RIPPLE_ALPHA,
-  Spacing,
-} from "@/constants/theme";
-import { useTheme } from "@/hooks/use-theme";
+import { Segmented } from "@/components/ui/segmented";
 
-const TRACK_W = 52;
-const TRACK_H = 32;
-const KNOB_ON = 24;
-const KNOB_OFF = 16;
+const MODES = [
+  { value: "customer", label: "Customer" },
+  { value: "business", label: "Business" },
+] as const;
 
 /**
- * Customer ↔ Business toggle with the caption "Business / Customer" (§3).
- * Drawn like an M3 switch: on = `action` (ink) track, knob right (Business);
- * off = outlined track with a small `outline` knob. The whole control is a
- * 48 dp target with a ripple (no hitSlop).
- *
- * `compact` is the form for the top app bar: the caption grows only a
- * little with large fonts, so it fits next to the title on a 360 dp screen
- * (B3).
+ * Customer | Business (phone review 2026-12-06): a two-cell segmented
+ * control, both modes named, the current one inverted. Replaces the on/off
+ * switch, which read as "Business: off" rather than "you are a customer".
  */
 export function ModeSwitch({
   mode,
   onChange,
   disabled = false,
-  compact = false,
 }: {
   mode: AppMode;
   onChange: (mode: AppMode) => void;
   disabled?: boolean;
-  compact?: boolean;
 }) {
-  const theme = useTheme();
-  const on = mode === "business";
-  const knob = on ? KNOB_ON : KNOB_OFF;
   return (
-    <Pressable
-      onPress={() => onChange(on ? "customer" : "business")}
+    <Segmented
+      options={MODES}
+      value={mode}
+      onChange={(m) => {
+        if (m !== mode) onChange(m);
+      }}
+      accessibilityLabel="Mode"
       disabled={disabled}
-      accessibilityRole="switch"
-      accessibilityLabel="Business mode"
-      accessibilityState={{ checked: on, disabled }}
-      android_ripple={{ color: theme.onSurface, alpha: RIPPLE_ALPHA }}
-      style={[styles.wrap, disabled && { opacity: DISABLED_ALPHA }]}
-    >
-      <View
-        style={[
-          styles.track,
-          on
-            ? { backgroundColor: theme.action, borderColor: theme.action }
-            : {
-                backgroundColor: theme.surfaceHigh,
-                borderColor: theme.outline,
-              },
-          { alignItems: on ? "flex-end" : "flex-start" },
-        ]}
-      >
-        <View
-          style={[
-            styles.knob,
-            {
-              width: knob,
-              height: knob,
-              marginHorizontal: on ? 2 : 6,
-              backgroundColor: on ? theme.onAction : theme.outline,
-            },
-          ]}
-        />
-      </View>
-      <ThemedText
-        type="smallStrong"
-        themeColor="muted"
-        numberOfLines={1}
-        maxFontSizeMultiplier={compact ? 1.2 : undefined}
-      >
-        {on ? "Business" : "Customer"}
-      </ThemedText>
-    </Pressable>
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  wrap: {
-    minHeight: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Spacing.two,
-    paddingHorizontal: Spacing.two,
-    borderRadius: Radius.full,
-    overflow: "hidden",
-  },
-  track: {
-    width: TRACK_W,
-    height: TRACK_H,
-    borderRadius: Radius.full,
-    borderWidth: 2,
-    justifyContent: "center",
-  },
-  knob: { borderRadius: Radius.full },
-});

@@ -129,17 +129,19 @@ export default function ProfileTab() {
         sub={
           registered
             ? undefined
-            : "Business mode needs an account. Turning it on asks you to sign in first."
+            : "Business mode needs an account. Choosing it asks you to sign in first."
         }
       >
         <View style={styles.switchRow}>
-          <ModeSwitch
-            mode={mode}
-            onChange={(m) => {
-              void change(m);
-            }}
-            disabled={switching}
-          />
+          <View style={styles.flex}>
+            <ModeSwitch
+              mode={mode}
+              onChange={(m) => {
+                void change(m);
+              }}
+              disabled={switching}
+            />
+          </View>
           {switching ? (
             <ActivityIndicator
               color={theme.action}
