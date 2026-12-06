@@ -345,6 +345,7 @@ function QueueRow({
           <Button
             title="Reserve or skip the line"
             variant="link"
+            flush
             onPress={onWays}
             accessibilityLabel={`Reserve or skip the line in ${q.name}`}
           />

@@ -214,7 +214,8 @@ export function Suggestions({
 }
 
 const styles = StyleSheet.create({
-  wrap: { paddingHorizontal: Spacing.two, paddingBottom: Spacing.four },
+  // The 20 dp side margin of every screen (design guide §2).
+  wrap: { paddingHorizontal: Spacing.side, paddingBottom: Spacing.four },
   group: { marginTop: Spacing.three, marginBottom: Spacing.half },
   row: {
     flexDirection: "row",

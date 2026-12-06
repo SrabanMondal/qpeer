@@ -1163,6 +1163,7 @@ function ClosedView({
         <Button
           title="Change these settings"
           variant="link"
+          flush
           onPress={() =>
             router.push({ pathname: "/queue/[id]", params: { id: queue.id } })
           }
