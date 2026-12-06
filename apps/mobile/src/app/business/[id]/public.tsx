@@ -22,6 +22,7 @@ import {
 } from "@/components/ui";
 import { Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
+import { type ActiveTicket, useHeldTickets } from "@/lib/active-ticket";
 import { useBusiness } from "@/lib/api";
 import { openDirections } from "@/lib/directions";
 import { categoryLabel } from "@/lib/format";
@@ -30,8 +31,10 @@ import { formatOpening, queueStatusParts } from "@/lib/place-format";
 import { usePlace } from "@/lib/places";
 import { useNow } from "@/lib/queue-format";
 import {
+  HeldLine,
   JoinActions,
   joinPhaseText,
+  OpenTicketButton,
   radiusHint,
   useFarAction,
   useJoinFlow,
@@ -118,6 +121,9 @@ function BusinessPage({
   // With one queue its Join is the page's one action, in the pinned bar.
   const single = queues.length === 1 ? queues[0] : null;
   const singleOpen = single?.live?.status === "open";
+  // Back from a ticket: a queue the person is already in offers its ticket.
+  const held = useHeldTickets();
+  const singleHeld = single ? held.get(single.id) : undefined;
   const flow = useJoinFlow(single?.id ?? "", { onConflict: refresh });
   const singleWays = single ? queueWays(single, place) : null;
   const far = useFarAction({
@@ -137,6 +143,19 @@ function BusinessPage({
         : "open";
   const look = openLook(bizStatus, b.isOpenNow);
   const opensAt = bizStatus === "closed" ? (place?.opensAt ?? null) : null;
+  const closedToday = b.todayHours.ranges.length === 0;
+  // The quiet line under the hours: open after hours says only that;
+  // "Closed today" isn't followed by "Closed now".
+  const hoursSub =
+    look.kind === "open_after_hours"
+      ? "After usual hours"
+      : look.kind === "closed" && closedToday
+        ? opensAt
+          ? `Opens ${formatOpening(opensAt, now)}`
+          : null
+        : opensAt
+          ? `${look.label} · opens ${formatOpening(opensAt, now)}`
+          : look.label;
   const stats = b.stats ?? null;
   const summary = stats ? statsSummary(stats) : null;
   const sheetQueue = queues.find((q) => q.id === sheetFor) ?? null;
@@ -157,7 +176,7 @@ function BusinessPage({
       // The walk-in radius is said once, here above Join (phone review
       // 2026-12-06).
       bottomHint={
-        !single
+        !single || singleHeld
           ? undefined
           : (joinPhaseText(flow.phase) ??
             (offline
@@ -169,7 +188,9 @@ function BusinessPage({
                   : "Joining opens when the queue opens."))
       }
       bottomBar={
-        single ? (
+        singleHeld ? (
+          <OpenTicketButton ticket={singleHeld} />
+        ) : single ? (
           <JoinActions
             flow={flow}
             far={far}
@@ -200,17 +221,21 @@ function BusinessPage({
           icon="schedule"
           title={
             <TimeText type="bodyStrong">
-              {b.todayHours.ranges.length > 0
-                ? `Today ${b.todayHours.text}`
-                : "Closed today"}
+              {/* Open outside its hours: "Open now", never "Closed today"
+                  beside it (phone review 2026-12-06). */}
+              {look.kind === "open_after_hours"
+                ? "Open now"
+                : closedToday
+                  ? "Closed today"
+                  : `Today ${b.todayHours.text}`}
             </TimeText>
           }
         >
-          <TimeText type="body" themeColor="muted">
-            {opensAt
-              ? `${look.label} · opens ${formatOpening(opensAt, now)}`
-              : look.label}
-          </TimeText>
+          {hoursSub ? (
+            <TimeText type="body" themeColor="muted">
+              {hoursSub}
+            </TimeText>
+          ) : null}
         </NoteRow>
         {b.location ? (
           <View style={styles.start}>
@@ -247,8 +272,11 @@ function BusinessPage({
             queue={single}
             withinHours={b.isOpenNow}
             now={now}
+            held={singleHeld}
             onWays={
-              singleWays && (singleWays.reserve || singleWays.priority)
+              !singleHeld &&
+              singleWays &&
+              (singleWays.reserve || singleWays.priority)
                 ? () => openWays(single)
                 : undefined
             }
@@ -256,11 +284,13 @@ function BusinessPage({
         ) : (
           queues.map((q) => {
             const ways = queueWays(q, place);
+            const mine = held.get(q.id);
             return (
               <JoinRow
                 key={q.id}
                 queue={q}
                 business={b}
+                held={mine}
                 ways={ways}
                 withinHours={b.isOpenNow}
                 now={now}
@@ -268,7 +298,9 @@ function BusinessPage({
                 radius={sameRadius ? null : radiusOf(q)}
                 onConflict={refresh}
                 onWays={
-                  ways.reserve || ways.priority ? () => openWays(q) : undefined
+                  !mine && (ways.reserve || ways.priority)
+                    ? () => openWays(q)
+                    : undefined
                 }
               />
             );
@@ -281,7 +313,7 @@ function BusinessPage({
         ) : null}
       </View>
 
-      {single && flow.problem ? (
+      {single && !singleHeld && flow.problem ? (
         <ProblemCard problem={flow.problem} onFix={(p) => void flow.fix(p)} />
       ) : null}
 
@@ -323,11 +355,14 @@ function QueueInfo({
   queue: q,
   withinHours,
   now,
+  held,
   onWays,
 }: {
   queue: QueueView;
   withinHours: boolean;
   now: number;
+  /** The live ticket the person holds here, if any. */
+  held?: ActiveTicket;
   onWays?: () => void;
 }) {
   return (
@@ -337,6 +372,7 @@ function QueueInfo({
         parts={queueStatusParts(q.live, withinHours, now)}
         type="body"
       />
+      {held ? <HeldLine ticket={held} /> : null}
       {onWays ? <WaysLink name={q.name} onPress={onWays} /> : null}
     </View>
   );
@@ -364,6 +400,7 @@ function WaysLink({ name, onPress }: { name: string; onPress: () => void }) {
 function JoinRow({
   queue: q,
   business: b,
+  held,
   ways,
   withinHours,
   now,
@@ -373,6 +410,8 @@ function JoinRow({
 }: {
   queue: QueueView;
   business: BusinessView;
+  /** The live ticket the person holds here: "Open ticket" instead of Join. */
+  held?: ActiveTicket;
   ways: Ways;
   withinHours: boolean;
   now: number;
@@ -403,13 +442,17 @@ function JoinRow({
             parts={queueStatusParts(q.live, withinHours, now)}
             type="body"
           />
-          {radius ? (
+          {held ? (
+            <HeldLine ticket={held} />
+          ) : radius ? (
             <ThemedText type="small" themeColor="muted">
               {`Join when you're there, within ${radius} m.`}
             </ThemedText>
           ) : null}
         </View>
-        {open && !flow.problem?.tooFar ? (
+        {held ? (
+          <OpenTicketButton ticket={held} inRow />
+        ) : open && !flow.problem?.tooFar ? (
           <JoinActions
             flow={flow}
             far={far}
@@ -431,7 +474,7 @@ function JoinRow({
       {flow.problem ? (
         <ProblemCard problem={flow.problem} onFix={(p) => void flow.fix(p)} />
       ) : null}
-      {open && flow.problem?.tooFar ? (
+      {!held && open && flow.problem?.tooFar ? (
         <JoinActions
           flow={flow}
           far={far}

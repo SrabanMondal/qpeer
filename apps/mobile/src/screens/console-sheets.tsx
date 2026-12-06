@@ -198,12 +198,15 @@ function AddedTicket({
           </View>
         ) : null}
       </View>
-      {likelyAt !== null ? (
+      {/* Nobody before them: they are next, not "likely about" a time. */}
+      {before === 0 ? (
+        <ThemedText type="bodyStrong">Next up</ThemedText>
+      ) : likelyAt !== null ? (
         <TimeText type="bodyStrong">{`Likely about ${formatClock(likelyAt)}`}</TimeText>
       ) : null}
       <ThemedText type="bodyStrong">Write this down for them.</ThemedText>
       <ThemedText type="body" themeColor="muted">
-        {`${before === 0 ? "Nobody is" : before === 1 ? "1 person is" : `${before} people are`} before them. With the number and the code you can put them back in line if they miss their turn.`}
+        {`${before === 0 ? "" : before === 1 ? "1 person is before them. " : `${before} people are before them. `}With the number and the code you can put them back in line if they miss their turn.`}
       </ThemedText>
       <Button title="Done" size="large" onPress={onDone} />
       <Button title="Add another person" variant="link" onPress={onAnother} />

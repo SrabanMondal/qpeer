@@ -64,6 +64,7 @@ import {
 } from "@/lib/queue-format";
 import { useJoinPlace, useSavedTicket, useStored } from "@/lib/storage";
 import { showErrorToast, showToast } from "@/lib/toast";
+import { useAtPlace } from "@/lib/user-location";
 import {
   CheckInAction,
   canRejoin,
@@ -141,6 +142,12 @@ export default function TicketScreen() {
   const fromSaved = !token.data && saved !== undefined;
   const active = t ? isActiveState(t.state) : false;
   const queue = useQueue(t?.queueId ?? "");
+  // Called and already at the place: the code to show leads, not Directions.
+  const atPlace = useAtPlace(
+    queue.data?.business.location ?? null,
+    queue.data?.joinRadiusM ?? null,
+    t?.state === "CALLED" || t?.state === "GRACE",
+  );
   const leave = useLeaveToken(tokenId);
   const cancel = useCancelToken(tokenId);
   const router = useRouter();
@@ -343,6 +350,10 @@ export default function TicketScreen() {
   // ----- Art moments: called and done -----
   if (look === "called" || look === "done") {
     const called = look === "called";
+    // At the place (last known location within the join radius): the
+    // primary shows the code for the counter; Directions becomes a text
+    // action. Far away, Directions stays the primary.
+    const showCode = called && atPlace && t.signedTicket;
     return (
       <>
         <Stack.Screen
@@ -368,7 +379,16 @@ export default function TicketScreen() {
           bottomBar={
             called ? (
               <View style={styles.row}>
-                {directions ? (
+                {showCode ? (
+                  <Button
+                    title="Show ticket code"
+                    variant="flood"
+                    size="large"
+                    onPress={() => setCodeOpen(true)}
+                    accessibilityLabel="Show ticket code to the staff"
+                    style={styles.flex}
+                  />
+                ) : directions && !atPlace ? (
                   <Button
                     title="Directions"
                     variant="flood"
@@ -389,7 +409,24 @@ export default function TicketScreen() {
           }
         >
           {called ? (
-            <CalledBody key={`${t.id}:${t.state}`} t={t} now={now} />
+            <>
+              <CalledBody
+                key={`${t.id}:${t.state}`}
+                t={t}
+                now={now}
+                here={atPlace}
+              />
+              {atPlace && directions ? (
+                <View style={styles.start}>
+                  <Button
+                    title="Directions"
+                    variant="flood-link"
+                    flush
+                    onPress={directions}
+                  />
+                </View>
+              ) : null}
+            </>
           ) : (
             <StateHead
               overline={`Done${t.endedAt !== null ? ` · ${formatClock(t.endedAt)}` : ""}`}
@@ -557,20 +594,6 @@ export default function TicketScreen() {
             />
           ) : null}
           {alertsOff}
-          {(look === "far" || look === "near") && !offline ? (
-            <SkipAheadCard
-              t={t}
-              onPress={() =>
-                router.push(
-                  payHref({
-                    kind: "upgrade",
-                    queueId: t.queueId,
-                    tokenId: t.id,
-                  }),
-                )
-              }
-            />
-          ) : null}
         </>
       ) : missed ? (
         <>
@@ -626,6 +649,23 @@ export default function TicketScreen() {
         </Group>
       ) : null}
 
+      {/* The offer comes after the stub: the ticket itself stays on the
+          first screen (phone review 2026-12-06). */}
+      {(look === "far" || look === "near") && !offline ? (
+        <SkipAheadCard
+          t={t}
+          onPress={() =>
+            router.push(
+              payHref({
+                kind: "upgrade",
+                queueId: t.queueId,
+                tokenId: t.id,
+              }),
+            )
+          }
+        />
+      ) : null}
+
       {booked ? (
         <Button
           title={
@@ -675,6 +715,7 @@ const styles = StyleSheet.create({
   centre: { textAlign: "center" },
   staleRow: { minHeight: 24, justifyContent: "center" },
   linkStart: { alignSelf: "flex-start", paddingHorizontal: 0 },
+  start: { alignItems: "flex-start" },
   qrBlock: { alignItems: "center", gap: Spacing.two },
   // The QR's quiet zone stays pure white in both themes so scanners read it.
   qrBox: {

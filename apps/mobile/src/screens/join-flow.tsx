@@ -7,6 +7,7 @@ import { ThemedText } from "@/components/themed-text";
 import { Button, Icon, type IconName, Sheet } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
+import type { ActiveTicket } from "@/lib/active-ticket";
 import { ApiError, useJoinQueue } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { openDirections } from "@/lib/directions";
@@ -19,6 +20,7 @@ import {
 import { readJoinLocation, turnOnLocation } from "@/lib/join-location";
 import { payHref } from "@/lib/pay-flow";
 import { askForAlertsAfterJoin } from "@/lib/push";
+import { ticketTitle } from "@/lib/queue-format";
 import { showToast } from "@/lib/toast";
 
 /**
@@ -242,6 +244,51 @@ export function JoinActions({
   );
 }
 
+// ---------- already in this line ----------
+
+/** "You're in this line · #4" (or the booked pass) instead of the wait. */
+export function heldText(t: ActiveTicket): string {
+  return t.summary.state === "BOOKED"
+    ? "You have a Priority Pass here"
+    : `You're in this line · ${ticketTitle(t.summary)}`;
+}
+
+/**
+ * The person already holds a live ticket in this queue (phone review
+ * 2026-12-06): one green line in place of Join's words.
+ */
+export function HeldLine({ ticket }: { ticket: ActiveTicket }) {
+  return (
+    <View style={styles.held}>
+      <Icon name="confirmation_number" size={20} color="you" filled />
+      <ThemedText type="bodyStrong" themeColor="you" style={styles.heldText}>
+        {heldText(ticket)}
+      </ThemedText>
+    </View>
+  );
+}
+
+/** "Open ticket" (or "Open pass"): routes to the ticket the person holds. */
+export function OpenTicketButton({
+  ticket,
+  inRow = false,
+}: {
+  ticket: ActiveTicket;
+  inRow?: boolean;
+}) {
+  const router = useRouter();
+  return (
+    <Button
+      title={ticket.summary.state === "BOOKED" ? "Open pass" : "Open ticket"}
+      size={inRow ? "medium" : "large"}
+      variant={inRow ? "outlined" : "ink"}
+      onPress={() =>
+        router.push({ pathname: "/token/[id]", params: { id: ticket.id } })
+      }
+    />
+  );
+}
+
 /** One way in, in the sheet: icon, bold name and price, plain words, an action. */
 function Way({
   icon,
@@ -399,4 +446,6 @@ const styles = StyleSheet.create({
   },
   wayText: { flex: 1, minWidth: 0, gap: Spacing.half },
   wayAction: { alignItems: "flex-start", marginTop: Spacing.two },
+  held: { flexDirection: "row", alignItems: "center", gap: Spacing.two },
+  heldText: { flexShrink: 1 },
 });

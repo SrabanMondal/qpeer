@@ -3,6 +3,7 @@ import { type MapBusiness, MapQuery, type MapQueue } from "./map";
 import {
   boxFromCorners,
   clampMapBox,
+  etaAccuracyText,
   LIST_RADIUS_KM,
   listBox,
   mapQueryString,
@@ -346,10 +347,18 @@ describe("statsSummary (MAP-05)", () => {
       parts: [
         "Avg wait ~18 min",
         "Avg service ~6 min",
-        "82% of estimates on time",
+        "Waits usually as shown (8 in 10)",
       ],
       basis: "based on 240 visits in 28 days",
     });
+  });
+
+  it("says how often the wait was right in plain words", () => {
+    expect(etaAccuracyText(81)).toBe("Waits usually as shown (8 in 10)");
+    expect(etaAccuracyText(100)).toBe("Waits usually as shown (10 in 10)");
+    expect(etaAccuracyText(65)).toBe("Waits usually as shown (7 in 10)");
+    expect(etaAccuracyText(48)).toBe("Waits as shown 5 in 10 times");
+    expect(etaAccuracyText(0)).toBe("Waits as shown 0 in 10 times");
   });
 
   it("skips averages without enough samples", () => {

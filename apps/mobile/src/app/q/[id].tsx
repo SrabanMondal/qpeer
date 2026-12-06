@@ -20,6 +20,7 @@ import {
 } from "@/components/ui";
 import { Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
+import { useHeldTickets } from "@/lib/active-ticket";
 import { useQueue } from "@/lib/api";
 import { categoryLabel } from "@/lib/format";
 import { isQueueId } from "@/lib/join-link";
@@ -27,8 +28,10 @@ import { OFFLINE_ACTION_TEXT, useOffline } from "@/lib/network";
 import { usePlace } from "@/lib/places";
 import { formatTimeRange, formatWaitRange, useNow } from "@/lib/queue-format";
 import {
+  HeldLine,
   JoinActions,
   joinPhaseText,
+  OpenTicketButton,
   radiusHint,
   useFarAction,
   useJoinFlow,
@@ -58,6 +61,8 @@ export default function JoinScreen() {
   });
   const place = usePlace(info.data?.business.id ?? "");
   const [waysOpen, setWaysOpen] = useState(false);
+  // The live ticket this person already holds in this queue, if any.
+  const held = useHeldTickets().get(id);
 
   const data = info.data;
   const settings = data?.queue.settings;
@@ -134,7 +139,8 @@ export default function JoinScreen() {
   }
 
   const { queue, business, live, myRole, joinRadiusM } = data;
-  const hasWays = ways !== null && (ways.reserve !== null || ways.priority);
+  const hasWays =
+    !held && ways !== null && (ways.reserve !== null || ways.priority);
 
   return (
     <Screen
@@ -146,20 +152,26 @@ export default function JoinScreen() {
       // What the tap does, above the one ink pill (design guide §3); the
       // only place the walk-in radius is said.
       bottomHint={
-        joinPhaseText(flow.phase) ??
-        (offline
-          ? OFFLINE_ACTION_TEXT
-          : open
-            ? radiusHint(joinRadiusM)
-            : "Joining opens when the queue is open.")
+        held
+          ? undefined
+          : (joinPhaseText(flow.phase) ??
+            (offline
+              ? OFFLINE_ACTION_TEXT
+              : open
+                ? radiusHint(joinRadiusM)
+                : "Joining opens when the queue is open."))
       }
       bottomBar={
-        <JoinActions
-          flow={flow}
-          far={far}
-          disabled={!open || offline}
-          accessibilityLabel={`Join ${queue.name} at ${business.name}`}
-        />
+        held ? (
+          <OpenTicketButton ticket={held} />
+        ) : (
+          <JoinActions
+            flow={flow}
+            far={far}
+            disabled={!open || offline}
+            accessibilityLabel={`Join ${queue.name} at ${business.name}`}
+          />
+        )
       }
     >
       <Stack.Screen options={{ title: "" }} />
@@ -179,9 +191,14 @@ export default function JoinScreen() {
         ) : null}
       </View>
 
-      <JoinHero live={live} now={now} />
+      {held ? (
+        // Already in this line: the ticket answers "how long?", not Join.
+        <HeldLine ticket={held} />
+      ) : (
+        <JoinHero live={live} now={now} />
+      )}
 
-      {flow.problem ? (
+      {!held && flow.problem ? (
         <ProblemCard problem={flow.problem} onFix={(p) => void flow.fix(p)} />
       ) : null}
 

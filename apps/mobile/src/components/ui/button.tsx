@@ -33,7 +33,8 @@ import { OFFLINE_ACTION_TEXT, useOffline } from "@/lib/network";
  * - `danger`: red text ("Leave queue", "Didn't come").
  * - `danger-soft`: `errorSoft` fill, red text (a destructive action in a row).
  * - `flood` / `flood-outlined`: the two buttons on the called screen's
- *   green flood.
+ *   green flood; `flood-link`: a text action there (Directions when the
+ *   person is already at the place).
  */
 export type ButtonVariant =
   | "ink"
@@ -43,7 +44,8 @@ export type ButtonVariant =
   | "danger"
   | "danger-soft"
   | "flood"
-  | "flood-outlined";
+  | "flood-outlined"
+  | "flood-link";
 
 type Look = {
   fill: ThemeColor | null;
@@ -61,6 +63,7 @@ const LOOK: Record<ButtonVariant, Look> = {
   "danger-soft": { fill: "errorSoft", content: "error" },
   flood: { fill: "floodAction", content: "onFloodAction" },
   "flood-outlined": { fill: null, content: "onFlood", border: "floodOutline" },
+  "flood-link": { fill: null, content: "onFlood", underline: true },
 };
 
 /**

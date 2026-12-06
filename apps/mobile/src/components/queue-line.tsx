@@ -228,6 +228,8 @@ export type QueueLineProps = {
   beforeHigh?: number | null;
   /** Label of the person being seen ("6", "P3"), or null. */
   nowServing: string | null;
+  /** The screen's hero already says the count: no words for it here. */
+  hideCount?: boolean;
   /** How many places you moved up since you joined; null = unknown (hidden). */
   movedUp?: number | null;
   /** "10:34 AM": when you joined (or rejoined). */
@@ -282,6 +284,7 @@ export const QueueLine = memo(function QueueLine(props: QueueLineProps) {
     before,
     beforeHigh,
     nowServing,
+    hideCount = false,
     movedUp,
     joinedAtText,
     rejoined,
@@ -298,17 +301,30 @@ export const QueueLine = memo(function QueueLine(props: QueueLineProps) {
   const shut = paused || closed;
 
   const s = width / W;
-  const showCount = n > 3 || (beforeHigh != null && beforeHigh > 3);
+  const showCount =
+    !hideCount && (n > 3 || (beforeHigh != null && beforeHigh > 3));
   const showMoved = !missed && !paused && movedUp != null && movedUp > 0;
   // Door label: right of the door when there is room, else above it.
   const doorRight = g.dx + g.dw / 2;
   const doorTop = g.yD - g.dh;
   const roomRight = doorRight + 70 < W;
+  const doorLabel = paused ? "Paused" : closed ? "Closed" : nowServing;
+  // Without words the empty sky above the drawing is cut off (keeps the
+  // ticket stub on the first screen, phone review 2026-12-06); room stays
+  // for a door label drawn above the door.
+  const crop =
+    showCount || showMoved
+      ? 0
+      : Math.max(0, doorTop - (doorLabel && !roomRight ? 30 : 6));
   // Free sky under the words: on shorter lines the doorway stands in the
   // middle, so the words must stay above its top.
   const baseSky = showCount ? SKY_LONG : SKY_SHORT;
   const sky = (roomRight ? Math.min(baseSky, doorTop - 4) : baseSky) * s;
-  const top = Math.max(0, wordsH - sky);
+  // Room the words need above the drawing.
+  const lift = crop === 0 ? Math.max(0, wordsH - sky) : 0;
+  // Where drawing unit y = 0 sits in the view (above it when cropped).
+  const top = lift - crop * s;
+  const drawH = (H - crop) * s;
 
   // Colours: greyed when the turn passed.
   const people = missed ? theme.outline : theme.figure;
@@ -319,8 +335,6 @@ export const QueueLine = memo(function QueueLine(props: QueueLineProps) {
   const doorFill = paused ? theme.pausedSoft : theme.surfaceLow;
   const doorLine = paused ? theme.paused : theme.muted;
 
-  const doorLabel = paused ? "Paused" : closed ? "Closed" : nowServing;
-
   return (
     <View
       accessible
@@ -330,12 +344,12 @@ export const QueueLine = memo(function QueueLine(props: QueueLineProps) {
       style={styles.wrap}
     >
       {width > 0 ? (
-        <View style={{ height: top + H * s }}>
+        <View style={{ height: lift + drawH }}>
           <Svg
             width={width}
-            height={H * s}
-            viewBox={`0 0 ${W} ${H}`}
-            style={{ marginTop: top }}
+            height={drawH}
+            viewBox={`0 ${crop} ${W} ${H - crop}`}
+            style={{ marginTop: lift }}
           >
             <Path
               d={`M${g.xY} ${g.yY} L${g.xD} ${g.yD}`}
