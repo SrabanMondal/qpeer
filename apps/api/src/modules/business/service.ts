@@ -12,6 +12,7 @@ import {
   QueueSettings,
   type QueueView,
   queueJoinUrl,
+  type ServiceAverage,
   STATS_PUBLIC_AFTER_DAYS,
   STATS_WINDOW_DAYS,
   statAverages,
@@ -503,13 +504,48 @@ export async function createQueue(
   return queueView(q, "owner");
 }
 
-/** Gives the QueueDO its identity, names and settings. Idempotent. */
+/**
+ * The queue's average time per person over the stats window (28 days), from
+ * `analytics_hourly` (primary key (queue_id, hour_start)): the "Avg service"
+ * of the stats card, per queue. Null without any interval.
+ */
+export async function queueServiceAverage(
+  db: Db,
+  queueId: string,
+  now: number,
+): Promise<ServiceAverage | null> {
+  const row = await db
+    .select({
+      sum: sql<number>`COALESCE(SUM(${analyticsHourly.sumIntervalMs}), 0)`,
+      n: sql<number>`COALESCE(SUM(${analyticsHourly.intervals}), 0)`,
+    })
+    .from(analyticsHourly)
+    .where(
+      and(
+        eq(analyticsHourly.queueId, queueId),
+        gte(analyticsHourly.hourStart, now - STATS_WINDOW_DAYS * DAY_MS),
+      ),
+    )
+    .get();
+  if (!row || row.n <= 0) return null;
+  return { avgMs: Math.round(row.sum / row.n), samples: row.n };
+}
+
+/**
+ * Gives the QueueDO its identity, names and settings. Idempotent. With
+ * `now` (queue open) it also sends the 4-week average service time, the
+ * wait estimate's prior (§9.6); without, the DO keeps the one it has.
+ */
 export async function initQueueDO(
   db: Db,
   env: Pick<Bindings, "QUEUE">,
   q: Queue,
+  now?: number,
 ): Promise<void> {
-  const b = await loadBusiness(db, q.businessId);
+  const [b, serviceAvg] = await Promise.all([
+    loadBusiness(db, q.businessId),
+    now === undefined ? undefined : queueServiceAverage(db, q.id, now),
+  ]);
   const stub = queueStub(env, q.id);
   await stub.init({
     queueId: q.id,
@@ -518,6 +554,7 @@ export async function initQueueDO(
     settingsVersion: q.settingsVersion,
     queueName: q.name,
     businessName: b.name,
+    ...(serviceAvg === undefined ? {} : { serviceAvg }),
   });
   // B20: the DO needs the hours for its auto-close.
   await stub.setHours(b.hoursJson);

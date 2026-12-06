@@ -317,6 +317,30 @@ describe("sortBusinesses (MAP-04)", () => {
     expect(rows.map((r) => r.id)).toEqual(["Quick", "Far", "Near", "Closed"]);
   });
 
+  it("phone review 4: a queue stalled 2 h with 86 waiting ranks after fresh waits", () => {
+    const NOW = 1_800_000_000_000;
+    const stalled = biz({ id: "Stalled", location: origin });
+    stalled.summary = {
+      waiting: 86,
+      inService: 1,
+      waitLowMs: 95 * MIN,
+      waitHighMs: 115 * MIN,
+      anyOpen: true,
+      updatedAt: NOW - 120 * MIN,
+    };
+    const slow = biz({ id: "Slow", location: origin });
+    slow.summary = {
+      ...slow.summary,
+      waitLowMs: 150 * MIN,
+      waitHighMs: 170 * MIN,
+      updatedAt: NOW - MIN,
+    };
+    const rows = sortBusinesses([stalled, closed, slow], "wait", origin, NOW);
+    expect(rows.map((r) => r.id)).toEqual(["Slow", "Stalled", "Closed"]);
+    // And its pill never says "< 1 min".
+    expect(markerLabel(stalled, NOW)).toBe("~1 h 44 min");
+  });
+
   it("by name", () => {
     expect(sortBusinesses(items, "name", origin).map((r) => r.id)).toEqual([
       "Closed",

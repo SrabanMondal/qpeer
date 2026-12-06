@@ -30,6 +30,7 @@ import {
   type QueueLiveSummary,
   type QueueSettings,
   regularPeopleAhead,
+  type ServiceAverage,
   savingMinutes,
   showSaving,
   type TokenClass,
@@ -139,6 +140,11 @@ export interface InitInput {
   settingsVersion: number;
   queueName: string;
   businessName: string;
+  /**
+   * The queue's 28-day average service time from D1 (§9.6); omitted by
+   * callers that don't read it, which keeps the stored one.
+   */
+  serviceAvg?: ServiceAverage | null;
 }
 
 export interface AllocateInput {
@@ -353,6 +359,15 @@ export class QueueDO extends DurableObject<Env> {
       };
       if (JSON.stringify(labels) !== JSON.stringify(s.get("labels"))) {
         s.set("labels", labels);
+      }
+      if (
+        input.serviceAvg !== undefined &&
+        JSON.stringify(input.serviceAvg) !==
+          JSON.stringify(s.get("service_avg"))
+      ) {
+        s.set("service_avg", input.serviceAvg);
+        // The wait estimate changes: republish the snapshot.
+        fx.changed = true;
       }
       this.applySettings(input.settings, input.settingsVersion, fx);
       return ok(null);

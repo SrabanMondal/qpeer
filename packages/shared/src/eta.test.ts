@@ -4,9 +4,11 @@ import {
   capInterval,
   EMPTY_EWMA,
   ETA_ALPHA,
+  ETA_AVG_MIN_SAMPLES,
   ETA_HINT_WEIGHT,
   estimateWait,
   etaHit,
+  etaPriorMinutes,
   ewmaUpdate,
   leaveHomeBy,
   median,
@@ -143,6 +145,51 @@ describe("ETA math (QUE-13/14/15)", () => {
       pausedInIntervalMs: 0,
     });
     expect(long.expectedMs).toBe(NOW + (3 - 0.75) * 8 * MIN);
+  });
+
+  it("owner 2026-12-06: the 4-week average is the prior when it has enough samples", () => {
+    const avg = { avgMs: 8 * MIN, samples: ETA_AVG_MIN_SAMPLES };
+    expect(etaPriorMinutes(3, avg)).toBe(8);
+    // Too few served in 28 days, none at all, or a zero average: configured time.
+    expect(
+      etaPriorMinutes(3, { ...avg, samples: ETA_AVG_MIN_SAMPLES - 1 }),
+    ).toBe(3);
+    expect(etaPriorMinutes(3, null)).toBe(3);
+    expect(etaPriorMinutes(3, { avgMs: 0, samples: 50 })).toBe(3);
+  });
+
+  it("owner 2026-12-06: avg 8 min, 2 waiting → joining now ~24 min, a ticket with 2 before it 16–24 min", () => {
+    // Configured 3 min, but the queue really takes ~8 min a person.
+    const prior = etaPriorMinutes(3, { avgMs: 8 * MIN, samples: 120 });
+    const rate = serviceRate(EMPTY_EWMA, prior);
+    expect(rate.meanMs).toBe(8 * MIN);
+    // Console "joining now": 2 waiting, nobody with staff.
+    const joining = estimateWait({
+      now: NOW,
+      peopleAhead: 2,
+      rate,
+      intervalStartedAt: null,
+      pausedInIntervalMs: 0,
+    });
+    expect(joining.expectedMs - NOW).toBe(24 * MIN);
+    // A ticket with 2 before it, someone with staff for 0–6 min.
+    for (const elapsed of [0, 3 * MIN, 6 * MIN]) {
+      const t = estimateWait({
+        now: NOW,
+        peopleAhead: 2,
+        rate,
+        intervalStartedAt: NOW - elapsed,
+        pausedInIntervalMs: 0,
+      });
+      expect(t.expectedMs - NOW).toBeGreaterThanOrEqual(16 * MIN);
+      expect(t.expectedMs - NOW).toBeLessThanOrEqual(24 * MIN);
+    }
+    // After a few quick calls the blend keeps the average's weight and floor.
+    let s = EMPTY_EWMA;
+    for (let i = 0; i < 3; i++) s = ewmaUpdate(s, 20_000);
+    const blended = serviceRate(s, prior).meanMs;
+    expect(blended).toBeGreaterThan(4 * MIN);
+    expect(blended).toBeLessThan(8 * MIN);
   });
 
   it("QUE-07/13: elapsed time of the current interval is subtracted, paused time is not", () => {

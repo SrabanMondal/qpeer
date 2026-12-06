@@ -904,6 +904,25 @@ function OpenView({
   // of "Nobody" in every section (phone review 2026-12-06).
   const empty = !atCounter && state.waiting.length === 0;
   const othersLine = othersText(others);
+  // "See all" only when the full list holds more than this screen: people
+  // waiting (with "Move back a few places"), missed turns beyond the alert
+  // rows (or already rejoined), Priority Passes not checked in (phone
+  // review 4: a lone "See all" under the late rows led to nothing new).
+  const shownMissed = Math.min(missed.length, MISSED_ALERTS);
+  const seeAll =
+    state.waiting.length > 0 ||
+    (state.missed?.length ?? 0) > shownMissed ||
+    (state.counts.booked ?? 0) > 0;
+  const seeAllLink = seeAll ? (
+    <Button
+      title="See all"
+      variant="link"
+      onPress={onSeeAll}
+      accessibilityLabel={
+        state.waiting.length > 0 ? "See everyone waiting" : "See the full list"
+      }
+    />
+  ) : null;
 
   return (
     <>
@@ -1014,17 +1033,9 @@ function OpenView({
       ) : null}
 
       {empty ? (
-        // The full list still holds missed tickets.
-        missed.length > 0 ? (
-          <View style={styles.start}>
-            <Button
-              title="See all"
-              variant="link"
-              flush
-              onPress={onSeeAll}
-              accessibilityLabel="See the full list"
-            />
-          </View>
+        // Same place as in the summary row below: right, never alone on the left.
+        seeAllLink ? (
+          <View style={styles.end}>{seeAllLink}</View>
         ) : null
       ) : (
         <View style={styles.section}>
@@ -1042,23 +1053,20 @@ function OpenView({
               ))}
             </View>
           )}
-          <View style={styles.foot}>
-            <ThemedText
-              type="small"
-              themeColor="muted"
-              style={styles.flex}
-              accessibilityLiveRegion="polite"
-            >
-              {/* Said once: an empty list already says "Nobody waiting". */}
-              {next.length > 0 ? waitingLine(state, now) : ""}
-            </ThemedText>
-            <Button
-              title="See all"
-              variant="link"
-              onPress={onSeeAll}
-              accessibilityLabel="See everyone waiting"
-            />
-          </View>
+          {/* Said once: an empty list already says "Nobody waiting". */}
+          {next.length > 0 || seeAllLink ? (
+            <View style={styles.foot}>
+              <ThemedText
+                type="small"
+                themeColor="muted"
+                style={styles.flex}
+                accessibilityLiveRegion="polite"
+              >
+                {next.length > 0 ? waitingLine(state, now) : ""}
+              </ThemedText>
+              {seeAllLink}
+            </View>
+          ) : null}
         </View>
       )}
     </>
@@ -1263,6 +1271,7 @@ const styles = StyleSheet.create({
   },
   who: { flex: 1, minWidth: 0, paddingBottom: Spacing.two },
   start: { alignItems: "flex-start" },
+  end: { alignItems: "flex-end" },
   section: { gap: Spacing.one, paddingTop: Spacing.two },
   empty: { paddingVertical: Spacing.two },
   foot: {

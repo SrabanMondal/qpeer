@@ -60,7 +60,12 @@ export function HomeScreen() {
   const shortest = useMemo(
     () =>
       shortestWaits(
-        sortBusinesses(places.items.filter(canJoin), "wait", places.position),
+        sortBusinesses(
+          places.items.filter(canJoin),
+          "wait",
+          places.position,
+          places.now,
+        ),
         places.now,
         SHORTEST,
       ),

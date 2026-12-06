@@ -6,7 +6,10 @@ import {
 import { env } from "cloudflare:workers";
 import { ConsoleState, newerTokenView, TokenView } from "@qpeer/shared";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { db } from "../src/db/client";
+import { queueServiceAverage } from "../src/modules/business/service";
 import { pushOverride } from "../src/modules/notifications/expo-push";
+import { openQueue } from "../src/modules/queue/service";
 import { outboxFaults } from "../src/queue/outbox";
 import type { QueueDO } from "../src/queue/queue-do";
 import { earliestDue } from "../src/queue/scheduler";
@@ -507,6 +510,92 @@ describe("QueueDO wait estimate", () => {
     sum = await stub.getSummary();
     expect(sum.waitLowMs as number).toBeGreaterThan(MIN);
     expect(sum.waitHighMs as number).toBeGreaterThan(5 * MIN);
+  });
+
+  it("owner 2026-12-06: the 4-week average service time is the prior, sent on open", async () => {
+    // Configured 3 min, but 40 people in the last 4 weeks took ~8 min each
+    // ("Avg service ~8 min" on the business page).
+    const { businessId, queueId, stub } = await seedQueue({
+      settings: { serviceMinutesHint: 3 },
+      open: false,
+    });
+    const now = Date.now();
+    for (const [h, n] of [
+      [30, 25],
+      [2, 15],
+    ] as const) {
+      await env.DB.prepare(
+        `INSERT INTO analytics_hourly (queue_id, business_id, hour_start, served, sum_interval_ms, intervals, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+        .bind(
+          queueId,
+          businessId,
+          now - h * 3_600_000,
+          n,
+          n * 8 * MIN,
+          n,
+          now,
+          now,
+        )
+        .run();
+    }
+    // Older than 28 days: not counted.
+    await env.DB.prepare(
+      `INSERT INTO analytics_hourly (queue_id, business_id, hour_start, served, sum_interval_ms, intervals, created_at, updated_at)
+       VALUES (?, ?, ?, 100, ?, 100, ?, ?)`,
+    )
+      .bind(queueId, businessId, now - 40 * 86_400_000, 100 * MIN, now, now)
+      .run();
+    const d1 = db(env.DB);
+    expect(await queueServiceAverage(d1, queueId, now)).toEqual({
+      avgMs: 8 * MIN,
+      samples: 40,
+    });
+    await openQueue({ db: d1, env, now }, queueId);
+
+    // Console "joining now" with 2 waiting, nobody with staff: ~3 × 8 min.
+    await join(stub);
+    await join(stub);
+    let c = await consoleOf(stub);
+    expect(c.eta.meanIntervalMs).toBe(8 * MIN);
+    const mid =
+      (c.eta.waitLowMs as number) / 2 + (c.eta.waitHighMs as number) / 2;
+    expect(mid).toBeGreaterThan(23 * MIN);
+    expect(mid).toBeLessThan(25 * MIN);
+
+    // #1 is called; a ticket with 2 before it: 16–24 min.
+    must(await stub.next(1));
+    await join(stub);
+    const t4 = await join(stub);
+    const at = await stub.testAdvanceClock(3 * MIN);
+    const v = await view(stub, t4.id);
+    expect(v.peopleAhead).toBe(2);
+    const tMid = ((v.etaLowMs as number) + (v.etaHighMs as number)) / 2 - at;
+    expect(tMid).toBeGreaterThanOrEqual(16 * MIN);
+    expect(tMid).toBeLessThanOrEqual(24 * MIN);
+
+    // Fewer than 20 intervals in 28 days: the configured time is the prior.
+    const other = await seedQueue({
+      settings: { serviceMinutesHint: 3 },
+      open: false,
+    });
+    await env.DB.prepare(
+      `INSERT INTO analytics_hourly (queue_id, business_id, hour_start, served, sum_interval_ms, intervals, created_at, updated_at)
+       VALUES (?, ?, ?, 19, ?, 19, ?, ?)`,
+    )
+      .bind(
+        other.queueId,
+        other.businessId,
+        now - 3_600_000,
+        19 * 8 * MIN,
+        now,
+        now,
+      )
+      .run();
+    await openQueue({ db: d1, env, now }, other.queueId);
+    c = await consoleOf(other.stub);
+    expect(c.eta.meanIntervalMs).toBe(3 * MIN);
   });
 
   it("QUE-13: an outlier interval is capped at 5x the median", async () => {
