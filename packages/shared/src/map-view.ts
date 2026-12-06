@@ -1,4 +1,4 @@
-import type { BusinessCategory, BusinessStats } from "./business";
+import type { BusinessCategory } from "./business";
 import { distanceMeters, type LatLng } from "./geo";
 import {
   approxDuration,
@@ -293,50 +293,4 @@ export function sortBusinesses(
     return byName(a, b);
   });
   return rows;
-}
-
-// ---------- stats ----------
-
-/** "~18 min", "~1 h 5 min", "< 1 min" */
-function approxMinutes(ms: number): string {
-  return shortWait(ms, ms) ?? "";
-}
-
-/**
- * How often the shown wait was right, in plain words (phone review
- * 2026-12-06: "81% of estimates on time" was jargon): "Waits usually as
- * shown (8 in 10)" from 7 in 10 up, else "Waits as shown 5 in 10 times".
- */
-export function etaAccuracyText(pct: number): string {
-  const n = Math.min(10, Math.max(0, Math.round(pct / 10)));
-  return n >= 7
-    ? `Waits usually as shown (${n} in 10)`
-    : `Waits as shown ${n} in 10 times`;
-}
-
-/**
- * Public stats card text (MAP-05): the parts that have enough data, e.g.
- * ["Avg wait ~18 min", "Avg service ~6 min", "Waits usually as shown (8 in 10)"],
- * plus the basis "based on 240 visits in 28 days". `parts` is empty when no
- * average has enough samples yet.
- */
-export function statsSummary(stats: BusinessStats): {
-  parts: string[];
-  basis: string;
-} {
-  const parts: string[] = [];
-  if (stats.avgWaitMs !== null) {
-    parts.push(`Avg wait ${approxMinutes(stats.avgWaitMs)}`);
-  }
-  if (stats.avgServiceMs !== null) {
-    parts.push(`Avg service ${approxMinutes(stats.avgServiceMs)}`);
-  }
-  if (stats.etaAccuracyPct !== null) {
-    parts.push(etaAccuracyText(stats.etaAccuracyPct));
-  }
-  const visits = stats.servedCount === 1 ? "visit" : "visits";
-  return {
-    parts,
-    basis: `based on ${stats.servedCount} ${visits} in ${stats.windowDays} days`,
-  };
 }
