@@ -1,5 +1,5 @@
 import { LatLng } from "@qpeer/shared";
-import { Camera, MapView } from "@rnmapbox/maps";
+import { Camera, LocationPuck, MapView } from "@rnmapbox/maps";
 import * as Location from "expo-location";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
@@ -99,6 +99,19 @@ function PinPicker({
   const [center, setCenter] = useState<LngLat>(initial ?? JAMMU);
   const [locating, setLocating] = useState(false);
   const [locationNote, setLocationNote] = useState<string | null>(null);
+  // The you-are-here dot shows once location permission is granted.
+  const [canShowMe, setCanShowMe] = useState(false);
+  useEffect(() => {
+    let current = true;
+    void Location.getForegroundPermissionsAsync()
+      .then((p) => {
+        if (current && p.granted) setCanShowMe(true);
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, []);
 
   const flyTo = (target: LngLat) => {
     camera.current?.setCamera({
@@ -116,6 +129,7 @@ function PinPicker({
       const position = await phonePosition();
       if (position) {
         setLocationNote(null);
+        setCanShowMe(true);
         flyTo(position);
       } else {
         setLocationNote(
@@ -170,6 +184,7 @@ function PinPicker({
               zoomLevel: initial ? 16 : 13,
             }}
           />
+          {canShowMe ? <LocationPuck puckBearingEnabled={false} /> : null}
         </MapView>
         {/* The fixed centre pin: its tip marks the saved point. */}
         <View style={styles.pinLayer} pointerEvents="none">
