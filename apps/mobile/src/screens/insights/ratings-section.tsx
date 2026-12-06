@@ -270,7 +270,7 @@ function NoteSheet({
       </ThemedText>
       <TextField
         label="Note"
-        placeholder="e.g. We now open a second counter at 10 AM."
+        placeholder="e.g. Second counter open from 10 AM"
         value={text}
         onChangeText={(v) => {
           setText(v);
@@ -278,6 +278,7 @@ function NoteSheet({
         }}
         maxLength={BUSINESS_NOTE_MAX}
         multiline
+        minLines={3}
         error={failure}
       />
       <Button
