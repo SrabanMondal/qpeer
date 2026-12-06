@@ -10,7 +10,8 @@ import { PAYMENT_KIND_LABELS, paymentStatus } from "@/lib/payment-format";
 import { formatDateTime } from "@/lib/queue-format";
 
 /**
- * One payment (PAY-11) as a plain list row with a hairline under it: what
+ * One payment on the customer's list (PAY-11) as a plain list row with a
+ * hairline under it: what
  * and where, the amount, when (small AM/PM) and its status. With a ticket
  * the whole row opens it (ripple and a chevron).
  */
@@ -19,14 +20,13 @@ export function PaymentRow({
   onPress,
   showBusiness = true,
 }: {
-  payment: PaymentView | BusinessPaymentView;
+  payment: PaymentView;
   /** Opens the ticket this payment belongs to. */
   onPress?: () => void;
   showBusiness?: boolean;
 }) {
   const theme = useTheme();
   const status = paymentStatus(p);
-  const net = "businessSharePaise" in p ? p : null;
   const kind = PAYMENT_KIND_LABELS[p.kind];
   return (
     <Pressable
@@ -59,14 +59,9 @@ export function PaymentRow({
           </TimeText>
           <Badge label={status.label} tone={status.tone} />
         </View>
-        {status.detail && !net ? (
+        {status.detail ? (
           <ThemedText type="small" themeColor="muted">
             {status.detail}
-          </ThemedText>
-        ) : null}
-        {net ? (
-          <ThemedText type="small" themeColor="muted">
-            {`Your share ${formatRupees(net.businessSharePaise)} · Qpeer ${formatRupees(net.platformSharePaise)}`}
           </ThemedText>
         ) : null}
       </View>
@@ -75,7 +70,67 @@ export function PaymentRow({
   );
 }
 
+/**
+ * One payment on the owner's list (PAY-11, business side), two lines:
+ * what and which queue with the owner's share at the end; when, and its
+ * state, with what the customer paid. A forfeited fee reads "Kept
+ * (no-show)", not red: it is money the business keeps.
+ */
+export function BusinessPaymentRow({
+  payment: p,
+}: {
+  payment: BusinessPaymentView;
+}) {
+  const theme = useTheme();
+  const status = paymentStatus(p, { owner: true });
+  const kind = PAYMENT_KIND_LABELS[p.kind];
+  const when = formatDateTime(p.createdAt);
+  const share = formatRupees(p.businessSharePaise);
+  const paid = formatRupees(p.amountPaise);
+  return (
+    <View
+      accessible
+      accessibilityLabel={`${kind}, ${p.queueName}. Your share ${share} of ${paid}. ${when}. ${status.label}.`}
+      style={[
+        styles.row,
+        styles.ownerRow,
+        { borderBottomColor: theme.outline },
+      ]}
+    >
+      <View style={styles.top}>
+        <ThemedText type="bodyStrong" numberOfLines={1} style={styles.flex}>
+          {kind}
+          <ThemedText type="body" themeColor="muted">
+            {` · ${p.queueName}`}
+          </ThemedText>
+        </ThemedText>
+        <ThemedText type="bodyStrong" style={styles.amount}>
+          {share}
+        </ThemedText>
+      </View>
+      <View style={styles.top}>
+        <TimeText
+          type="small"
+          themeColor="muted"
+          numberOfLines={1}
+          style={styles.flex}
+        >
+          {`${when} · ${status.label}`}
+        </TimeText>
+        <ThemedText type="small" themeColor="muted" style={styles.amount}>
+          {`of ${paid}`}
+        </ThemedText>
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  ownerRow: {
+    flexDirection: "column",
+    alignItems: "stretch",
+    gap: Spacing.one,
+  },
   row: {
     flexDirection: "row",
     alignItems: "center",
