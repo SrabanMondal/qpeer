@@ -1,6 +1,6 @@
 import type { BusinessCategory, BusinessStats } from "./business";
 import { distanceMeters, type LatLng } from "./geo";
-import { approxDuration, type WaitInputs, waitSummary } from "./live-text";
+import { approxDuration, type WaitInputs, waitText } from "./live-text";
 import { MAP_MAX_BOX_DEG, type MapBusiness } from "./map";
 
 /**
@@ -177,9 +177,9 @@ export function summaryWait(b: Pick<MapBusiness, "summary">): WaitInputs {
 }
 
 /**
- * Marker pill text (design guide `MapPill`), the compact `waitSummary`:
- * "No wait", "Next in ~5 min", "12 · ~25 min", "12 waiting" while the wait
- * is unknown; "Paused", "Closed".
+ * Marker pill text (design guide `MapPill`): the wait alone, "No wait",
+ * "Next in ~5 min", "~25 min" (owner 2026-12-06: no unlabelled count),
+ * "12 waiting" while the wait is unknown; "Paused", "Closed".
  */
 export function markerLabel(
   b: Pick<MapBusiness, "queues" | "summary">,
@@ -188,7 +188,8 @@ export function markerLabel(
   const status = markerStatus(b);
   if (status === "closed") return "Closed";
   if (status === "paused") return "Paused";
-  return waitSummary(summaryWait(b), now, true);
+  const s = summaryWait(b);
+  return waitText(s, now) ?? `${s.waiting} waiting`;
 }
 
 // ---------- GeoJSON ----------

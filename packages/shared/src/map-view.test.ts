@@ -187,7 +187,7 @@ describe("marker status and label (MAP-02)", () => {
       anyOpen: true,
     };
     expect(markerStatus(b)).toBe("open");
-    expect(markerLabel(b, 0)).toBe("12 · ~25 min");
+    expect(markerLabel(b, 0)).toBe("~25 min");
   });
 
   it("open with an unknown wait", () => {
@@ -273,7 +273,7 @@ describe("markerFeatures", () => {
         type: "Feature",
         id: "a",
         geometry: { type: "Point", coordinates: [74.2, 32.1] },
-        properties: { id: "a", label: "3 · ~15 min", status: "open" },
+        properties: { id: "a", label: "~15 min", status: "open" },
       },
     ]);
   });
