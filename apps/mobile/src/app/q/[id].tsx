@@ -1,9 +1,12 @@
-import { openLook, type QueueLiveSummary, waitRangeAt } from "@qpeer/shared";
+import {
+  type QueueLiveSummary,
+  reservationsAvailable,
+  waitRangeAt,
+} from "@qpeer/shared";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { Linking, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
-import { PriorityChip } from "@/components/priority-chip";
 import { ProblemCard } from "@/components/problem-card";
 import { ThemedText } from "@/components/themed-text";
 import {
@@ -12,98 +15,85 @@ import {
   ErrorState,
   Icon,
   LoadingState,
-  NoteRow,
   Screen,
   TimeText,
 } from "@/components/ui";
 import { Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
-import { ApiError, useJoinQueue, useQueue } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
+import { useQueue } from "@/lib/api";
 import { categoryLabel } from "@/lib/format";
-import {
-  type JoinProblem,
-  joinErrorView,
-  locationProblemView,
-} from "@/lib/join-errors";
 import { isQueueId } from "@/lib/join-link";
-import { readJoinLocation, turnOnLocation } from "@/lib/join-location";
 import { OFFLINE_ACTION_TEXT, useOffline } from "@/lib/network";
-import { askForAlertsAfterJoin } from "@/lib/push";
+import { usePlace } from "@/lib/places";
 import { formatTimeRange, formatWaitRange, useNow } from "@/lib/queue-format";
-import { showToast } from "@/lib/toast";
-import { PriorityBuyCard } from "@/screens/priority-buy-card";
-
-type Phase = "idle" | "locating" | "joining";
+import {
+  JoinActions,
+  joinPhaseText,
+  radiusHint,
+  useFarAction,
+  useJoinFlow,
+  type Ways,
+  WaysSheet,
+  waysOf,
+} from "@/screens/join-flow";
 
 /**
- * Join screen (JON-02 deep link `qpeer://q/<id>`, JON-03 info before joining,
- * JON-04–07 walk-in GPS check and its errors).
+ * Join screen: the QR code and deep-link landing (JON-02 `qpeer://q/<id>`,
+ * JON-03 info before joining, JON-04–07 walk-in GPS check and its errors).
+ * The business page joins in one tap; this screen is for arriving from a
+ * link, so it says only what that person needs: the place, the answer
+ * ("your turn, likely …"), the radius once (above Join) and Join.
  */
 export default function JoinScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ id: string }>();
   const valid = isQueueId(params.id);
   const id = valid ? params.id.toLowerCase() : "";
-  const uid = useAuth().user?.uid ?? null;
   const info = useQueue(id);
-  const join = useJoinQueue(id);
   const offline = useOffline();
   const now = useNow(true, 30_000);
-  const [phase, setPhase] = useState<Phase>("idle");
-  const [problem, setProblem] = useState<JoinProblem | null>(null);
+  const flow = useJoinFlow(id, {
+    onConflict: () => void info.refetch(),
+    replace: true,
+  });
+  const place = usePlace(info.data?.business.id ?? "");
+  const [waysOpen, setWaysOpen] = useState(false);
 
-  const openTicket = (tokenId: string) =>
-    router.replace({ pathname: "/token/[id]", params: { id: tokenId } });
-
-  const doJoin = async () => {
-    if (phase !== "idle") return;
-    setProblem(null);
-    setPhase("locating");
-    try {
-      const loc = await readJoinLocation();
-      if (!loc.ok) {
-        setProblem(locationProblemView(loc.problem));
-        return;
-      }
-      setPhase("joining");
-      const token = await join.mutateAsync(loc.body);
-      // ALR-01/02: explain and ask for alerts once, then register the token.
-      if (uid) await askForAlertsAfterJoin(uid);
-      openTicket(token.id);
-    } catch (e) {
-      const view = joinErrorView(e);
-      if (view.fix === "open_ticket" && view.tokenId) {
-        showToast({ title: "You are already in this queue", tone: "info" });
-        openTicket(view.tokenId);
-        return;
-      }
-      setProblem(view);
-      // Status may have changed (closed/paused/full): show the latest.
-      if (e instanceof ApiError && e.status === 409) void info.refetch();
-    } finally {
-      setPhase("idle");
-    }
-  };
-
-  const runFix = async (p: JoinProblem) => {
-    switch (p.fix) {
-      case "retry":
-        await doJoin();
-        return;
-      case "open_settings":
-        await Linking.openSettings();
-        return;
-      case "turn_on_location":
-        if (await turnOnLocation()) await doJoin();
-        return;
-      case "open_ticket":
-        if (p.tokenId) openTicket(p.tokenId);
-        return;
-      default:
-        return;
-    }
-  };
+  const data = info.data;
+  const settings = data?.queue.settings;
+  const open = data?.live.status === "open";
+  // PRI-07: the queue's public priority fields (with "Sold out").
+  const priority = data
+    ? (data.priority ??
+      (data.queue.priority
+        ? {
+            ...data.queue.priority,
+            soldOut: data.live.priority?.soldOut ?? false,
+          }
+        : null))
+    : null;
+  // Staff see the queue's settings; others get prices from the map payload.
+  const ways: Ways | null = data
+    ? settings
+      ? {
+          reserve:
+            open && reservationsAvailable(settings)
+              ? { feePaise: settings.reservationFeePaise }
+              : null,
+          priority: settings.priorityEnabled,
+        }
+      : waysOf(
+          { open, priorityEnabled: priority?.enabled === true },
+          place?.queues.find((q) => q.id === id),
+          false,
+        )
+    : null;
+  const far = useFarAction({
+    queueId: id,
+    ways,
+    location: data?.business.location ?? null,
+    placeName: data?.business.name ?? "",
+  });
 
   if (!valid) {
     return (
@@ -125,7 +115,7 @@ export default function JoinScreen() {
     );
   }
 
-  if (!info.data) {
+  if (!data) {
     return (
       <Screen>
         <Stack.Screen options={{ title: "Join queue" }} />
@@ -143,22 +133,8 @@ export default function JoinScreen() {
     );
   }
 
-  const { queue, business, live, myRole, joinRadiusM } = info.data;
-  // PRI-07: the queue's public priority fields (with "Sold out").
-  const priority =
-    info.data.priority ??
-    (queue.priority
-      ? { ...queue.priority, soldOut: live.priority?.soldOut ?? false }
-      : null);
-  // B16: the queue state decides; the hours only add "(after usual hours)".
-  const look = openLook(live.status, business.isOpenNow);
-  const busy = phase !== "idle";
-  const open = live.status === "open";
-  const today = business.todayHours
-    ? business.todayHours.ranges.length > 0
-      ? `Today ${business.todayHours.text}`
-      : "Closed today"
-    : null;
+  const { queue, business, live, myRole, joinRadiusM } = data;
+  const hasWays = ways !== null && (ways.reserve !== null || ways.priority);
 
   return (
     <Screen
@@ -167,24 +143,20 @@ export default function JoinScreen() {
         void info.refetch();
       }}
       contentStyle={styles.content}
-      // What the tap does, above the one ink pill (design guide §3).
+      // What the tap does, above the one ink pill (design guide §3); the
+      // only place the walk-in radius is said.
       bottomHint={
-        phase === "locating"
-          ? "Checking your location…"
-          : phase === "joining"
-            ? "Joining…"
-            : offline
-              ? OFFLINE_ACTION_TEXT
-              : open
-                ? `Walk-in check: you need to be within ${joinRadiusM} m. Your location is checked once and not stored.`
-                : "Joining opens when the queue is open."
+        joinPhaseText(flow.phase) ??
+        (offline
+          ? OFFLINE_ACTION_TEXT
+          : open
+            ? radiusHint(joinRadiusM)
+            : "Joining opens when the queue is open.")
       }
       bottomBar={
-        <Button
-          title={problem?.fix === "retry" ? "Try again" : "Join"}
-          size="large"
-          onPress={() => void doJoin()}
-          loading={busy}
+        <JoinActions
+          flow={flow}
+          far={far}
           disabled={!open || offline}
           accessibilityLabel={`Join ${queue.name} at ${business.name}`}
         />
@@ -209,19 +181,20 @@ export default function JoinScreen() {
 
       <JoinHero live={live} now={now} />
 
-      <View style={styles.facts}>
-        {today ? (
-          <NoteRow
-            icon="schedule"
-            title={<TimeText type="bodyStrong">{today}</TimeText>}
-            message={look.label}
-          />
-        ) : null}
-        <PriorityChip priority={priority} />
-      </View>
+      {flow.problem ? (
+        <ProblemCard problem={flow.problem} onFix={(p) => void flow.fix(p)} />
+      ) : null}
 
-      {problem ? (
-        <ProblemCard problem={problem} onFix={(p) => void runFix(p)} />
+      {hasWays ? (
+        <View style={styles.start}>
+          <Button
+            title="Reserve or skip the line"
+            variant="link"
+            flush
+            onPress={() => setWaysOpen(true)}
+            accessibilityLabel={`Reserve or skip the line in ${queue.name}`}
+          />
+        </View>
       ) : null}
 
       {myRole ? (
@@ -231,15 +204,17 @@ export default function JoinScreen() {
         </ThemedText>
       ) : null}
 
-      {priority?.enabled ? (
-        <PriorityBuyCard
-          queueId={queue.id}
-          feePaise={priority.feePaise}
-          soldOut={priority.soldOut}
-          live={live}
-          now={now}
-        />
-      ) : null}
+      <WaysSheet
+        visible={waysOpen}
+        queue={{
+          id: queue.id,
+          name: queue.name,
+          priorityFeePaise: priority?.enabled ? priority.feePaise : null,
+          soldOut: priority?.soldOut === true,
+        }}
+        ways={ways}
+        onClose={() => setWaysOpen(false)}
+      />
     </Screen>
   );
 }
@@ -346,7 +321,7 @@ const styles = StyleSheet.create({
   },
   head: { gap: Spacing.one },
   hero: { gap: Spacing.one },
-  facts: { gap: Spacing.twoHalf },
+  start: { alignItems: "flex-start" },
   chip: {
     flexDirection: "row",
     alignItems: "center",
