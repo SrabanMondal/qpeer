@@ -1397,11 +1397,13 @@ export class QueueDO extends DurableObject<Env> {
           // A pass holder's wait starts at check-in, not at purchase.
           const waitFrom = waitStart(head);
           const lastCall = s.get("last_call_at");
-          if (lastCall !== null) {
-            const ref = Math.max(lastCall, waitFrom);
+          // A head who arrived after the last call found the counter free:
+          // the gap measures when they came, not how long a service takes
+          // (staff adding a person and calling them at once read as seconds).
+          if (lastCall !== null && waitFrom <= lastCall) {
             const pausedDuring =
               s.get("paused_total_ms") - s.get("paused_at_last_call");
-            const raw = Math.max(0, now - ref - pausedDuring);
+            const raw = Math.max(0, now - lastCall - pausedDuring);
             const capped = capInterval(
               raw,
               s.recentIntervals(ETA_INTERVAL_WINDOW),

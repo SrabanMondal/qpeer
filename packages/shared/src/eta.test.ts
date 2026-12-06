@@ -4,6 +4,7 @@ import {
   capInterval,
   EMPTY_EWMA,
   ETA_ALPHA,
+  ETA_HINT_WEIGHT,
   estimateWait,
   etaHit,
   ewmaUpdate,
@@ -51,10 +52,30 @@ describe("ETA math (QUE-13/14/15)", () => {
     s = ewmaUpdate(ewmaUpdate(s, 2 * MIN), 2 * MIN);
     expect(serviceRate(s, 7).coldStart).toBe(true);
     s = ewmaUpdate(s, 2 * MIN);
+    // Warm: 3 measured intervals of 2 min blended with the hint (weight 5).
     expect(serviceRate(s, 7)).toMatchObject({
-      meanMs: 2 * MIN,
+      meanMs: (3 * 2 * MIN + ETA_HINT_WEIGHT * 7 * MIN) / (3 + ETA_HINT_WEIGHT),
       coldStart: false,
     });
+  });
+
+  it("measured rate follows the EWMA once many intervals exist", () => {
+    let s = EMPTY_EWMA;
+    for (let i = 0; i < 95; i++) s = ewmaUpdate(s, 4 * MIN);
+    // 95 measured vs 5 for the hint of 8 min: 4.2 min.
+    expect(serviceRate(s, 8).meanMs).toBeCloseTo(4.2 * MIN, 0);
+  });
+
+  it("back-to-back calls can't drag the per-person time to seconds", () => {
+    // Call, no-show, call, call within a minute: three ~20 s intervals.
+    let s = EMPTY_EWMA;
+    for (let i = 0; i < 3; i++) s = ewmaUpdate(s, 20_000);
+    const r = serviceRate(s, 8);
+    expect(r.meanMs).toBeGreaterThan(5 * MIN);
+    // Many of them: the floor (25% of the hint, at least 1 min) holds.
+    for (let i = 0; i < 200; i++) s = ewmaUpdate(s, 5_000);
+    expect(serviceRate(s, 8).meanMs).toBe(2 * MIN);
+    expect(serviceRate(s, 2).meanMs).toBe(MIN);
   });
 
   it("QUE-14: range is ordered low < expected < high and widens with k", () => {
@@ -93,9 +114,35 @@ describe("ETA math (QUE-13/14/15)", () => {
       intervalStartedAt: NOW - 10 * MIN,
       pausedInIntervalMs: 0,
     });
-    expect(e.expectedMs).toBe(NOW);
+    // A service running long still leaves a quarter of a mean.
+    expect(e.expectedMs).toBe(NOW + 7_500);
     expect(e.lowMs).toBe(NOW);
     expect(e.highMs).toBeGreaterThan(e.lowMs);
+  });
+
+  it("phone review 3: 3 waiting, last call 40 min ago, nobody with staff", () => {
+    // Eye OPD: ~8 min per person. #4 was called and served 40 min ago; #5, #6
+    // and #7 wait. Joining now (3 ahead) must not read "under a minute".
+    const rate = serviceRate(EMPTY_EWMA, 8);
+    const idle = estimateWait({
+      now: NOW,
+      peopleAhead: 3,
+      rate,
+      intervalStartedAt: null,
+      pausedInIntervalMs: 0,
+    });
+    expect(idle.expectedMs).toBe(NOW + 4 * 8 * MIN);
+    expect(idle.lowMs - NOW).toBeGreaterThan(20 * MIN);
+    // Even if someone has been with staff for 40 min, people behind them
+    // wait at least (k − 0.75) per-person times.
+    const long = estimateWait({
+      now: NOW,
+      peopleAhead: 2,
+      rate,
+      intervalStartedAt: NOW - 40 * MIN,
+      pausedInIntervalMs: 0,
+    });
+    expect(long.expectedMs).toBe(NOW + (3 - 0.75) * 8 * MIN);
   });
 
   it("QUE-07/13: elapsed time of the current interval is subtracted, paused time is not", () => {
