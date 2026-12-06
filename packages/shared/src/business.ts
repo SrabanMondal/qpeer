@@ -12,6 +12,7 @@ import {
   QueueSettings,
   QueueSettingsPatch,
 } from "./queue-settings";
+import { BusinessRatings } from "./ratings";
 
 export const BusinessCategory = z.enum([
   "clinic",
@@ -197,6 +198,11 @@ export const BusinessView = z.object({
    * business has been listed for 14 days, unless the owner opted in.
    */
   stats: BusinessStats.nullable().optional(),
+  /**
+   * `GET /v1/businesses/:id` only (Step 6): public ratings split by lane,
+   * each lane null until it has 5 ratings, plus the business's replies.
+   */
+  ratings: BusinessRatings.optional(),
   myRole: BusinessRole.nullable(),
   /** Members see every queue; others see active queues only. */
   queues: z.array(QueueView),

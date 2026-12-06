@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { QueuePriorityInfo } from "./queue-settings";
+import { TokenRating } from "./ratings";
 
 /**
  * Token states (architecture doc §9.3). Step 4 (2026-10-18) adds BOOKED (a
@@ -312,6 +313,12 @@ export const TokenView = z.object({
    * `POST /v1/tokens/:id/cancel`.
    */
   cancelRefundPct: z.number().int().nullable().optional(),
+  // ----- Step 6 (2026-12-06). Optional so older builds still parse. -----
+  /**
+   * The owner's SERVED ticket on HTTP answers: the stars given, or until
+   * when it can still be rated. Absent otherwise (and on socket messages).
+   */
+  rating: TokenRating.nullable().optional(),
 });
 export type TokenView = z.infer<typeof TokenView>;
 
@@ -360,6 +367,13 @@ export const TokenSummary = z.object({
   expiresAt: z.number().int().nullable().optional(),
   /** R2 check code (Step 4). */
   checkCode: z.string().nullable().optional(),
+  /**
+   * Step 6: a SERVED ticket not rated yet can be rated until this time
+   * (served + 3 days); null otherwise.
+   */
+  rateUntil: z.number().int().nullable().optional(),
+  /** Step 6: the ticket has been rated. */
+  rated: z.boolean().optional(),
 });
 export type TokenSummary = z.infer<typeof TokenSummary>;
 
@@ -557,6 +571,10 @@ export const AddPersonResponse = z.object({
   console: ConsoleState,
 });
 export type AddPersonResponse = z.infer<typeof AddPersonResponse>;
+
+/** POST /v1/queues/:id/claim (EXT-01): the ticket, now on this phone. */
+export const ClaimResponse = z.object({ token: TokenView });
+export type ClaimResponse = z.infer<typeof ClaimResponse>;
 
 /**
  * POST /v1/tokens/:id/cancel. `refund`: a refund was started (always false

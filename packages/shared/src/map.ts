@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { BusinessCategory } from "./business";
 import { LatLng } from "./geo";
+import { MapRating } from "./ratings";
 
 /** Largest bounding box side `GET /v1/map` accepts, in degrees (~165 km). */
 export const MAP_MAX_BOX_DEG = 1.5;
@@ -122,6 +123,11 @@ export const MapBusiness = z.object({
     /** Snapshot time of that queue: waits are durations from this instant. */
     updatedAt: z.number().int().nullable().optional(),
   }),
+  /**
+   * Step 6: regular customers' experience average and count, once that lane
+   * has 5 ratings in the window (RT2); null before. Optional: older servers.
+   */
+  rating: MapRating.nullable().optional(),
 });
 
 export type MapBusiness = z.infer<typeof MapBusiness>;
