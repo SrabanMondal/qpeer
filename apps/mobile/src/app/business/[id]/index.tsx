@@ -1,5 +1,5 @@
 import { type Href, Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { PlainSection } from "@/components/plain-section";
 import {
@@ -27,6 +27,7 @@ import {
 } from "@/lib/format";
 import { useOffline } from "@/lib/network";
 import { queueStateText } from "@/lib/place-format";
+import { writeStored } from "@/lib/storage";
 import { showErrorToast } from "@/lib/toast";
 
 /**
@@ -44,6 +45,11 @@ export default function BusinessScreen() {
   const setStatus = useSetBusinessStatus(id);
   const update = useUpdateBusiness(id);
   const [showArchived, setShowArchived] = useState(false);
+
+  // Insights opens on the business last opened here.
+  useEffect(() => {
+    if (id) void writeStored("lastBusiness", id);
+  }, [id]);
 
   if (!business.data) {
     return (

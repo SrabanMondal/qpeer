@@ -88,6 +88,11 @@ const KEYS = {
   batteryTipDismissed: { v: 1, schema: z.boolean() },
   /** Console: last chosen queue id. */
   consoleQueue: { v: 1, schema: z.string() },
+  /**
+   * Business mode: the business last opened (its page) or picked in
+   * Insights; Insights opens on it.
+   */
+  lastBusiness: { v: 1, schema: z.string() },
   /** Home and search: the last 25 km list (`SavedPlaces`). */
   places: { v: 1, schema: SavedPlaces },
   /** Recent searches per Firebase uid, newest first. */
