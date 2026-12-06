@@ -506,6 +506,38 @@ function ConsoleBody({
     }
   };
 
+  /**
+   * Didn't come: the person gets the late window, and staff are told so
+   * right away ("#4 has 10 min to come back"), with the real length from
+   * the server's answer (the queue's grace setting as a fallback).
+   */
+  const noShow = async (t: ConsoleToken) => {
+    if (command.isPending || offline) return;
+    ownNoShows.current.add(t.id);
+    try {
+      const after = await command.mutateAsync({
+        kind: "token",
+        action: "no-show",
+        tokenId: t.id,
+      });
+      const late = after.grace.find((g) => g.id === t.id);
+      const min =
+        late?.graceUntil != null
+          ? Math.round((late.graceUntil - after.updatedAt) / 60_000)
+          : (queue.settings?.graceMinutes ?? null);
+      showToast({
+        title:
+          min !== null && min > 0
+            ? `${shownLabel(t.label)} has ${formatMinutes(min)} to come back`
+            : `${shownLabel(t.label)} is marked late`,
+        message: "Tap Admit when they arrive.",
+      });
+    } catch (e) {
+      showErrorToast("Could not mark as didn't come", e);
+      void consoleQ.refetch();
+    }
+  };
+
   const closed = state.status === "closed";
   const paused = state.status === "paused";
 
@@ -571,6 +603,7 @@ function ConsoleBody({
                   params: { id: queue.id },
                 })
               }
+              onNoShow={(t) => void noShow(t)}
             />
           )}
         </View>
@@ -844,6 +877,7 @@ function OpenView({
   onRejoin,
   onSeeAll,
   onShowQr,
+  onNoShow,
 }: {
   state: ConsoleState;
   paused: boolean;
@@ -856,6 +890,7 @@ function OpenView({
   onRejoin: (t: RejoinTarget) => void;
   onSeeAll: () => void;
   onShowQr: () => void;
+  onNoShow: (t: ConsoleToken) => void;
 }) {
   // B20: warn 15 min before the auto-close; "Keep open" adds an hour.
   const autoCloseAt = state.autoCloseAt ?? null;
@@ -918,12 +953,7 @@ function OpenView({
         <WithYouNow
           token={atCounter}
           busy={busy}
-          onNoShow={(t) =>
-            void run(
-              { kind: "token", action: "no-show", tokenId: t.id },
-              "Could not mark as didn't come",
-            )
-          }
+          onNoShow={onNoShow}
           othersLine={othersLine}
         />
       ) : null}
