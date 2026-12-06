@@ -383,13 +383,9 @@ function ConsoleBody({
     if (queues.length > 1) {
       menu.push({ label: "Switch queue", onPress: () => setSheet("queues") });
     }
-    if (status !== "closed") {
-      menu.push({
-        label: "Show queue QR code",
-        onPress: () =>
-          router.push({ pathname: "/queue/[id]/qr", params: { id: queue.id } }),
-      });
-    }
+    // C3: the ticket scanner is rare (offline check of a shown ticket), so it
+    // lives here; the app-bar icon shows the queue QR (phone review 3).
+    menu.push({ label: "Scan a ticket", onPress: onVerify });
     if (state && status !== "closed") {
       menu.push({
         label: "Close for the day",
@@ -430,10 +426,15 @@ function ConsoleBody({
             />
           ) : null}
           <IconButton
-            icon="qr_code_scanner"
-            accessibilityLabel="Scan a ticket"
+            icon="qr_code_2"
+            accessibilityLabel="Show queue QR code"
             color="onSurface"
-            onPress={onVerify}
+            onPress={() =>
+              router.push({
+                pathname: "/queue/[id]/qr",
+                params: { id: queue.id },
+              })
+            }
           />
           {menu.length > 0 ? (
             <OverflowMenu
@@ -562,7 +563,6 @@ function ConsoleBody({
         bottomBar={
           <ConsoleBar
             state={state}
-            queue={queue}
             busy={busy}
             pending={command.isPending}
             atCounter={atCounter}
@@ -759,7 +759,6 @@ function ConsoleTitle({
  */
 function ConsoleBar({
   state,
-  queue,
   busy,
   pending,
   atCounter,
@@ -768,7 +767,6 @@ function ConsoleBar({
   run,
 }: {
   state: ConsoleState;
-  queue: ConsoleQueue;
   /** Offline or a command running: the actions wait. */
   busy: boolean;
   /** A command is running: the spinner sits on the button. */
@@ -778,7 +776,6 @@ function ConsoleBar({
   onCall: () => void;
   run: (cmd: ConsoleCommand, errorTitle: string) => Promise<boolean>;
 }) {
-  const router = useRouter();
   const snack = undo ? (
     <Snackbar
       message={undo.message}
@@ -791,18 +788,7 @@ function ConsoleBar({
   if (state.status === "closed") {
     return (
       <View style={styles.barRow}>
-        <Button
-          title="QR code"
-          icon="qr_code_2"
-          variant="outlined"
-          size="large"
-          onPress={() =>
-            router.push({
-              pathname: "/queue/[id]/qr",
-              params: { id: queue.id },
-            })
-          }
-        />
+        {/* The queue QR is the app-bar icon in every state (phone review 3). */}
         <Button
           title="Open queue"
           variant="green"
@@ -939,7 +925,7 @@ function OpenView({
           <ThemedText type="title" accessibilityRole="header">
             Nobody waiting
           </ThemedText>
-          {/* One path to the QR: ⋮ → Show queue QR code (phone review 3). */}
+          {/* The queue QR is the app-bar icon (phone review 3). */}
           {paused ? null : (
             <ThemedText type="body" themeColor="muted">
               Share your QR code so people can join.
