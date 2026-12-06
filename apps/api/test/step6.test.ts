@@ -1,3 +1,4 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
   AddPersonResponse,
@@ -18,6 +19,7 @@ import {
 import { beforeAll, describe, expect, it } from "vitest";
 import { CRON_DAILY, runScheduled } from "../src/cron/jobs";
 import { pushOverride } from "../src/modules/notifications/expo-push";
+import type { QueueDO } from "../src/queue/queue-do";
 import { expectError, expectOk, makeTestApi } from "./helpers";
 import { fakePush, JAMMU, MIN, stubFor } from "./queue-helpers";
 
@@ -59,7 +61,9 @@ async function userIdOf(sub: string): Promise<string> {
   return u.id;
 }
 
-async function setup(opts: { maxSize?: number } = {}) {
+async function setup(
+  opts: { maxSize?: number; ticketValidityMin?: number } = {},
+) {
   const biz = await expectOk(
     await api.call("POST", "/v1/businesses", owner, {
       name: "Rated Clinic",
@@ -72,7 +76,12 @@ async function setup(opts: { maxSize?: number } = {}) {
   const queue = await expectOk(
     await api.call("POST", `/v1/businesses/${biz.id}/queues`, owner, {
       name: "OPD",
-      settings: { maxSize: opts.maxSize ?? 50 },
+      settings: {
+        maxSize: opts.maxSize ?? 50,
+        ...(opts.ticketValidityMin
+          ? { ticketValidityMin: opts.ticketValidityMin }
+          : {}),
+      },
     }),
     201,
     QueueView,
@@ -93,8 +102,19 @@ async function addPerson(q: string, name = "Ravi") {
   );
 }
 
-const claim = (q: string, tok: string, number: string, checkCode: string) =>
-  api.call("POST", `/v1/queues/${q}/claim`, tok, { number, checkCode });
+const claim = (q: string, tok: string, checkCode: string) =>
+  api.call("POST", `/v1/queues/${q}/claim`, tok, { checkCode });
+
+/** Gives ticket `id` the check code `code` in the DO (a code issued before codes were unique). */
+async function setCode(q: string, id: string, code: string) {
+  await runInDurableObject(stubFor(q), (_i: QueueDO, state) => {
+    state.storage.sql.exec(
+      "UPDATE tokens SET check_code = ? WHERE id = ?",
+      code,
+      id,
+    );
+  });
+}
 
 /** Another valid code that isn't this one. */
 const wrongCode = (code: string) => (code === "2222" ? "3333" : "2222");
@@ -153,9 +173,9 @@ describe("Claim code (EXT-01)", () => {
     const code = added.token.checkCode ?? "";
     expect(added.token.peopleAhead).toBe(1);
 
-    // "#2" and lower case work: the slip says "#2 · K7P2".
+    // The code alone (lower case works) after scanning the queue's QR.
     const r = await expectOk(
-      await claim(q, customer, `#${added.token.label}`, code.toLowerCase()),
+      await claim(q, customer, code.toLowerCase()),
       200,
       ClaimResponse,
     );
@@ -210,29 +230,36 @@ describe("Claim code (EXT-01)", () => {
     );
   });
 
-  it("wrong code or number: 404 with tries left; guests must sign in", async () => {
+  it("an old build's number is accepted and ignored (one release)", async () => {
+    const { q } = await setup();
+    const added = await addPerson(q);
+    const r = await expectOk(
+      await api.call("POST", `/v1/queues/${q}/claim`, customer, {
+        number: "99",
+        checkCode: added.token.checkCode,
+      }),
+      200,
+      ClaimResponse,
+    );
+    expect(r.token.id).toBe(added.token.id);
+  });
+
+  it("wrong code: 404 with tries left; guests must sign in", async () => {
     const { q } = await setup();
     const added = await addPerson(q);
     const code = added.token.checkCode ?? "";
     const bad = await expectError(
-      await claim(q, customer, added.token.label, wrongCode(code)),
+      await claim(q, customer, wrongCode(code)),
       404,
       "not_found",
     );
     expect(bad.details).toEqual({ triesLeft: CLAIM_MAX_FAILS - 1 });
-    await expectError(await claim(q, customer, "99", code), 404, "not_found");
+    // Not a code at all (0 and O look alike, so they're never used).
+    await expectError(await claim(q, customer, "K0P2"), 404, "not_found");
+    await expectError(await claim(q, anon, code), 403, "registration_required");
+    await expectError(await claim(q, customer, "K7"), 400, "invalid_input");
     await expectError(
-      await claim(q, anon, added.token.label, code),
-      403,
-      "registration_required",
-    );
-    await expectError(
-      await claim(q, customer, "seven", code),
-      400,
-      "invalid_input",
-    );
-    await expectError(
-      await claim(crypto.randomUUID(), customer, "1", code),
+      await claim(crypto.randomUUID(), customer, code),
       404,
       "not_found",
     );
@@ -242,30 +269,22 @@ describe("Claim code (EXT-01)", () => {
     const { q } = await setup();
     const added = await addPerson(q);
     const code = added.token.checkCode ?? "";
-    await expectOk(
-      await claim(q, customer, added.token.label, code),
-      200,
-      ClaimResponse,
-    );
-    await expectError(
-      await claim(q, other, added.token.label, code),
-      409,
-      "already_claimed",
-    );
+    await expectOk(await claim(q, customer, code), 200, ClaimResponse);
+    await expectError(await claim(q, other, code), 409, "already_claimed");
     // A retry by the same person answers the same ticket.
     const again = await expectOk(
-      await claim(q, customer, added.token.label, code),
+      await claim(q, customer, code),
       200,
       ClaimResponse,
     );
     expect(again.token.id).toBe(added.token.id);
   });
 
-  it("a phone ticket can't be taken with its number and code", async () => {
+  it("a phone ticket can't be taken with its code", async () => {
     const { q } = await setup();
     const t = await joinOk(q, other);
     await expectError(
-      await claim(q, customer, t.label, t.checkCode ?? ""),
+      await claim(q, customer, t.checkCode ?? ""),
       409,
       "already_claimed",
     );
@@ -276,7 +295,7 @@ describe("Claim code (EXT-01)", () => {
     const added = await addPerson(q);
     await serve(q, added.token.id);
     await expectError(
-      await claim(q, customer, added.token.label, added.token.checkCode ?? ""),
+      await claim(q, customer, added.token.checkCode ?? ""),
       409,
       "invalid_state",
     );
@@ -287,10 +306,79 @@ describe("Claim code (EXT-01)", () => {
     await joinOk(q, customer);
     const added = await addPerson(q);
     await expectError(
-      await claim(q, customer, added.token.label, added.token.checkCode ?? ""),
+      await claim(q, customer, added.token.checkCode ?? ""),
       409,
       "already_in_queue",
     );
+  });
+
+  it("a carried-over ticket can be claimed in the next session", async () => {
+    const { q } = await setup({ ticketValidityMin: 24 * 60 });
+    await joinOk(q, other);
+    const added = await addPerson(q);
+    await stubFor(q).close();
+    await stubFor(q).open();
+    const r = await expectOk(
+      await claim(q, customer, added.token.checkCode ?? ""),
+      200,
+      ClaimResponse,
+    );
+    expect(r.token).toMatchObject({
+      id: added.token.id,
+      state: "WAITING",
+      carriedOver: true,
+    });
+  });
+
+  it("codes are unique among a queue's active tickets", async () => {
+    const { q } = await setup();
+    const codes = new Set<string>();
+    for (let i = 0; i < 12; i++) {
+      codes.add((await addPerson(q, `P${i}`)).token.checkCode ?? "");
+    }
+    expect(codes.size).toBe(12);
+  });
+
+  it("two active slips with one code (issued before codes were unique): refused, never guessed", async () => {
+    const { q } = await setup();
+    const a = await addPerson(q, "A");
+    const b = await addPerson(q, "B");
+    const code = a.token.checkCode ?? "";
+    await setCode(q, b.token.id, code);
+    const r = await expectError(
+      await claim(q, customer, code),
+      409,
+      "conflict",
+    );
+    expect(r.message).toContain("counter");
+    // Not a wrong try: the full 5 are still left.
+    const bad = await expectError(
+      await claim(q, customer, wrongCode(code)),
+      404,
+      "not_found",
+    );
+    expect(bad.details).toEqual({ triesLeft: CLAIM_MAX_FAILS - 1 });
+    // Once one of them has ended, the code names one ticket again.
+    await serve(q, a.token.id);
+    const ok = await expectOk(
+      await claim(q, customer, code),
+      200,
+      ClaimResponse,
+    );
+    expect(ok.token.id).toBe(b.token.id);
+  });
+
+  it("a duplicate on someone's phone doesn't block the slip's ticket", async () => {
+    const { q } = await setup();
+    const phone = await joinOk(q, other);
+    const added = await addPerson(q);
+    await setCode(q, phone.id, added.token.checkCode ?? "");
+    const r = await expectOk(
+      await claim(q, customer, added.token.checkCode ?? ""),
+      200,
+      ClaimResponse,
+    );
+    expect(r.token.id).toBe(added.token.id);
   });
 
   it("rate limit: 5 wrong tries per person per queue in 10 min", async () => {
@@ -299,32 +387,24 @@ describe("Claim code (EXT-01)", () => {
     const code = added.token.checkCode ?? "";
     for (let i = 0; i < CLAIM_MAX_FAILS; i++) {
       await expectError(
-        await claim(q, customer, added.token.label, wrongCode(code)),
+        await claim(q, customer, wrongCode(code)),
         404,
         "not_found",
       );
     }
     // Even the right code waits now; someone else isn't blocked.
     const limited = await expectError(
-      await claim(q, customer, added.token.label, code),
+      await claim(q, customer, code),
       429,
       "rate_limited",
     );
     expect(
       Number((limited.details as { retryAt: number }).retryAt),
     ).toBeGreaterThan(0);
-    await expectError(
-      await claim(q, other, added.token.label, wrongCode(code)),
-      404,
-      "not_found",
-    );
+    await expectError(await claim(q, other, wrongCode(code)), 404, "not_found");
     // After the window the right code works.
     await stubFor(q).testAdvanceClock(CLAIM_WINDOW_MS + MIN);
-    await expectOk(
-      await claim(q, customer, added.token.label, code),
-      200,
-      ClaimResponse,
-    );
+    await expectOk(await claim(q, customer, code), 200, ClaimResponse);
   });
 });
 

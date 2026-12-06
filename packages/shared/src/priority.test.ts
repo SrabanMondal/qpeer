@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { refundAmount, refundSplit, splitPaise } from "./payments";
 import {
   CHECK_CODE_ALPHABET,
+  CHECK_CODE_TRIES,
   callOrder,
   creditsAfterCall,
   type LaneState,
@@ -16,6 +17,7 @@ import {
   rejoinBehind,
   savingMinutes,
   showSaving,
+  uniqueCheckCode,
   withinLateWindow,
 } from "./priority";
 
@@ -202,6 +204,28 @@ describe("R2 check code", () => {
     expect(normalizeCheckCode(" k7p2 ")).toBe("K7P2");
     expect(normalizeCheckCode("K0P2")).toBeNull();
     expect(normalizeCheckCode("K7P")).toBeNull();
+  });
+
+  it("Step 6: a new code skips codes active tickets hold", () => {
+    const drawn = ["AAAA", "BBBB", "CCCC"];
+    let i = 0;
+    const make = () => drawn[i++];
+    const taken = new Set(["AAAA", "BBBB"]);
+    expect(uniqueCheckCode((c) => taken.has(c), make)).toBe("CCCC");
+    expect(i).toBe(3);
+  });
+
+  it("Step 6: gives up after CHECK_CODE_TRIES draws (never loops forever)", () => {
+    let n = 0;
+    const code = uniqueCheckCode(
+      () => true,
+      () => {
+        n++;
+        return "AAAA";
+      },
+    );
+    expect(code).toBe("AAAA");
+    expect(n).toBe(CHECK_CODE_TRIES);
   });
 });
 

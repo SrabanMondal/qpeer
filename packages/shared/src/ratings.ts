@@ -122,19 +122,20 @@ export type RatingResponse = z.infer<typeof RatingResponse>;
 
 /**
  * POST /v1/queues/:id/claim (EXT-01, decided 2026-12-06): put a ticket staff
- * added ("Add a person") on this phone with the slip's number and check
- * code. Signed-in (non-guest) users only. The code stays the ticket's check
- * code at the counter; it can't claim the ticket a second time.
+ * added ("Add a person") on this phone with the slip's check code alone (the
+ * person scanned the queue's QR, so the queue is known; codes are unique
+ * among a queue's active tickets). Signed-in (non-guest) users only. The
+ * code stays the ticket's check code at the counter; it can't claim the
+ * ticket a second time.
  */
 export const ClaimBody = z
   .object({
-    /** The number on the slip: `7`, `#7`, `T2`. */
-    number: z
-      .string()
-      .trim()
-      .transform((s) => s.replace(/^#/, ""))
-      .pipe(z.string().regex(/^[PpTt]?\d{1,5}$/, "Expected a ticket number")),
     checkCode: z.string().trim().min(4).max(8),
+    /**
+     * Sent by builds before the code-only screen (2026-12-06). Accepted and
+     * ignored for one release; remove after.
+     */
+    number: z.string().max(16).optional(),
   })
   .strict();
 export type ClaimBody = z.infer<typeof ClaimBody>;

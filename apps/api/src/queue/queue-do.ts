@@ -22,7 +22,6 @@ import {
   type LaneState,
   type LiveStatus,
   lateWindowEndsAt,
-  makeCheckCode,
   newPriorityPeopleAhead,
   newRegularPeopleAhead,
   nextLane,
@@ -40,6 +39,7 @@ import {
   type TokenSeries,
   type TokenView,
   tokenLabel,
+  uniqueCheckCode,
   type WeeklyHours,
   withinLateWindow,
 } from "@qpeer/shared";
@@ -888,15 +888,18 @@ export class QueueDO extends DurableObject<Env> {
 
   /**
    * EXT-01 claim code (decided 2026-12-06): a person staff added holds a
-   * slip "#N · CODE" (the ticket's check code). With both, a signed-in user
-   * puts that ticket on their phone: same place in the line, alerts to
-   * their devices. Only an active staff-made ticket of this session with no
-   * owner can be claimed, once; the code stays its check code at the
-   * counter. Wrong number or code: at most `CLAIM_MAX_FAILS` per person in
+   * slip with the ticket's check code. After scanning the queue's QR, a
+   * signed-in user types the code alone and that ticket goes on their
+   * phone: same place in the line, alerts to their devices. Only an active
+   * staff-made ticket with no owner (this session's or carried over) can be
+   * claimed, once; the code stays its check code at the counter. New codes
+   * are unique among active tickets; two active claimable tickets with one
+   * code (issued before that rule) are refused with `conflict`, never
+   * guessed. Wrong code: at most `CLAIM_MAX_FAILS` per person in
    * `CLAIM_WINDOW_MS` (then `rate_limited`), so codes can't be guessed.
    */
   async claim(
-    ref: { series: TokenSeries; number: number; checkCode: string | null },
+    checkCode: string | null,
     userId: string,
   ): Promise<DoResult<TokenView>> {
     const s = this.store;
@@ -911,23 +914,37 @@ export class QueueDO extends DurableObject<Env> {
     }
     const sessionId = s.get("session_id");
     if (sessionId === null) return fail("queue_closed", "Queue is closed");
-    const found = s.tokenByNumber(sessionId, ref.series, ref.number);
-    if (
-      !found ||
-      ref.checkCode === null ||
-      found.check_code !== ref.checkCode
-    ) {
+    const found =
+      checkCode === null ? [] : s.tokensByCheckCode(checkCode, sessionId);
+    if (found.length === 0) {
       s.addClaimFail(userId, now);
-      return fail("not_found", "That number and code don't match", {
+      return fail("not_found", "No ticket has that code", {
         triesLeft: Math.max(0, CLAIM_MAX_FAILS - fails.count - 1),
       });
     }
-    const id = found.id;
+    const active = found.filter((t) => isActiveState(t.state));
+    const claimable = active.filter(
+      (t) => t.method === "staff" && t.user_id === null,
+    );
+    if (claimable.length > 1) {
+      return fail(
+        "conflict",
+        "More than one ticket has this code. Show the slip at the counter.",
+      );
+    }
+    // The ticket to claim; else the one that explains the refusal (a
+    // retry of a claim that worked, another phone's, or one that ended).
+    const pick =
+      claimable[0] ??
+      active.find((t) => t.user_id === userId) ??
+      active[0] ??
+      found[0];
+    const id = pick.id;
     return this.mutate(
       "claim",
       (now, fx) => {
         const t = this.store.token(id);
-        if (!t) return fail("not_found", "That number and code don't match");
+        if (!t) return fail("not_found", "No ticket has that code");
         // Retrying a claim that worked answers the same ticket.
         if (t.user_id === userId) return ok(null);
         if (t.user_id !== null || t.method !== "staff") {
@@ -1064,7 +1081,7 @@ export class QueueDO extends DurableObject<Env> {
           ? now + settings.ticketValidityMin * 60_000
           : null,
       carried: 0,
-      check_code: makeCheckCode(),
+      check_code: this.newCheckCode(),
       checked_in_at: null,
       missed_at: null,
       rejoined: 0,
@@ -1079,6 +1096,11 @@ export class QueueDO extends DurableObject<Env> {
     fx.touched.add(id);
     fx.allocatedId = id;
     return ok({ id, created: true });
+  }
+
+  /** A check code no active ticket here holds (Step 6: the code alone claims). */
+  private newCheckCode(): string {
+    return uniqueCheckCode((c) => this.store.activeCheckCodeTaken(c));
   }
 
   /**
@@ -1253,7 +1275,7 @@ export class QueueDO extends DurableObject<Env> {
           device_hash: input.deviceHash,
           expires_at: validUntil,
           carried: 0,
-          check_code: makeCheckCode(),
+          check_code: this.newCheckCode(),
           checked_in_at: null,
           missed_at: null,
           rejoined: 0,

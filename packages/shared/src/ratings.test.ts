@@ -43,23 +43,23 @@ describe("RatingReplyBody", () => {
   });
 });
 
-describe("ClaimBody (EXT-01)", () => {
-  it("accepts 7, #7, T2 and trims", () => {
-    expect(ClaimBody.parse({ number: " #7 ", checkCode: "k7p2" })).toEqual({
-      number: "7",
+describe("ClaimBody (EXT-01, code alone)", () => {
+  it("takes the code alone and trims it", () => {
+    expect(ClaimBody.parse({ checkCode: " k7p2 " })).toEqual({
       checkCode: "k7p2",
     });
-    expect(ClaimBody.parse({ number: "T2", checkCode: "K7P2" }).number).toBe(
-      "T2",
+  });
+  it("still accepts (and ignores) an old build's number", () => {
+    expect(ClaimBody.parse({ number: "#7", checkCode: "K7P2" }).checkCode).toBe(
+      "K7P2",
     );
   });
-  it("rejects words and short codes", () => {
+  it("rejects short codes, a missing code and extra keys", () => {
+    expect(ClaimBody.safeParse({ checkCode: "K7" }).success).toBe(false);
+    expect(ClaimBody.safeParse({ number: "7" }).success).toBe(false);
     expect(
-      ClaimBody.safeParse({ number: "seven", checkCode: "K7P2" }).success,
+      ClaimBody.safeParse({ checkCode: "K7P2", queueId: "x" }).success,
     ).toBe(false);
-    expect(ClaimBody.safeParse({ number: "7", checkCode: "K7" }).success).toBe(
-      false,
-    );
   });
 });
 
