@@ -4,6 +4,7 @@ import {
   type ConsoleToken,
   closeSummary,
   lastCalledLabel,
+  type QueueLiveSummary,
   type QueueSettings,
   reservationsAvailable,
 } from "@qpeer/shared";
@@ -56,6 +57,7 @@ import { useAuth } from "@/lib/auth";
 import { formatRupees } from "@/lib/format";
 import { useLiveSocket } from "@/lib/live";
 import { useOffline } from "@/lib/network";
+import { queueStateText } from "@/lib/place-format";
 import {
   formatClock,
   formatCountdown,
@@ -90,6 +92,8 @@ type ConsoleQueue = {
   name: string;
   businessName: string;
   settings: QueueSettings | null;
+  /** The map snapshot (≤ ~30 s old) for the Switch queue sheet. */
+  live: QueueLiveSummary | null;
 };
 
 function useConsoleQueues() {
@@ -103,6 +107,7 @@ function useConsoleQueues() {
         name: q.name,
         businessName: b.name,
         settings: q.settings ?? null,
+        live: q.live ?? null,
       });
     }
   }
@@ -205,7 +210,10 @@ export function QueueConsole() {
       queues={queues.map((q) => ({
         id: q.id,
         title: q.name,
-        subtitle: manyBusinesses ? q.businessName : "",
+        // Its state first ("Open · 14 waiting", "Paused", "Closed").
+        subtitle: [queueStateText(q.live), manyBusinesses ? q.businessName : ""]
+          .filter(Boolean)
+          .join(" · "),
       }))}
       onPickQueue={(id) => remembered.set(id)}
       refreshList={() => {

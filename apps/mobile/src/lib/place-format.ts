@@ -74,6 +74,20 @@ export function queueStatusParts(
   return openParts(live, now);
 }
 
+/**
+ * A queue's state for the owner's lists (business page rows, Switch queue):
+ * "Open · 14 waiting", "Open · nobody waiting", "Paused", "Closed".
+ */
+export function queueStateText(
+  live: QueueLiveSummary | null | undefined,
+): string {
+  if (!live || live.status === "closed") return "Closed";
+  if (live.status === "paused") return "Paused";
+  return live.waiting > 0
+    ? `Open · ${live.waiting} waiting`
+    : "Open · nobody waiting";
+}
+
 /** "Open · no wait", "Open · next in about 5 min", "Open · 3 waiting · about 15 min". */
 function openParts(s: WaitInputs, now: number): LinePart[] {
   const inService = s.inService ?? 0;

@@ -1,10 +1,16 @@
 import {
   ADD_PERSON_NAME_MAX,
+  type AddPersonResponse,
   type CloseSummary,
   type TokenView,
 } from "@qpeer/shared";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import {
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import {
@@ -14,12 +20,14 @@ import {
   ListItem,
   Sheet,
   TextField,
+  TimeText,
 } from "@/components/ui";
 import { Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { useAddPerson } from "@/lib/api";
 import { errorText } from "@/lib/error-messages";
 import { useOffline } from "@/lib/network";
+import { formatClock } from "@/lib/queue-format";
 import { shownLabel } from "@/screens/console-parts";
 
 /**
@@ -72,20 +80,27 @@ function AddPersonForm({
   const add = useAddPerson(queueId);
   const [name, setName] = useState("");
   const [failure, setFailure] = useState<string | null>(null);
-  const [added, setAdded] = useState<TokenView | null>(null);
+  const [added, setAdded] = useState<AddPersonResponse | null>(null);
 
   const submit = async () => {
     setFailure(null);
     try {
-      const r = await add.mutateAsync({ name: name.trim() || undefined });
-      setAdded(r.token);
+      setAdded(await add.mutateAsync({ name: name.trim() || undefined }));
     } catch (e) {
       setFailure(errorText(e));
     }
   };
 
   if (added)
-    return <AddedTicket token={added} onDone={onDone} onAnother={onAnother} />;
+    return (
+      <AddedTicket
+        token={added.token}
+        name={name.trim()}
+        likelyAt={likelyTurn(added)}
+        onDone={onDone}
+        onAnother={onAnother}
+      />
+    );
 
   return (
     <View style={styles.form}>
@@ -120,13 +135,35 @@ function AddPersonForm({
   );
 }
 
-/** The new ticket, big: the number and the check code to write down. */
+/**
+ * When the new person's turn is likely (epoch ms): the middle of their
+ * ticket's estimate, else of the console's "joining now" wait; null when
+ * neither is known.
+ */
+function likelyTurn({ token, console: c }: AddPersonResponse): number | null {
+  if (token.etaLowMs !== null && token.etaHighMs !== null) {
+    return (token.etaLowMs + token.etaHighMs) / 2;
+  }
+  if (c.eta.waitLowMs !== null && c.eta.waitHighMs !== null) {
+    return c.updatedAt + (c.eta.waitLowMs + c.eta.waitHighMs) / 2;
+  }
+  return null;
+}
+
+/**
+ * The new ticket, big: the name entered, the number and the check code to
+ * write down, and when their turn is likely ("Likely about 1:15 PM").
+ */
 function AddedTicket({
   token,
+  name,
+  likelyAt,
   onDone,
   onAnother,
 }: {
   token: TokenView;
+  name: string;
+  likelyAt: number | null;
   onDone: () => void;
   onAnother: () => void;
 }) {
@@ -134,9 +171,16 @@ function AddedTicket({
   const before = token.peopleAhead;
   return (
     <View style={styles.form}>
-      <ThemedText type="overline" themeColor="muted">
-        Added to the line
-      </ThemedText>
+      <View style={styles.addedHead}>
+        <ThemedText type="overline" themeColor="muted">
+          Added to the line
+        </ThemedText>
+        {name ? (
+          <ThemedText type="title" accessibilityRole="header">
+            {name}
+          </ThemedText>
+        ) : null}
+      </View>
       <View
         style={[styles.stub, { borderColor: theme.onSurface }]}
         accessible
@@ -154,6 +198,9 @@ function AddedTicket({
           </View>
         ) : null}
       </View>
+      {likelyAt !== null ? (
+        <TimeText type="bodyStrong">{`Likely about ${formatClock(likelyAt)}`}</TimeText>
+      ) : null}
       <ThemedText type="bodyStrong">Write this down for them.</ThemedText>
       <ThemedText type="body" themeColor="muted">
         {`${before === 0 ? "Nobody is" : before === 1 ? "1 person is" : `${before} people are`} before them. With the number and the code you can put them back in line if they miss their turn.`}
@@ -266,7 +313,11 @@ export function CloseDaySheet({
   );
 }
 
-/** ⋮ → Switch queue (only with several queues): one row per queue. */
+/**
+ * ⋮ → Switch queue (only with several queues): one row per queue with its
+ * state ("Open · 14 waiting", "Paused", "Closed"). A long list scrolls
+ * inside the sheet.
+ */
 export function SwitchQueueSheet({
   visible,
   queues,
@@ -280,13 +331,17 @@ export function SwitchQueueSheet({
   onPick: (id: string) => void;
   onClose: () => void;
 }) {
+  const { height } = useWindowDimensions();
   return (
     <Sheet visible={visible} onDismiss={onClose}>
       <View style={styles.form}>
         <ThemedText type="question" accessibilityRole="header">
           Which queue are you running?
         </ThemedText>
-        <View>
+        <ScrollView
+          style={{ maxHeight: height * LIST_MAX_SHARE }}
+          contentContainerStyle={styles.list}
+        >
           {queues.map((q) => (
             <ListItem
               key={q.id}
@@ -300,11 +355,14 @@ export function SwitchQueueSheet({
               }}
             />
           ))}
-        </View>
+        </ScrollView>
       </View>
     </Sheet>
   );
 }
+
+/** The Switch queue list scrolls beyond this share of the screen height. */
+const LIST_MAX_SHARE = 0.6;
 
 const styles = StyleSheet.create({
   form: { gap: Spacing.three },
@@ -330,4 +388,6 @@ const styles = StyleSheet.create({
   },
   buttons: { flexDirection: "row", gap: Spacing.twoHalf },
   flex: { flex: 1 },
+  list: { gap: Spacing.two },
+  addedHead: { gap: Spacing.one },
 });
