@@ -20,6 +20,7 @@ import {
   LoadingState,
   ModeSwitch,
   Screen,
+  Segmented,
   TextField,
 } from "@/components/ui";
 import { RIPPLE_ALPHA, Spacing, Target } from "@/constants/theme";
@@ -30,8 +31,16 @@ import { errorText } from "@/lib/error-messages";
 import { type FieldErrors, useFieldErrors } from "@/lib/form";
 import { goHome, useAppMode, useModeToggle } from "@/lib/mode";
 import { openBatterySettings } from "@/lib/push";
+import { type ThemeChoice, useThemeChoice } from "@/lib/theme-choice";
 import { showErrorToast, showToast } from "@/lib/toast";
 import { useBackPressGuard } from "@/lib/unsaved-changes";
+
+/** Profile → Appearance: the app's theme; System follows the phone. */
+const THEME_CHOICES: readonly { value: ThemeChoice; label: string }[] = [
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+  { value: "system", label: "System" },
+];
 
 function validateDisplayName(name: string): FieldErrors {
   return DisplayName.safeParse(name).success
@@ -64,6 +73,7 @@ export default function ProfileTab() {
   const { mode, registered, switching, change } = useModeToggle();
   const updateMe = useUpdateMe();
   const theme = useTheme();
+  const appearance = useThemeChoice();
 
   const [editingName, setEditingName] = useState(false);
   const [name, setName] = useState("");
@@ -129,17 +139,19 @@ export default function ProfileTab() {
         sub={
           registered
             ? undefined
-            : "Business mode needs an account. Turning it on asks you to sign in first."
+            : "Business mode needs an account. Choosing it asks you to sign in first."
         }
       >
         <View style={styles.switchRow}>
-          <ModeSwitch
-            mode={mode}
-            onChange={(m) => {
-              void change(m);
-            }}
-            disabled={switching}
-          />
+          <View style={styles.flex}>
+            <ModeSwitch
+              mode={mode}
+              onChange={(m) => {
+                void change(m);
+              }}
+              disabled={switching}
+            />
+          </View>
           {switching ? (
             <ActivityIndicator
               color={theme.action}
@@ -147,6 +159,15 @@ export default function ProfileTab() {
             />
           ) : null}
         </View>
+      </PlainSection>
+
+      <PlainSection title="Appearance">
+        <Segmented
+          accessibilityLabel="Appearance"
+          options={THEME_CHOICES}
+          value={appearance.choice}
+          onChange={appearance.set}
+        />
       </PlainSection>
 
       <PlainSection title="You">

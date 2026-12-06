@@ -7,7 +7,7 @@ import type {
 } from "@qpeer/shared";
 import { useRouter } from "expo-router";
 import { type ReactNode, useEffect } from "react";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import {
@@ -15,14 +15,16 @@ import {
   ChoiceChips,
   EmptyState,
   ErrorState,
+  Icon,
   type IconName,
   InfoRow,
   LoadingState,
   NoteRow,
+  OverflowMenu,
   Screen,
   Segmented,
 } from "@/components/ui";
-import { Radius, Spacing } from "@/constants/theme";
+import { Radius, RIPPLE_ALPHA, Spacing, Target } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { useAnalytics, useEarnings, useMyBusinesses } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -139,8 +141,58 @@ function Counts({ data }: { data: AnalyticsResponse }) {
 }
 
 /**
+ * Which business the numbers are for: its name as a heading, and with
+ * several businesses a menu to pick another ("Glow Unisex Salon ▾"),
+ * instead of a wall of chips above the numbers.
+ */
+function BusinessPicker({
+  businesses,
+  current,
+  onPick,
+}: {
+  businesses: readonly BusinessView[];
+  current: BusinessView;
+  onPick: (id: string) => void;
+}) {
+  const theme = useTheme();
+  if (businesses.length < 2) {
+    return (
+      <ThemedText type="title" accessibilityRole="header">
+        {current.name}
+      </ThemedText>
+    );
+  }
+  return (
+    <View style={styles.picker}>
+      <OverflowMenu
+        accessibilityLabel={`Business: ${current.name}. Change business`}
+        items={businesses.map((b) => ({
+          label: b.name,
+          selected: b.id === current.id,
+          onPress: () => onPick(b.id),
+        }))}
+        trigger={(open) => (
+          <Pressable
+            onPress={open}
+            accessibilityRole="button"
+            accessibilityLabel={`Business: ${current.name}. Change business`}
+            android_ripple={{ color: theme.onSurface, alpha: RIPPLE_ALPHA }}
+            style={styles.pickerButton}
+          >
+            <ThemedText type="title" numberOfLines={1} style={styles.shrink}>
+              {current.name}
+            </ThemedText>
+            <Icon name="arrow_drop_down" size={28} />
+          </Pressable>
+        )}
+      />
+    </View>
+  );
+}
+
+/**
  * Business mode → Insights (Step 5, INS-01…08; guide §4.5, "clear money"):
- * period and queue, the hero numbers, plain sentences on what stands out,
+ * the business (a picker), period and queue, the hero numbers, plain sentences on what stands out,
  * daily trends, busy hours and (owners) earnings. Pull to refresh; opens
  * offline with the last view seen for the same choice.
  */
@@ -151,9 +203,12 @@ export function InsightsScreen() {
   const list = useMyBusinesses();
   const prefs = useStored("insightsPrefs");
   const cache = useStored("insightsCache");
+  const last = useStored("lastBusiness");
 
   const businesses: BusinessView[] = list.data?.items ?? [];
+  // The business last opened in Business mode (or picked here), else the first.
   const business =
+    businesses.find((b) => b.id === last.value) ??
     businesses.find((b) => b.id === prefs.value?.businessId) ??
     businesses[0] ??
     null;
@@ -290,12 +345,14 @@ export function InsightsScreen() {
       refreshing={analytics.isRefetching || earnings.isRefetching}
       onRefresh={refresh}
     >
-      {businesses.length > 1 ? (
-        <ChoiceChips
-          label="Business"
-          options={businesses.map((b) => ({ value: b.id, label: b.name }))}
-          value={business?.id ?? null}
-          onChange={(id) => setPrefs({ businessId: id, queueId: null })}
+      {business ? (
+        <BusinessPicker
+          businesses={businesses}
+          current={business}
+          onPick={(id) => {
+            last.set(id);
+            setPrefs({ businessId: id, queueId: null });
+          }}
         />
       ) : null}
       {business ? (
@@ -349,4 +406,16 @@ const styles = StyleSheet.create({
     gap: Spacing.half,
   },
   list: { gap: Spacing.two },
+  picker: { alignItems: "flex-start" },
+  pickerButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.half,
+    minHeight: Target.min,
+    maxWidth: "100%",
+    borderRadius: Radius.field,
+    overflow: "hidden",
+    paddingRight: Spacing.one,
+  },
+  shrink: { flexShrink: 1 },
 });

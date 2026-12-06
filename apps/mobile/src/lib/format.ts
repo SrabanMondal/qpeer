@@ -52,13 +52,17 @@ export function missingText(missing: readonly ListingRequirement[]): string {
   return missing.map((m) => MISSING_TEXT[m]).join(" / ");
 }
 
-/** Status badge for a business: Listed, Not listed: …, or Inactive (BIZ-07, BIZ-08). */
+/**
+ * Status badge for a business that needs attention: "Not listed: …" or
+ * "Inactive" (BIZ-07, BIZ-08). Null for the normal state, listed and
+ * active: a badge on every card was noise (phone review 2026-12-06).
+ */
 export function listingBadge(b: BusinessView): {
   label: string;
   tone: BadgeTone;
-} {
+} | null {
   if (b.status === "inactive") return { label: "Inactive", tone: "neutral" };
-  if (b.listed) return { label: "Listed", tone: "success" };
+  if (b.listed) return null;
   const missing = b.missingForListing ?? [];
   return {
     label:
@@ -67,12 +71,15 @@ export function listingBadge(b: BusinessView): {
   };
 }
 
-/** The StatusBanner content for a business's listing state (BIZ-07, BIZ-08). */
+/**
+ * The StatusBanner content for a business that is not listed or inactive
+ * (BIZ-07, BIZ-08); null in the normal state, listed and active (no banner).
+ */
 export function listingStatus(b: BusinessView): {
   tone: StatusTone;
   title: string;
   detail: string;
-} {
+} | null {
   if (b.status === "inactive") {
     return {
       tone: "closed",
@@ -80,13 +87,7 @@ export function listingStatus(b: BusinessView): {
       detail: "Hidden from the map. Activate it to list it again.",
     };
   }
-  if (b.listed) {
-    return {
-      tone: "active",
-      title: "Listed on the map",
-      detail: "Customers can find it and see its queues.",
-    };
-  }
+  if (b.listed) return null;
   const missing = b.missingForListing ?? [];
   return {
     tone: "paused",

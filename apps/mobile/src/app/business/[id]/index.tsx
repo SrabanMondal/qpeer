@@ -1,5 +1,5 @@
 import { type Href, Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { PlainSection } from "@/components/plain-section";
 import {
@@ -26,6 +26,8 @@ import {
   todayText,
 } from "@/lib/format";
 import { useOffline } from "@/lib/network";
+import { queueStateText } from "@/lib/place-format";
+import { writeStored } from "@/lib/storage";
 import { showErrorToast } from "@/lib/toast";
 
 /**
@@ -43,6 +45,11 @@ export default function BusinessScreen() {
   const setStatus = useSetBusinessStatus(id);
   const update = useUpdateBusiness(id);
   const [showArchived, setShowArchived] = useState(false);
+
+  // Insights opens on the business last opened here.
+  useEffect(() => {
+    if (id) void writeStored("lastBusiness", id);
+  }, [id]);
 
   if (!business.data) {
     return (
@@ -66,7 +73,12 @@ export default function BusinessScreen() {
   const active = b.status === "active";
   const activeQueues = b.queues.filter((q) => q.status === "active");
   const archivedQueues = b.queues.filter((q) => q.status === "archived");
-  const profileLine = [categoryLabel(b.category), b.address, b.phone]
+  // The address shows once, on the pin row.
+  const profileLine = [
+    categoryLabel(b.category),
+    b.location ? null : b.address,
+    b.phone,
+  ]
     .filter(Boolean)
     .join(" · ");
 
@@ -132,11 +144,14 @@ export default function BusinessScreen() {
         }}
       />
 
-      <StatusBanner
-        tone={status.tone}
-        title={status.title}
-        detail={status.detail}
-      />
+      {/* A banner only when not listed or inactive (listed is normal). */}
+      {status ? (
+        <StatusBanner
+          tone={status.tone}
+          title={status.title}
+          detail={status.detail}
+        />
+      ) : null}
       {active ? null : (
         // Inactive: activating is this state's one primary action.
         <Button
@@ -163,7 +178,8 @@ export default function BusinessScreen() {
           title={b.location ? "Move pin" : "Set pin"}
           subtitle={
             b.location
-              ? formatLatLng(b.location.lat, b.location.lng)
+              ? // The place in words; the raw coordinates only without an address.
+                b.address || formatLatLng(b.location.lat, b.location.lng)
               : "No pin yet. Needed to show on the map."
           }
           onPress={() =>
@@ -196,6 +212,8 @@ export default function BusinessScreen() {
             key={q.id}
             icon="queue"
             title={q.name}
+            // "Open · 14 waiting", "Paused", "Closed".
+            subtitle={queueStateText(q.live)}
             onPress={() =>
               router.push({ pathname: "/queue/[id]", params: { id: q.id } })
             }

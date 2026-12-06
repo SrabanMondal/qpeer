@@ -13,6 +13,7 @@ import {
   ThemeProvider,
 } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
+import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ClockGuard } from "@/components/clock-guard";
@@ -25,6 +26,7 @@ import { AuthProvider } from "@/lib/auth";
 import { createQueryClient, useAppFocusRefetch } from "@/lib/network";
 import { usePushSetup } from "@/lib/push";
 import { preloadStorage } from "@/lib/storage";
+import { useApplyThemeChoice } from "@/lib/theme-choice";
 
 if (config.mapboxToken) {
   Mapbox.setAccessToken(config.mapboxToken);
@@ -68,6 +70,8 @@ function PushSetup() {
  * on top of them (Android back pops one screen, NFR-16).
  */
 export default function RootLayout() {
+  // Profile → Appearance (Light | Dark | System), for native parts too.
+  useApplyThemeChoice();
   const dark = useIsDark();
   const colors = useTheme();
   // Retries back off 1 s → 30 s on network errors (B1); see lib/network.ts.
@@ -103,6 +107,8 @@ export default function RootLayout() {
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <ThemeProvider value={navTheme}>
+            {/* Bar icons follow the app's theme, not only the phone's. */}
+            <StatusBar style={dark ? "light" : "dark"} />
             <Stack
               screenOptions={{
                 // Top app bar: surface, no shadow line, the title role.

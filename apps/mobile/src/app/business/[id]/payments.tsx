@@ -1,6 +1,7 @@
+import type { BusinessPaymentView } from "@qpeer/shared";
 import { Stack, useLocalSearchParams } from "expo-router";
 import type { ReactNode } from "react";
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import {
@@ -10,13 +11,64 @@ import {
   LoadingState,
   Screen,
 } from "@/components/ui";
+import { Spacing } from "@/constants/theme";
 import { useBusiness, useBusinessPayments } from "@/lib/api";
+import { formatRupees } from "@/lib/format";
 import { useOffline } from "@/lib/network";
-import { PaymentRow } from "@/screens/payment-list";
+import { BusinessPaymentRow } from "@/screens/payment-list";
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * The owner's share at the top of the list, for a period the loaded rows
+ * fully cover: the last 7 days once the list reaches that far back (or has
+ * no older page), else since the oldest row shown.
+ */
+function shareTotal(
+  items: readonly BusinessPaymentView[],
+  complete: boolean,
+  now: number,
+): { label: string; paise: number } {
+  const weekAgo = now - WEEK_MS;
+  const oldest = items[items.length - 1]?.createdAt ?? now;
+  if (complete || oldest <= weekAgo) {
+    return {
+      label: "Your share this week",
+      paise: items
+        .filter((p) => p.createdAt > weekAgo)
+        .reduce((sum, p) => sum + p.businessSharePaise, 0),
+    };
+  }
+  return {
+    label: `Your share since ${formatDay(oldest)}`,
+    paise: items.reduce((sum, p) => sum + p.businessSharePaise, 0),
+  };
+}
+
+/** "2 Dec" */
+function formatDay(ms: number): string {
+  const d = new Date(ms);
+  const months = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
+  return `${d.getDate()} ${months[d.getMonth()]}`;
+}
 
 /**
  * Owner: a business's payments with the net split from the ledger (PAY-11,
  * business side). Shares are after refunds; a forfeited fee keeps its split.
+ * The owner's share for the period on top, then one two-line row each.
  */
 export default function BusinessPaymentsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -55,14 +107,21 @@ export default function BusinessPaymentsScreen() {
       />
     );
   } else {
+    const total = shareTotal(items, !payments.hasNextPage, Date.now());
     body = (
       <>
-        <ThemedText type="small" themeColor="muted">
-          Walk-ins pay you directly, outside Qpeer.
-        </ThemedText>
+        <View style={styles.total}>
+          <ThemedText type="overline" themeColor="muted">
+            {total.label}
+          </ThemedText>
+          <ThemedText type="hero">{formatRupees(total.paise)}</ThemedText>
+          <ThemedText type="small" themeColor="muted">
+            After refunds. Walk-ins pay you directly, outside Qpeer.
+          </ThemedText>
+        </View>
         <View>
           {items.map((p) => (
-            <PaymentRow key={p.id} payment={p} showBusiness={false} />
+            <BusinessPaymentRow key={p.id} payment={p} />
           ))}
         </View>
         {payments.hasNextPage ? (
@@ -96,3 +155,7 @@ export default function BusinessPaymentsScreen() {
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  total: { gap: Spacing.one },
+});

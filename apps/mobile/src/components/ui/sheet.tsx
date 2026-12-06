@@ -6,8 +6,10 @@ import {
 } from "@expo/ui/jetpack-compose";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ThemedText } from "@/components/themed-text";
+import { SurfaceContext } from "@/components/ui/surface-context";
 import { Spacing, withAlpha } from "@/constants/theme";
 import { useIsDark, useTheme } from "@/hooks/use-theme";
 
@@ -38,6 +40,9 @@ export function Sheet({
 }) {
   const theme = useTheme();
   const dark = useIsDark();
+  // Edge to edge: the sheet reaches under the navigation bar, so its
+  // content keeps clear of it.
+  const insets = useSafeAreaInsets();
   const sheetRef = useRef<ModalBottomSheetRef>(null);
   // Stays mounted until the hide animation has finished.
   const [mounted, setMounted] = useState(visible);
@@ -74,13 +79,20 @@ export function Sheet({
         scrimColor={withAlpha(theme.scrim, SCRIM_ALPHA)}
       >
         <RNHostView matchContents={{ vertical: true }}>
-          <View style={styles.content}>
-            {title ? (
-              <ThemedText type="title" accessibilityRole="header">
-                {title}
-              </ThemedText>
-            ) : null}
-            {children}
+          <View
+            style={[
+              styles.content,
+              { paddingBottom: insets.bottom + Spacing.four },
+            ]}
+          >
+            <SurfaceContext value="surfaceLow">
+              {title ? (
+                <ThemedText type="title" accessibilityRole="header">
+                  {title}
+                </ThemedText>
+              ) : null}
+              {children}
+            </SurfaceContext>
           </View>
         </RNHostView>
       </ModalBottomSheet>
@@ -92,7 +104,6 @@ const styles = StyleSheet.create({
   host: { position: "absolute" },
   content: {
     paddingHorizontal: Spacing.three,
-    paddingBottom: Spacing.four,
     gap: Spacing.three,
   },
 });

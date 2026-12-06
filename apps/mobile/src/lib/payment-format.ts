@@ -17,13 +17,24 @@ export function refundPct(p: Pick<PaymentView, "amountPaise" | "refundPaise">) {
 
 /**
  * PAY-11: one status word per payment: paid / refunded x% / forfeited (fee
- * kept after a no-show) / not paid.
+ * kept after a no-show) / not paid. `owner`: the business's side, where a
+ * forfeited fee is money it keeps: "Kept (no-show)", neutral, not red.
  */
-export function paymentStatus(p: PaymentView): {
+export function paymentStatus(
+  p: PaymentView,
+  opts: { owner?: boolean } = {},
+): {
   label: string;
   tone: BadgeTone;
   detail: string | null;
 } {
+  if (opts.owner && p.status === "forfeited") {
+    return {
+      label: "Kept (no-show)",
+      tone: "neutral",
+      detail: "The ticket was not used in time, so the fee is kept.",
+    };
+  }
   const pct = refundPct(p);
   const back = p.refundPaise ? formatRupees(p.refundPaise) : null;
   switch (p.status) {

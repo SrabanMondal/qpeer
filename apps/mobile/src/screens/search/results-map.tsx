@@ -34,8 +34,13 @@ import {
 const FONT = ["Open Sans Bold", "Arial Unicode MS Bold"];
 /** Points stop clustering above this zoom (street level). */
 const CLUSTER_MAX_ZOOM = 14;
-/** Room around the places when the map fits them: top, right, bottom, left. */
-const FIT_PADDING = [56, 40, 24, 40];
+/**
+ * Room around the places when the map fits them: top, right, bottom, left.
+ * Pins stand above their point (about 40 dp tall) and spread half their
+ * width (up to about 70 dp) to each side, so the edges keep a whole pill
+ * clear of the frame.
+ */
+const FIT_PADDING = [72, 72, 32, 72];
 
 /**
  * B14 (INC-041): Mapbox reports a failed style load (e.g. offline) with

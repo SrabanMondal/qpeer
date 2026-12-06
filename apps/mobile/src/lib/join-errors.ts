@@ -17,6 +17,12 @@ export type JoinProblem = {
     | "none";
   /** For `open_ticket` (already in this queue). */
   tokenId?: string;
+  /**
+   * The walk-in GPS check found the person too far: the screen offers what
+   * they can do from there (reserve from home, or directions) first, and
+   * Try again second.
+   */
+  tooFar?: boolean;
   /** Error code and request id line for support. */
   support?: string;
 };
@@ -111,8 +117,10 @@ export function joinErrorView(
         distance !== null
           ? `You seem to be about ${formatDistance(distance)} away`
           : "You seem to be far from this business";
+      // Joining says the radius once, in the hint above Join (phone review
+      // 2026-12-06); the error keeps the distance found.
       const need =
-        radius !== null
+        radius !== null && action !== "join"
           ? ` and need to be within ${radius} m to ${text.verb}`
           : "";
       return {
@@ -120,6 +128,7 @@ export function joinErrorView(
         message: `${where}${need}. Move closer and try again. ${text.staff}`,
         fix: "retry",
         support,
+        tooFar: true,
       };
     }
     case "mock_location":

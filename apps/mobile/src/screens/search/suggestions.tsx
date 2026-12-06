@@ -3,8 +3,6 @@ import {
   type ListedBusiness,
   markerStatus,
   searchWords,
-  summaryWait,
-  waitSummary,
 } from "@qpeer/shared";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -14,6 +12,7 @@ import { Icon, type IconName } from "@/components/ui";
 import { RIPPLE_ALPHA, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { categoryIcon, categoryLabel } from "@/lib/format";
+import { placeStatusText } from "@/lib/place-format";
 import { formatDistance } from "@/lib/queue-format";
 import { KIND_NAMES } from "@/screens/home/kind-tiles";
 
@@ -119,7 +118,8 @@ function placeLine(b: ListedBusiness, now: number): string {
       ? "Closed now"
       : status === "paused"
         ? "Paused"
-        : waitSummary(summaryWait(b), now);
+        : // The same words as the result rows: "11 waiting · about 14 min".
+          placeStatusText(b, now).replace(/^Open · /, "");
   return [
     categoryLabel(b.category),
     b.distanceM != null ? formatDistance(b.distanceM) : null,
@@ -214,7 +214,8 @@ export function Suggestions({
 }
 
 const styles = StyleSheet.create({
-  wrap: { paddingHorizontal: Spacing.two, paddingBottom: Spacing.four },
+  // The 20 dp side margin of every screen (design guide §2).
+  wrap: { paddingHorizontal: Spacing.side, paddingBottom: Spacing.four },
   group: { marginTop: Spacing.three, marginBottom: Spacing.half },
   row: {
     flexDirection: "row",

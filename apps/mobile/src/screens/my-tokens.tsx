@@ -84,7 +84,7 @@ function Heading({ children }: { children: string }) {
 }
 
 /**
- * Customer Queue tab: your tickets (TOK-06, design guide §5). Active
+ * Customer Tickets tab: your tickets (TOK-06, design guide §5). Active
  * tickets first, as on Home (the number in green, people before you, the
  * likely time), then earlier ones with how they ended. Offline, the
  * tickets saved on this phone.

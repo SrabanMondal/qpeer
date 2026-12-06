@@ -2,7 +2,6 @@ import { Tabs } from "expo-router/js-tabs";
 import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { HeaderModeSwitch } from "@/components/header-mode-switch";
 import { ThemedView } from "@/components/themed-view";
 import { Icon, type IconName, LoadingState } from "@/components/ui";
 import { Radius, Spacing, Type } from "@/constants/theme";
@@ -30,7 +29,7 @@ function tabIcon(name: IconName, dot = false) {
   };
 }
 
-/** The green dot on the Queue tab while a ticket is active (design guide §5). */
+/** The green dot on the Tickets tab while a ticket is active (design guide §5). */
 const DOT = 8;
 
 function TabIconPill({
@@ -82,7 +81,7 @@ const tabStyles = StyleSheet.create({
 });
 
 /**
- * Bottom tabs (design guide §4). Customer: Home, Queue, Profile. Business:
+ * Bottom tabs (design guide §4). Customer: Home, Tickets, Profile. Business:
  * Queue, Business, Insights, Profile. Tabs of the other mode are hidden with
  * `href: null`; tabs whose step is not built show a placeholder card.
  */
@@ -168,14 +167,16 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="queue"
         options={{
-          title: "Queue",
+          // The customer's tab holds their tickets: named for them, as its
+          // title says (phone review 2026-12-06).
+          title: business ? "Queue" : "Tickets",
           headerTitle: business ? "Queue console" : "Your tickets",
           tabBarIcon: business
             ? tabIcon("queue")
             : tabIcon("confirmation_number", ticketActive),
           tabBarAccessibilityLabel:
             !business && ticketActive
-              ? "Queue, you have an active ticket"
+              ? "Tickets, you have an active ticket"
               : undefined,
         }}
       />
@@ -186,13 +187,9 @@ export default function TabsLayout() {
           headerTitle: "My businesses",
           href: businessOnly,
           tabBarIcon: tabIcon("storefront"),
-          // The mode toggle sits in the top app bar (business-interface.jpg).
-          // B3: title on the left takes the free space and truncates; the
-          // toggle is compact on the right and never shrinks.
+          // The mode switch lives in Profile only (phone review 2026-12-06):
+          // one place for a rare choice, and the title gets the whole bar.
           headerTitleAlign: "left",
-          headerTitleContainerStyle: { flex: 1, maxWidth: "100%" },
-          headerRightContainerStyle: { flexGrow: 0, flexBasis: "auto" },
-          headerRight: () => <HeaderModeSwitch />,
         }}
       />
       <Tabs.Screen

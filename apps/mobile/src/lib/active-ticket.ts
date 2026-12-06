@@ -9,7 +9,7 @@ import { useAuth } from "@/lib/auth";
 import { useSavedTickets } from "@/lib/storage";
 
 /**
- * The customer's active tickets for Home's banner and the Queue tab's dot
+ * The customer's active tickets for Home's banner and the Tickets tab's dot
  * (design guide §4.2, §5): the server's list when it has answered, else the
  * tickets saved on this phone (offline, cold start).
  */

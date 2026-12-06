@@ -10,12 +10,13 @@ import {
   Screen,
 } from "@/components/ui";
 import { useMyBusinesses } from "@/lib/api";
-import { categoryLabel, listingBadge } from "@/lib/format";
+import { categoryIcon, categoryLabel, listingBadge } from "@/lib/format";
 import { useAppMode } from "@/lib/mode";
 
 /**
- * Business mode home: the owner's businesses (BIZ-09, BIZ-15). The top
- * app bar with the mode switch is set in `(tabs)/_layout.tsx`.
+ * Business mode home: the owner's businesses (BIZ-09, BIZ-15), each with
+ * its category icon and a badge only when it is not listed or inactive.
+ * The mode switch is in Profile.
  */
 export default function BusinessTab() {
   const router = useRouter();
@@ -59,13 +60,20 @@ export default function BusinessTab() {
             return (
               <ListItem
                 key={b.id}
-                icon="storefront"
+                icon={categoryIcon(b.category)}
                 title={b.name}
                 subtitle={[categoryLabel(b.category), b.address]
                   .filter(Boolean)
                   .join(" · ")}
-                footer={<Badge label={badge.label} tone={badge.tone} />}
-                accessibilityLabel={`${b.name}, ${badge.label}`}
+                // A badge only when something needs attention.
+                footer={
+                  badge ? (
+                    <Badge label={badge.label} tone={badge.tone} />
+                  ) : undefined
+                }
+                accessibilityLabel={
+                  badge ? `${b.name}, ${badge.label}` : b.name
+                }
                 onPress={() =>
                   router.push({
                     pathname: "/business/[id]",

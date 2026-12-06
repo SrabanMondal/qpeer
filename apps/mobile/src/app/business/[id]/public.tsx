@@ -1,83 +1,57 @@
 import {
-  type MapQueue,
+  type BusinessView,
+  type MapBusiness,
   openLook,
   type QueueView,
   statsSummary,
 } from "@qpeer/shared";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { type ReactNode, useState } from "react";
+import { Stack, useLocalSearchParams } from "expo-router";
+import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
-import { PriorityChip } from "@/components/priority-chip";
+import { ProblemCard } from "@/components/problem-card";
 import { StatusLine } from "@/components/status-line";
 import { ThemedText } from "@/components/themed-text";
 import {
   Button,
   ErrorState,
-  Icon,
-  type IconName,
   LoadingState,
   NoteRow,
   Screen,
-  Sheet,
   TimeText,
 } from "@/components/ui";
 import { Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { useBusiness } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
 import { openDirections } from "@/lib/directions";
-import { categoryLabel, formatRupees } from "@/lib/format";
-import { payHref } from "@/lib/pay-flow";
+import { categoryLabel } from "@/lib/format";
+import { OFFLINE_ACTION_TEXT, useOffline } from "@/lib/network";
 import { formatOpening, queueStatusParts } from "@/lib/place-format";
 import { usePlace } from "@/lib/places";
 import { useNow } from "@/lib/queue-format";
-
-/** "within 150 m of the counter" (the walk-in GPS check, JON-04). */
-function radiusText(m: number): string {
-  return `within ${m} m`;
-}
-
-/** The paid ways a queue offers, from the map payload when this phone has it. */
-type Ways = {
-  /** Reserve from home is on (and its price when known). */
-  reserve: { feePaise: number | null } | null;
-  priority: boolean;
-};
-
-function waysOf(q: QueueView, mapQueue: MapQueue | undefined): Ways {
-  const open = q.live?.status === "open";
-  // Older servers don't send the fee: then reserving shows while open, as before.
-  const fee = mapQueue?.reserveFeePaise;
-  const reserve =
-    open && fee !== null ? { feePaise: fee === undefined ? null : fee } : null;
-  const priority =
-    q.priority?.enabled === true &&
-    (mapQueue?.priorityFeePaise === undefined ||
-      mapQueue.priorityFeePaise !== null);
-  return { reserve, priority };
-}
+import {
+  JoinActions,
+  joinPhaseText,
+  radiusHint,
+  useFarAction,
+  useJoinFlow,
+  type Ways,
+  WaysSheet,
+  waysOf,
+} from "@/screens/join-flow";
 
 /**
  * Public business page (MAP-05, design guide §4.5 commerce-light): what it
- * is, where, today's hours, each queue with its wait and Join, the walk-in
- * radius, and the paid ways one tap behind "Reserve or skip the line"
- * (owner decision 2026-11-15). The customer view; owners have
- * `business/[id]` (index).
+ * is, where, today's hours, each queue with its wait and Join, and the paid
+ * ways one tap behind "Reserve or skip the line" (owner decision
+ * 2026-11-15). Join joins right here, in one tap (same GPS check, errors
+ * and paid ways as the join screen, phone review 2026-12-06). The customer
+ * view; owners have `business/[id]` (index).
  */
 export default function PublicBusinessScreen() {
-  const router = useRouter();
-  const theme = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const business = useBusiness(id ?? "");
   const place = usePlace(id ?? "");
-  const now = useNow(true, 30_000);
-  const { user } = useAuth();
-  const guest = !user || user.isAnonymous;
-  // The queue whose "Reserve or skip the line" sheet is (or was last) open;
-  // kept while the sheet slides away.
-  const [sheetFor, setSheetFor] = useState<string | null>(null);
-  const [sheetOpen, setSheetOpen] = useState(false);
 
   if (!business.data) {
     return (
@@ -97,9 +71,62 @@ export default function PublicBusinessScreen() {
     );
   }
 
-  const b = business.data;
+  return (
+    <BusinessPage
+      b={business.data}
+      place={place}
+      refreshing={business.isRefetching}
+      refresh={() => void business.refetch()}
+    />
+  );
+}
+
+/** The paid ways of a business-page queue (map prices; older servers: shown while open). */
+function queueWays(q: QueueView, place: MapBusiness | undefined): Ways {
+  return waysOf(
+    {
+      open: q.live?.status === "open",
+      priorityEnabled: q.priority?.enabled === true,
+    },
+    place?.queues.find((m) => m.id === q.id),
+    true,
+  );
+}
+
+function BusinessPage({
+  b,
+  place,
+  refreshing,
+  refresh,
+}: {
+  b: BusinessView;
+  place: MapBusiness | undefined;
+  refreshing: boolean;
+  refresh: () => void;
+}) {
+  const theme = useTheme();
+  const now = useNow(true, 30_000);
+  const offline = useOffline();
+  // The queue whose "Reserve or skip the line" sheet is (or was last) open;
+  // kept while the sheet slides away.
+  const [sheetFor, setSheetFor] = useState<string | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+
   const queues = b.queues.filter((q) => q.status === "active");
-  const mapQueue = (q: QueueView) => place?.queues.find((m) => m.id === q.id);
+  const radiusOf = (q: QueueView) =>
+    place?.queues.find((m) => m.id === q.id)?.joinRadiusM ?? null;
+  // With one queue its Join is the page's one action, in the pinned bar.
+  const single = queues.length === 1 ? queues[0] : null;
+  const singleOpen = single?.live?.status === "open";
+  const flow = useJoinFlow(single?.id ?? "", { onConflict: refresh });
+  const singleWays = single ? queueWays(single, place) : null;
+  const far = useFarAction({
+    queueId: single?.id ?? "",
+    ways: singleWays,
+    location: b.location,
+    placeName: b.name,
+  });
+
   // B16: the queues decide (same rule as the map pin), the hours inform.
   const open = queues.filter((q) => q.live && q.live.status !== "closed");
   const bizStatus =
@@ -113,48 +140,40 @@ export default function PublicBusinessScreen() {
   const stats = b.stats ?? null;
   const summary = stats ? statsSummary(stats) : null;
   const sheetQueue = queues.find((q) => q.id === sheetFor) ?? null;
-  // With one queue its Join is the page's one action, in the pinned bar.
-  const single = queues.length === 1 ? queues[0] : null;
-  const singleOpen = single?.live?.status === "open";
   // One walk-in radius for the page when every queue has the same one.
-  const radii = new Set(
-    queues
-      .map((q) => mapQueue(q)?.joinRadiusM)
-      .filter((r): r is number => r !== undefined),
-  );
-  const radius =
-    radii.size === 1 && queues.every((q) => mapQueue(q)?.joinRadiusM)
-      ? [...radii][0]
-      : null;
-
-  const join = (q: QueueView) =>
-    router.push({ pathname: "/q/[id]", params: { id: q.id } });
+  const radii = new Set(queues.map(radiusOf));
+  const sameRadius = radii.size === 1;
+  const sharedRadius = sameRadius ? [...radii][0] : null;
+  const openWays = (q: QueueView) => {
+    setSheetFor(q.id);
+    setSheetOpen(true);
+  };
 
   return (
     <Screen
-      refreshing={business.isRefetching}
-      onRefresh={() => {
-        void business.refetch();
-      }}
+      refreshing={refreshing}
+      onRefresh={refresh}
       contentStyle={styles.content}
+      // The walk-in radius is said once, here above Join (phone review
+      // 2026-12-06).
       bottomHint={
         !single
           ? undefined
-          : singleOpen
-            ? radius
-              ? `Join when you're there, ${radiusText(radius)}.`
-              : undefined
-            : single.live?.status === "paused"
-              ? "The queue is paused. Joining opens again when it restarts."
-              : "Joining opens when the queue opens."
+          : (joinPhaseText(flow.phase) ??
+            (offline
+              ? OFFLINE_ACTION_TEXT
+              : singleOpen
+                ? radiusHint(radiusOf(single))
+                : single.live?.status === "paused"
+                  ? "The queue is paused. Joining opens again when it restarts."
+                  : "Joining opens when the queue opens."))
       }
       bottomBar={
         single ? (
-          <Button
-            title="Join"
-            size="large"
-            onPress={() => join(single)}
-            disabled={!singleOpen}
+          <JoinActions
+            flow={flow}
+            far={far}
+            disabled={!singleOpen || offline}
             accessibilityLabel={`Join ${single.name} at ${b.name}`}
           />
         ) : undefined
@@ -223,41 +242,48 @@ export default function PublicBusinessScreen() {
           <ThemedText type="body" themeColor="muted">
             No queue is running here right now. Check again later.
           </ThemedText>
+        ) : single ? (
+          <QueueInfo
+            queue={single}
+            withinHours={b.isOpenNow}
+            now={now}
+            onWays={
+              singleWays && (singleWays.reserve || singleWays.priority)
+                ? () => openWays(single)
+                : undefined
+            }
+          />
         ) : (
           queues.map((q) => {
-            const m = mapQueue(q);
-            const ways = waysOf(q, m);
+            const ways = queueWays(q, place);
             return (
-              <QueueRow
+              <JoinRow
                 key={q.id}
                 queue={q}
+                business={b}
+                ways={ways}
                 withinHours={b.isOpenNow}
                 now={now}
-                radius={radius === null ? (m?.joinRadiusM ?? null) : null}
-                onJoin={single ? undefined : () => join(q)}
+                // Each row says its own radius only when they differ.
+                radius={sameRadius ? null : radiusOf(q)}
+                onConflict={refresh}
                 onWays={
-                  ways.reserve || ways.priority
-                    ? () => {
-                        setSheetFor(q.id);
-                        setSheetOpen(true);
-                      }
-                    : undefined
+                  ways.reserve || ways.priority ? () => openWays(q) : undefined
                 }
               />
             );
           })
         )}
+        {!single && queues.length > 0 && sameRadius ? (
+          <ThemedText type="small" themeColor="muted" style={styles.note}>
+            {radiusHint(sharedRadius)}
+          </ThemedText>
+        ) : null}
       </View>
 
-      <NoteRow
-        icon="my_location"
-        title={
-          radius
-            ? `Walk in and join ${radiusText(radius)}`
-            : "Walk in and join at the place"
-        }
-        message="Your location is checked once when you join. It isn't stored."
-      />
+      {single && flow.problem ? (
+        <ProblemCard problem={flow.problem} onFix={(p) => void flow.fix(p)} />
+      ) : null}
 
       {stats && summary && summary.parts.length > 0 ? (
         <View style={[styles.panel, { backgroundColor: theme.surfaceLow }]}>
@@ -273,50 +299,103 @@ export default function PublicBusinessScreen() {
 
       <WaysSheet
         visible={sheetOpen && sheetQueue !== null}
-        queue={sheetQueue}
-        ways={sheetQueue ? waysOf(sheetQueue, mapQueue(sheetQueue)) : null}
-        guest={guest}
+        queue={
+          sheetQueue
+            ? {
+                id: sheetQueue.id,
+                name: sheetQueue.name,
+                priorityFeePaise: sheetQueue.priority?.enabled
+                  ? sheetQueue.priority.feePaise
+                  : null,
+                soldOut: sheetQueue.live?.priority?.soldOut === true,
+              }
+            : null
+        }
+        ways={sheetQueue ? queueWays(sheetQueue, place) : null}
         onClose={() => setSheetOpen(false)}
-        onReserve={(q) => {
-          setSheetOpen(false);
-          router.push(payHref({ kind: "reservation", queueId: q.id }));
-        }}
-        onPriority={(q) => {
-          setSheetOpen(false);
-          router.push(
-            guest ? "/sign-in" : payHref({ kind: "priority", queueId: q.id }),
-          );
-        }}
       />
     </Screen>
   );
 }
 
-/**
- * One queue (design guide §4.5): its name, the status line with the wait,
- * Join (outlined; the pinned bar holds it on a one-queue page), and the
- * "Reserve or skip the line" link when it has paid ways.
- */
-function QueueRow({
+/** The one queue of a one-queue page: its name, its wait, the paid ways link. */
+function QueueInfo({
   queue: q,
   withinHours,
   now,
-  radius,
-  onJoin,
   onWays,
 }: {
   queue: QueueView;
   withinHours: boolean;
   now: number;
+  onWays?: () => void;
+}) {
+  return (
+    <View style={styles.queue}>
+      <ThemedText type="title">{q.name}</ThemedText>
+      <StatusLine
+        parts={queueStatusParts(q.live, withinHours, now)}
+        type="body"
+      />
+      {onWays ? <WaysLink name={q.name} onPress={onWays} /> : null}
+    </View>
+  );
+}
+
+function WaysLink({ name, onPress }: { name: string; onPress: () => void }) {
+  return (
+    <View style={styles.start}>
+      <Button
+        title="Reserve or skip the line"
+        variant="link"
+        flush
+        onPress={onPress}
+        accessibilityLabel={`Reserve or skip the line in ${name}`}
+      />
+    </View>
+  );
+}
+
+/**
+ * One queue of a several-queue page (design guide §4.5): its name, the
+ * status line with the wait, and Join (outlined), which joins it right
+ * here; what went wrong shows under the row with its way out.
+ */
+function JoinRow({
+  queue: q,
+  business: b,
+  ways,
+  withinHours,
+  now,
+  radius,
+  onConflict,
+  onWays,
+}: {
+  queue: QueueView;
+  business: BusinessView;
+  ways: Ways;
+  withinHours: boolean;
+  now: number;
   /** This queue's own walk-in radius, when queues differ. */
   radius: number | null;
-  onJoin?: () => void;
+  onConflict: () => void;
   onWays?: () => void;
 }) {
   const theme = useTheme();
+  const offline = useOffline();
+  const flow = useJoinFlow(q.id, { onConflict });
+  const far = useFarAction({
+    queueId: q.id,
+    ways,
+    location: b.location,
+    placeName: b.name,
+  });
   const open = q.live?.status === "open";
+  const phase = joinPhaseText(flow.phase);
   return (
-    <View style={[styles.queue, { borderBottomColor: theme.outline }]}>
+    <View
+      style={[styles.queue, styles.row, { borderBottomColor: theme.outline }]}
+    >
       <View style={styles.queueTop}>
         <View style={styles.flex}>
           <ThemedText type="title">{q.name}</ThemedText>
@@ -326,162 +405,43 @@ function QueueRow({
           />
           {radius ? (
             <ThemedText type="small" themeColor="muted">
-              {`Walk in and join ${radiusText(radius)}`}
+              {`Join when you're there, within ${radius} m.`}
             </ThemedText>
           ) : null}
         </View>
-        {onJoin && open ? (
-          <Button
-            title="Join"
-            variant="outlined"
-            onPress={onJoin}
+        {open && !flow.problem?.tooFar ? (
+          <JoinActions
+            flow={flow}
+            far={far}
+            inRow
+            disabled={offline}
             accessibilityLabel={`Join ${q.name}`}
           />
         ) : null}
       </View>
-      <PriorityChip priority={q.priority} />
-      {onWays ? (
-        <View style={styles.start}>
-          <Button
-            title="Reserve or skip the line"
-            variant="link"
-            onPress={onWays}
-            accessibilityLabel={`Reserve or skip the line in ${q.name}`}
-          />
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
-/** One way in, in the sheet: icon, bold name and price, plain words, an action. */
-function Way({
-  icon,
-  title,
-  text,
-  children,
-}: {
-  icon: IconName;
-  title: string;
-  text: string;
-  children?: ReactNode;
-}) {
-  const theme = useTheme();
-  return (
-    <View style={[styles.way, { borderTopColor: theme.outline }]}>
-      <Icon name={icon} size={22} color="muted" />
-      <View style={styles.wayText}>
-        <ThemedText type="bodyStrong">{title}</ThemedText>
-        <ThemedText type="body" themeColor="muted">
-          {text}
+      {phase ? (
+        <ThemedText
+          type="small"
+          themeColor="muted"
+          accessibilityLiveRegion="polite"
+        >
+          {phase}
         </ThemedText>
-        {children}
-      </View>
-    </View>
-  );
-}
-
-/**
- * The paid ways in, one tap behind "Reserve or skip the line" (owner
- * decision 2026-11-15): walking in (free), Reserve from home and the
- * Priority Pass with their prices and availability. Prices and refund rules
- * show again on the pay screen before any payment.
- */
-function WaysSheet({
-  visible,
-  queue: q,
-  ways,
-  guest,
-  onClose,
-  onReserve,
-  onPriority,
-}: {
-  visible: boolean;
-  queue: QueueView | null;
-  ways: Ways | null;
-  guest: boolean;
-  onClose: () => void;
-  onReserve: (q: QueueView) => void;
-  onPriority: (q: QueueView) => void;
-}) {
-  const priority = ways?.priority && q?.priority?.enabled ? q.priority : null;
-  const soldOut = q?.live?.priority?.soldOut === true;
-  const reserveFee = ways?.reserve?.feePaise ?? null;
-  return (
-    <Sheet
-      visible={visible}
-      onDismiss={onClose}
-      title="Reserve or skip the line"
-    >
-      {q && ways ? (
-        <View>
-          <ThemedText type="body" themeColor="muted" style={styles.sheetSub}>
-            {q.name}
-          </ThemedText>
-          <Way
-            icon="directions_walk"
-            title="Walk in · free"
-            text="Go there and tap Join, or scan the QR code at the counter. Qpeer checks once that you're there."
-          />
-          {ways.reserve ? (
-            <Way
-              icon="event_available"
-              title={
-                reserveFee !== null
-                  ? `Reserve from home · ${formatRupees(reserveFee)}`
-                  : "Reserve from home"
-              }
-              text="Hold a place now and come when we alert you. You see the refund rules before you pay."
-            >
-              <View style={styles.wayAction}>
-                <Button
-                  title={
-                    reserveFee !== null
-                      ? `Reserve · ${formatRupees(reserveFee)}`
-                      : "Reserve from home"
-                  }
-                  variant="outlined"
-                  onPress={() => onReserve(q)}
-                  accessibilityLabel={`Reserve a place in ${q.name} from home`}
-                  needsNetwork
-                />
-              </View>
-            </Way>
-          ) : null}
-          {priority ? (
-            <Way
-              icon="bolt"
-              title={`Priority Pass · ${formatRupees(priority.feePaise)}`}
-              text={`Be called sooner: the staff call 1 pass holder for every ${priority.perRegular} regular ${priority.perRegular === 1 ? "customer" : "customers"}.`}
-            >
-              <View style={styles.wayAction}>
-                {soldOut ? (
-                  <ThemedText type="bodyStrong" themeColor="muted">
-                    Sold out for today
-                  </ThemedText>
-                ) : (
-                  <Button
-                    title={
-                      guest
-                        ? "Sign in to buy a Priority Pass"
-                        : `Buy Priority Pass · ${formatRupees(priority.feePaise)}`
-                    }
-                    variant="outlined"
-                    onPress={() => onPriority(q)}
-                    needsNetwork
-                  />
-                )}
-              </View>
-            </Way>
-          ) : null}
-          {guest ? (
-            <ThemedText type="small" themeColor="muted" style={styles.sheetSub}>
-              Reserving and Priority Passes need a phone or Google sign-in.
-            </ThemedText>
-          ) : null}
-        </View>
       ) : null}
-    </Sheet>
+      {flow.problem ? (
+        <ProblemCard problem={flow.problem} onFix={(p) => void flow.fix(p)} />
+      ) : null}
+      {open && flow.problem?.tooFar ? (
+        <JoinActions
+          flow={flow}
+          far={far}
+          inRow
+          disabled={offline}
+          accessibilityLabel={`Join ${q.name}`}
+        />
+      ) : null}
+      {onWays ? <WaysLink name={q.name} onPress={onWays} /> : null}
+    </View>
   );
 }
 
@@ -496,9 +456,10 @@ const styles = StyleSheet.create({
   facts: { gap: Spacing.twoHalf },
   start: { alignItems: "flex-start" },
   overline: { marginBottom: Spacing.one },
+  note: { marginTop: Spacing.twoHalf },
   flex: { flex: 1, minWidth: 0, gap: Spacing.half },
-  queue: {
-    gap: Spacing.two,
+  queue: { gap: Spacing.two },
+  row: {
     paddingVertical: Spacing.three,
     borderBottomWidth: 1,
   },
@@ -512,14 +473,4 @@ const styles = StyleSheet.create({
     padding: Spacing.three,
     gap: Spacing.one,
   },
-  sheetSub: { marginBottom: Spacing.two },
-  way: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 14,
-    paddingVertical: Spacing.three,
-    borderTopWidth: 1,
-  },
-  wayText: { flex: 1, minWidth: 0, gap: Spacing.half },
-  wayAction: { alignItems: "flex-start", marginTop: Spacing.two },
 });

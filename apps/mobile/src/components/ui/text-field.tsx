@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { StyleSheet, TextInput, type TextInputProps, View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import { Icon } from "@/components/ui/icon";
+import { SurfaceContext } from "@/components/ui/surface-context";
 import {
   DISABLED_ALPHA,
   Radius,
@@ -21,7 +22,8 @@ type TextFieldProps = Omit<TextInputProps, "style"> & {
   hint?: string;
   /**
    * The colour behind the field, so the label on the border cuts the line
-   * cleanly. Default `surface`.
+   * cleanly. Default: the container's (`SurfaceContext`: `surface` on
+   * screens, `surfaceLow` in sheets).
    */
   background?: ThemeColor;
 };
@@ -44,10 +46,12 @@ export function TextField({
   onBlur,
   maxLength,
   value,
-  background = "surface",
+  background: backgroundProp,
   ...input
 }: TextFieldProps) {
   const theme = useTheme();
+  const container = useContext(SurfaceContext);
+  const background = backgroundProp ?? container;
   const [focused, setFocused] = useState(false);
   const strong = focused || Boolean(error);
   const borderColor = error

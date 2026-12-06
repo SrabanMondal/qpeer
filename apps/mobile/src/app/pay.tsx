@@ -424,7 +424,7 @@ export default function PayScreen() {
               </ThemedText>
               <ThemedText type="body">
                 Razorpay took the payment and Qpeer is still confirming it. Your
-                ticket appears in the Queue tab as soon as it is confirmed. If
+                ticket appears in the Tickets tab as soon as it is confirmed. If
                 no ticket can be made, the full fee is refunded automatically.
               </ThemedText>
               <Button

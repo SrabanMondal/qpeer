@@ -316,7 +316,7 @@ export function SearchScreen() {
     content = (
       <Message
         title="Search needs internet the first time"
-        text="Places near you show here once you've been online. Your tickets are on the Queue tab."
+        text="Places near you show here once you've been online. Your tickets are on the Tickets tab."
       />
     );
   } else if (places.failed) {

@@ -102,6 +102,12 @@ type ButtonProps = {
    * and says why (title "… (offline)", spoken hint `OFFLINE_ACTION_TEXT`).
    */
   needsNetwork?: boolean;
+  /**
+   * A text-only button at the start of a column: its text lines up with
+   * the side margin like the text around it, and the touch area and ripple
+   * reach into the margin.
+   */
+  flush?: boolean;
 };
 
 /** A pill button with ripple, busy and disabled states. */
@@ -116,6 +122,7 @@ export function Button({
   accessibilityLabel,
   style,
   needsNetwork = false,
+  flush = false,
 }: ButtonProps) {
   const theme = useTheme();
   const look = LOOK[variant];
@@ -147,6 +154,7 @@ export function Button({
           ? { borderWidth: 1.5, borderColor: theme[look.border] }
           : null,
         off ? { opacity: DISABLED_ALPHA } : null,
+        flush && !boxed ? { marginLeft: -Spacing.twoHalf } : null,
         style,
       ]}
     >

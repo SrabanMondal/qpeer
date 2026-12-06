@@ -1,8 +1,7 @@
 import type { MarkerStatus } from "@qpeer/shared";
 import { StyleSheet, Text, View } from "react-native";
 
-import { Elevation, Radius, Spacing, Type } from "@/constants/theme";
-import { useTheme } from "@/hooks/use-theme";
+import { Colors, Elevation, Radius, Spacing, Type } from "@/constants/theme";
 
 /** How a pin is drawn: open (white), dim (paused or closed), or selected (ink). */
 export type PillKind = "open" | "paused" | "closed" | "selected";
@@ -24,14 +23,16 @@ const TAIL = 7;
 const SHADOW_ROOM = 4;
 
 /**
- * A map pin (design guide §3): a white pill with a soft shadow ("3 · ~15
+ * A map pin (design guide §3): a white pill with a soft shadow ("~15
  * min", "No wait"); paused and closed ones dim (`surfaceLow`, muted text,
  * an outline; paused with a pause mark); the selected one inverted (ink
  * pill, a size up). A tail points at the place. Drawn by Mapbox as an
  * image, so it has no touch handling of its own.
  */
 export function MapPill({ kind, label }: { kind: PillKind; label: string }) {
-  const theme = useTheme();
+  // The light pill in both themes (owner 2026-12-06: dark pills sank into
+  // the dark map); selected is the light theme's ink pill.
+  const theme = Colors.light;
   const selected = kind === "selected";
   const dim = kind === "paused" || kind === "closed";
   const face = selected ? theme.action : dim ? theme.surfaceLow : theme.surface;

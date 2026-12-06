@@ -33,7 +33,7 @@ const light = {
   /** Only "you", "your turn", "done", "go". */
   you: "#0A7D4F",
   onYou: "#FFFFFF",
-  /** Near-the-front and consequence panels. */
+  /** Near-the-front panels ("you" moments; consequence panels are `surfaceLow`). */
   youSoft: "#E3F3EB",
   /** Head of the green "you" figure in the line. */
   youDeep: "#06573A",
