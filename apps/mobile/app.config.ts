@@ -90,7 +90,15 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         recordAudioAndroid: false,
       },
     ],
-    "expo-notifications",
+    // Small status-bar/shade icon: white three-people mark on transparent
+    // (Android uses only its alpha); tinted with the `you` green.
+    [
+      "expo-notifications",
+      {
+        icon: "./assets/images/notification-icon.png",
+        color: "#0A7D4F",
+      },
+    ],
     // Save the queue QR code to the gallery (write only; photos only).
     [
       "expo-media-library",
