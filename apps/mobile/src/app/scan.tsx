@@ -19,7 +19,7 @@ import { Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { parseJoinCode } from "@/lib/join-link";
 
-/** How long the "not a Qpeer code" message stays before scanning again. */
+/** How long the "not a QPeer code" message stays before scanning again. */
 const BAD_CODE_PAUSE_MS = 2500;
 
 /**
@@ -83,8 +83,8 @@ export default function ScanScreen() {
           title="Allow the camera to scan"
           message={
             permission.canAskAgain
-              ? "Qpeer uses the camera only to read the queue's QR code at the counter. Nothing is recorded."
-              : "Camera access is turned off for Qpeer. Open Settings → Permissions → Camera and choose Allow, then come back."
+              ? "QPeer uses the camera only to read the queue's QR code at the counter. Nothing is recorded."
+              : "Camera access is turned off for QPeer. Open Settings → Permissions → Camera and choose Allow, then come back."
           }
           action={
             permission.canAskAgain ? (
@@ -108,7 +108,7 @@ export default function ScanScreen() {
         />
         <ThemedText type="small" themeColor="muted">
           You can also scan the code with your phone's camera app: it opens
-          Qpeer on the join screen.
+          QPeer on the join screen.
         </ThemedText>
       </Screen>
     );
@@ -128,7 +128,7 @@ export default function ScanScreen() {
       </View>
       {badCode ? (
         <AlertRow
-          title="This isn't a Qpeer queue code."
+          title="This isn't a QPeer queue code."
           message="Scan the QR code shown at the business counter."
         />
       ) : (

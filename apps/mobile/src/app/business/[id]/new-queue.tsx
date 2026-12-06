@@ -285,7 +285,7 @@ function NewQueueFlow({
         <StepHeader
           step={2}
           question="How long does one person take?"
-          sub="A guess is fine. Qpeer uses it for wait times until it has learned your real pace."
+          sub="A guess is fine. QPeer uses it for wait times until it has learned your real pace."
         />
         <TimeOptions
           minutes={minutes}

@@ -296,7 +296,7 @@ export default function TicketScreen() {
         pct >= 100
           ? `You get the full fee back. Your place (${ticketTitle(t)}) is given up. This can't be undone.`
           : pct > 0
-            ? `You get ${pct}% of the fee back. The rest is kept by the business and Qpeer. This can't be undone.`
+            ? `You get ${pct}% of the fee back. The rest is kept by the business and QPeer. This can't be undone.`
             : `No refund: ${
                 booked
                   ? "this pass can no longer be refunded"
@@ -737,7 +737,7 @@ export default function TicketScreen() {
         title="Let alerts arrive on time"
       >
         <ThemedText type="body">
-          Allow Qpeer to run in the background. In the list, find Qpeer and
+          Allow QPeer to run in the background. In the list, find QPeer and
           choose "Don't optimise" (or "Not optimised").
         </ThemedText>
         <Button

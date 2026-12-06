@@ -44,10 +44,10 @@ export function locationProblemView(p: LocationProblem): JoinProblem {
     case "denied":
       return {
         title: "Location permission needed",
-        message: `Qpeer checks once that you are at the business before you join as a walk-in. Your location is not stored. ${
+        message: `QPeer checks once that you are at the business before you join as a walk-in. Your location is not stored. ${
           p.canAskAgain
             ? "Tap Try again and choose Allow."
-            : "Turn on location permission for Qpeer in Settings."
+            : "Turn on location permission for QPeer in Settings."
         } ${ASK_STAFF}`,
         fix: p.canAskAgain ? "retry" : "open_settings",
       };
@@ -55,7 +55,7 @@ export function locationProblemView(p: LocationProblem): JoinProblem {
       return {
         title: "Your phone's location is off",
         message:
-          "Turn on location so Qpeer can check you are at the business. You can turn it off again after joining.",
+          "Turn on location so QPeer can check you are at the business. You can turn it off again after joining.",
         fix: "turn_on_location",
       };
     default:

@@ -158,7 +158,7 @@ export default function PayScreen() {
       setPhase({
         kind: "not_paid",
         message:
-          "Payments are not available in this version of the app. Update Qpeer and try again. You were not charged.",
+          "Payments are not available in this version of the app. Update QPeer and try again. You were not charged.",
       });
       return;
     }
@@ -258,7 +258,7 @@ export default function PayScreen() {
             <ThemedText type="small" themeColor="muted" style={styles.centre}>
               {phase.kind === "confirming"
                 ? "Keep this screen open for a few seconds."
-                : "Paid through Razorpay (test mode: no real money). Qpeer never sees your card or UPI details."}
+                : "Paid through Razorpay (test mode: no real money). QPeer never sees your card or UPI details."}
             </ThemedText>
             <Button
               title={
@@ -423,7 +423,7 @@ export default function PayScreen() {
                 Payment received, still confirming
               </ThemedText>
               <ThemedText type="body">
-                Razorpay took the payment and Qpeer is still confirming it. Your
+                Razorpay took the payment and QPeer is still confirming it. Your
                 ticket appears in the Tickets tab as soon as it is confirmed. If
                 no ticket can be made, the full fee is refunded automatically.
               </ThemedText>

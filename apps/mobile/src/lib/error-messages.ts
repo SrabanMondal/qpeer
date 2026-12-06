@@ -46,7 +46,7 @@ const CLIENT_MESSAGES: Record<string, string> = {
   invalid_response: "The server sent an unexpected response. Try again.",
   no_device_id: "Priority Passes can only be bought on an Android phone.",
   payment_unavailable:
-    "Payments are not available in this version of the app. Update Qpeer and try again.",
+    "Payments are not available in this version of the app. Update QPeer and try again.",
   payment_dismissed: "Payment not completed. You were not charged.",
   payment_failed: "The payment did not go through. You were not charged.",
 };
