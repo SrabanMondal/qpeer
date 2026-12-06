@@ -201,7 +201,8 @@ Columns are listed in logical order; every table also has `created_at` / `update
 | `ledger_entries` | id, payment_id, business_id, kind (`capture`/`refund`/`forfeit`/`business_share`/`platform_share`), amount_paise, at | idx(business_id, at), idx(payment_id) — **append-only** | 4 |
 | `webhook_events` | id (Razorpay event id), type, received_at, processed_at | pk(id) — dedupe | 4 |
 | `analytics_hourly` | queue_id, business_id, hour_start (IST hour, epoch ms), joins, leaves, served, no_shows, cancels, sum_wait_ms, waits, sum_interval_ms, intervals, eta_hits, eta_total | pk(queue_id, hour_start), idx(business_id, hour_start) | 2 (written), 5 (read) |
-| `ratings` *(x)* | id, token_id, business_id, queue_id, user_id, lane (`regular`/`priority`), experience_stars (0–5), service_stars (0–5), created_at. Replaces the older `reviews` (stars + text) row, superseded 2026-10-18. | unique(token_id), idx(business_id, created_at) | 6 |
+| `ratings` | id, token_id, business_id, queue_id, user_id, lane (`regular`/`priority`), experience (1–5), service (1–5), created_at, reply_text, reply_at, reply_by (the owner's one public reply; writing again replaces it). Replaces the older `reviews` (stars + text) row, superseded 2026-10-18. Migration `0009_step6_ratings`. | unique(token_id), idx(business_id, created_at) | 6 |
+| `rating_summary` | business_id, lane, count, experience_sum, service_sum, updated_at — +1 in the same batch as each rating; rebuilt from `ratings` (last 90 days) by the daily cron. The map and the business page read it instead of aggregating `ratings`. | pk(business_id, lane) | 6 |
 
 **Settings JSON** (`queues.settings_json`, validated by a shared zod schema with defaults): `joinRadiusM` 150, `walkinQuotaPct` 50, `reservationFeePaise` 2000, Priority Pass (2026-10-18, all business-set, no platform limits): `priorityEnabled` false, `priorityFeePaise` 10000 (pass and upgrade price), `priorityPerRegular` N (whole number ≥ 1; the form prefills 2 when switched on; replaces the old "0 = off"), `priorityDailyCap` null (no cap), `priorityValidityMin` 0 (= today; else hours to days), `priorityCancelRefundPct` 50, `upgradeMinSavingMin` 5; `businessSharePct` 70, `graceMinutes` 10, missed-turn rejoin (R1, decided 2026-10-18): `rejoinDelayMin` 15 (penalty in minutes of service, turned into people at rejoin time, §9.4), `lateWindowMin` 15 (null = no limit; "I'm here" after the window → end of the line); `cancelWindowMin` 15, `counters` 1, `maxSize` 300, `serviceMinutesHint` 5, `triageDailyCap` 5, `paidPerUserCap` 2 (retired 2026-10-30, INC-065: still accepted and stored, never read; one active ticket per person per queue applies to paid reservations), `ticketValidityMin` 0 (C4: 0 = until the queue closes; else 1 h … 7 days from joining, presets 1 h, 2 h, 4 h, 8 h, 1 day, 2 days, 7 days in the app; max 10 080). Changing settings increments `settings_version`; the QueueDO receives the new settings and applies them to **new** tokens only (a token's `expires_at` is fixed at join).
 
@@ -242,6 +243,7 @@ A **session** is one open→close cycle (normally one day). Opening a queue star
 | `intervals` | recent Next-to-Next intervals (last ~50) for the median used in outlier capping |
 | `outbox` | id, kind (`d1_write` / `push`), payload JSON, attempts, nextAttemptAt |
 | `hourly` | counters for the current IST hour (flushed through the outbox) |
+| `claim_fails` | user_id, at — wrong claim tries (EXT-01, Step 6, schema v6); rows older than 10 min are pruned on the next try |
 
 ### 9.3 Token states
 
@@ -312,6 +314,8 @@ Terminal: `SERVED`, `EXPIRED`, `LEFT`, `CANCELLED`. A token is **active** while 
 | `rejoin(tokenId, userId)` | "I'm here" after MISSED (Step 4) | Worker runs the GPS check first. Once per ticket; fails `invalid_state` otherwise. |
 | `leave(tokenId, userId)` / `cancel(tokenId, userId)` | Customer actions | `cancel` returns whether a refund applies (inside cancel window) |
 | `insertTriage()` | Free staff-only triage token | Daily cap |
+| `addPerson(name)` | Staff "Add a person": a regular ticket with no account | Same refusals as a walk-in |
+| `claim({ series, number, checkCode }, userId)` | EXT-01 (Step 6): an unowned staff-made ticket of this session gets an owner | 5 wrong tries per user in 10 min → `rate_limited`; `already_claimed`, `invalid_state` (ended), `already_in_queue`; a claimed ticket counts as the user's one free ticket here |
 | `getToken(tokenId)` / `getState()` | Read live state | Used by token screen and console |
 | `fetch(request)` | WebSocket upgrade for live updates | Hibernation API |
 
@@ -497,7 +501,8 @@ Partial refunds are whole paise: the outbox's `refund_paise = CAST((amount_paise
 - `GET /v1/map?minLat&minLng&maxLat&maxLng[&category][&openNow=1][&limit]` (any signed-in user) → **one** D1 statement (`modules/map/service.ts`): a CTE picks listed businesses (status `active`, has pin, ≥ 1 active queue) inside the box through `idx(status, lat, lng)`, nearest to the box centre first, `limit + 1` rows; the outer select joins their active queues and `queue_snapshots`. `limit` defaults to 200 (max 300); `truncated: true` tells the app to zoom in. Each box side may be at most 1.5° (else 400 `invalid_input`). `openNow` is evaluated in SQL with **the same rule as the badge** (B16, INC-043): some active queue's snapshot is open and not paused, whatever the hours; so the limit applies after the filter. `isOpenNow` in responses still reports the hours (information only); the app shows "Open (after usual hours)" when a queue is open outside them (shared `openLook`). `GET /v1/queues/:id` adds `business.isOpenNow` and `business.todayHours` for the join screen. Response `MapResponse { items: MapBusiness[], truncated, serverTime }`; no user-specific data. The request log records the path only, never the box.
 - Business detail `GET /v1/businesses/:id` → profile + queues with snapshots + `isOpenNow` + `todayHours` + `stats` (MAP-05: `servedCount`, `avgWaitMs` = Σwait/waits, `avgServiceMs` = Σinterval/intervals, `etaAccuracyPct` = eta_hits/eta_total, over the last 28 days of `analytics_hourly`; each average null below 20 samples). **MAP-06 visibility:** members always get `stats`; non-members get it once the business has been listed for 14 days (`businesses.first_listed_at`) or when the owner set `publicStats` (`PATCH /v1/businesses/:id { publicStats }`), otherwise `stats: null`.
 - `GET /v1/queues/:id` exposes `joinRadiusM` to everyone (the only public queue setting). Step 4 adds the public Priority Pass fields: `priority: { enabled, perRegular, feePaise, soldOut }` for the "Priority lane on · 1 in N" label.
-- **Ratings (decided 2026-10-18, Step 6 extra).** `POST /v1/tokens/:id/rating { experience: 0–5, service: 0–5 }` (owner of a `SERVED` token, once per token: `unique(token_id)`; the row stores the ticket's lane). Map items, the business card and `GET /v1/businesses/:id` carry `rating`, split by lane (RT1, decided 2026-10-18): `{ regular: { experienceAvg, serviceAvg, count }, priority: { … } }`. A lane's averages are null until it has at least 5 ratings (RT2). Stars only, no text. The business cannot delete ratings; it can reply in public (RT2; the reply fields on the row are a Step 6 detail) — §23.
+- **Ratings (decided 2026-10-18, built in Step 6, 2026-12-06).** `POST /v1/tokens/:id/rating { experience: 1–5, service: 1–5 }` → 201 `{ rating }` (owner of a `SERVED` token, guests included; within 3 days of being served; once per token: `unique(token_id)` → 409 `already_rated`; not served or too late → 409 `invalid_state`; someone else's ticket → 404). The row stores the ticket's lane (`priority` for Priority Pass and upgraded tickets, else `regular`). When D1 hasn't caught up with the call yet, the Worker asks the QueueDO for the token's state. `GET /v1/tokens/:id` adds `rating: { given, rateUntil }` for the owner of a served ticket; `GET /v1/me/tokens` adds `rateUntil` and `rated`. **Numbers:** over the last 90 days, from `rating_summary`. Map items carry `rating: { experienceAvg, count } | null` = regular customers' experience only (the one number on map rows, Home rows and search results). `GET /v1/businesses/:id` carries `ratings: { windowDays, regular, priority, replies }` (RT1 split; a lane is null until it has 5 ratings, RT2; `replies` = the newest 3 ratings with a business reply, no rater). Stars only, no text. **Business side:** `GET /v1/businesses/:id/ratings` (owner and staff) → every lane's count (averages still need 5) + the newest 20 ratings + `canReply` (owner only); `POST /v1/ratings/:id/reply { text ≤ 280 }` (owner; staff 403, others 404). There is no delete — §23.
+- **Claim code (EXT-01, decided 2026-12-06, Step 6).** `POST /v1/queues/:id/claim { number: "7" | "#7" | "T2", checkCode }` (registered users; guests 403 `registration_required`, as for a Priority Pass) → `{ token }` with its signed ticket. The QueueDO looks up the number in the current session: an active **staff-made** ticket with no owner and the same check code gets `user_id` = the caller (same place in the line; alerts go to the caller's devices from now on; the D1 row's `user_id` is filled once by the outbox upsert, never replaced). Wrong number or code → 404 with `details.triesLeft`; 5 wrong tries per person per queue in 10 min (DO table `claim_fails`, storage schema v6) → 429 `rate_limited` with `details.retryAt` (counted even for the right code then). Already on a phone (or a phone ticket) → 409 `already_claimed`; ended → 409 `invalid_state`; the caller already holds a ticket here → 409 `already_in_queue`. The same person claiming again gets the ticket again. The check code itself is unchanged: it still works at the counter (staff rejoin, ticket check).
 - Snapshots are at most ~30 s old (MAP-02); the app polls the visible area every 30 s while the map is visible.
 - Geohash is stored for later (clustering on the server, larger areas); v1 uses the bounding box only.
 - Dev only: `POST /v1/dev/seed-map` / `POST /v1/dev/unseed-map` (registered user; 404 unless `ENVIRONMENT` is `local` or `dev`) create/delete 8 "Demo · " businesses (11 queues) around Jammu, owned by the fixed user `seed-map-owner`, ids prefixed `5eed0000-` (queues `5eed0001-`). Seeding is idempotent, opens every queue and tops each up to a few triage tokens so the map shows waiting counts.
@@ -518,7 +523,7 @@ Partial refunds are whole paise: the outbox's `refund_paise = CAST((amount_paise
 |---|---|
 | every 15 min (`*/15 * * * *`) | `auto_close` (B20): hand open queues their hours, close overdue sessions (safety net for the DO alarm, §9.1); `expire_orders`: unpaid orders past 30 min → `expired`; `recover_orders` (G3, §10.4): confirm paid orders of the last 2 h whose webhook was lost (≤ 15 per run) and captured payments without a ticket; `refunds`: make the Razorpay refunds of `refund_due` payments whose backoff is over (≤ 40 per run) |
 | hourly | check Expo push receipts; prune dead push tokens |
-| daily 03:00 IST (`30 21 * * *`) | `reconcile` (§10.4): expire orders, retry captured-without-token, compare Razorpay's captured payments of the last day, due refunds, flag paid tokens without a payment; delete `webhook_events` older than 30 days |
+| daily 03:00 IST (`30 21 * * *`) | `reconcile` (§10.4): expire orders, retry captured-without-token, compare Razorpay's captured payments of the last day, due refunds, flag paid tokens without a payment; delete `webhook_events` older than 30 days. `rating_summary` (Step 6): rebuild the summary from the ratings of the last 90 days (one batch; ~2 writes per business and lane with ratings) |
 
 Each env registers only the quarter-hour trigger; it also runs the hourly jobs at minute 0 and the daily jobs at 21:30 UTC, in the same invocation (INC-056).
 
@@ -639,7 +644,9 @@ A separate `loadtest` Worker + D1 is driven by a Node simulator (`scripts/loadte
 | Tokens | `GET /v1/tokens/:id` · `POST /v1/tokens/:id/leave` · `POST /v1/tokens/:id/cancel` | A (owner of token) | TOK-01, TOK-05 |
 | Tokens | `POST /v1/tokens/:id/rejoin` · `POST /v1/tokens/:id/checkin` `{ lat, lng, accuracy, mocked }` | A (owner of token) | QUE-23, PRI-03 (Step 4) |
 | Tokens | `POST /v1/tokens/:id/upgrade` `{ deviceHash }` → Razorpay order | R (owner of token) | PRI-05 (Step 4) |
-| Tokens | `POST /v1/tokens/:id/rating` `{ experience, service }` | A (owner of a served token) | RAT-01 (Step 6) |
+| Tokens | `POST /v1/tokens/:id/rating` `{ experience, service }` (1–5 each) | A (owner of a served token) | RAT-01, RAT-03 (Step 6) |
+| Claim | `POST /v1/queues/:id/claim` `{ number, checkCode }` → `{ token }` | R | EXT-01 (Step 6) |
+| Ratings | `GET /v1/businesses/:id/ratings` · `POST /v1/ratings/:id/reply` `{ text }` | S (read) · O (reply) | RAT-02, RAT-05 (Step 6) |
 | Live | `GET /v1/queues/:id/live` (WebSocket) | A | TOK-02 |
 | Map | `GET /v1/map?minLat&minLng&maxLat&maxLng[&category][&openNow=1][&limit]` | A | MAP-01–04, NFR-04 |
 | Payments | `POST /v1/queues/:id/orders` `{ kind: reservation\|priority, deviceHash? }` · `POST /v1/payments/verify` · `GET /v1/me/payments` | R | PAY-01–05, PAY-11, PRI-02 |
@@ -819,12 +826,30 @@ Replaces the older `reviews` idea (one per served token within 7 days, stars + t
 | Question | Decision |
 |---|---|
 | Who rates | Every SERVED customer, in the app. |
-| What | Two ratings, 0–5 stars each: customer experience and service quality. |
+| What | Two ratings, 1–5 stars each (0–5 until Step 6; see below): customer experience and service quality. |
 | Where shown | Map, business card, business page (where people choose a queue). |
 | Why | Completes the fairness loop: a business that favours priority too much gets rated low by regulars and loses customers. |
 | Data | `ratings` table (§8), `POST /v1/tokens/:id/rating` (§12). The lane is stored per rating. Stars only, no text. |
 | RT1 Split by lane (decided 2026-10-18) | Show "Regular customers 2.1★ · Priority customers 4.8★" next to "Priority lane on · 1 in N", so a blended average can't hide unfairness. |
 | RT2 Integrity (decided 2026-10-18) | Only a served ticket can rate, once per ticket. Ratings shown only after at least 5 ratings (counted per lane, since RT1 shows lanes apart). The business cannot delete ratings but can reply publicly. |
+
+### Decided 2026-12-06 (owner) and built in Step 6 (branch `feat/step6-claim-ratings`) — claim code and ratings
+
+Owner decisions: the claim code is the staff slip's check code; ratings stars only (no tags), asked ride-app style on the Done screen, a "Rate your visit" card on Home and the past ticket for 3 days; map and cards show one number (regular customers' experience); the business page the full split. Calls made while building (owner may revisit):
+
+| Question | Call | Why |
+|---|---|---|
+| Star range | 1–5; the server rejects 0 | A star rating needs at least one star; "0" can't be tapped and would only drag averages down by mistake. |
+| Rating window | Last 90 days (`RATING_WINDOW_DAYS`) | Honest and current: an old bad month doesn't stick forever, a business can't coast on old praise. |
+| Aggregates | `rating_summary` table, +1 per rating in the same batch, rebuilt daily over 90 days | Ratings are written rarely, the map is read all the time: one summary row per business/lane read by the map costs far fewer D1 reads than aggregating `ratings` per map request, for one extra write per rating (~2 writes per business/lane/day for the rebuild). |
+| Rate window | 3 days after serving, server-enforced | Same as the "Rate your visit" card; keeps ratings about a remembered visit. |
+| Change a rating | No (v1) | Simple and unambiguous; a short edit window can come later if people ask. |
+| Replies | One public reply per rating, owner only, replaceable, shown as "Replies from the business" (newest 3, with the visit's stars and date) on the business page; written in Insights | There is no rating text to reply under, so the reply carries its context ("To a 2★ visit · 3 Dec"). Insights is the calmer place: the owner reads the numbers and replies there. Staff see but can't reply (like earnings). |
+| Public numbers from the start | Ratings are public as soon as a lane has 5, independent of the 14-day stats rule (MAP-06) | The 5-per-lane rule already protects small samples. |
+| Claim: code after claiming | Unchanged; it stays the check code at the counter. Single use = the ticket has an owner. | Slip and phone keep agreeing; staff rejoin by number + code still works. |
+| Claim: wrong tries | 5 per person per queue per 10 min, stored in the QueueDO (`claim_fails`) | Codes are 4 of 31 characters (~920k); a few tries can't find one, and the DO is the queue's single writer (no D1 writes). |
+| Claim: who | Registered users only (guests sign in first) | The ticket becomes the account's, like a Priority Pass. |
+| Haptic tick | RN `Vibration.vibrate(10)` + `android.permission.VIBRATE` | `expo-haptics` is not installed (no network installs); needs a native rebuild. |
 
 ### Built in Step 4 (2026-10-29, branch `feat/step4-backend`) — engine details and readings to confirm
 
