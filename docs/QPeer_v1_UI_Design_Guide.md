@@ -57,7 +57,7 @@ Black, white and grey carry the app. Colour has one meaning each.
 | `outline` | `#D5D8DC` | `#33373B` | Dividers, outlined buttons and chips |
 | `action` / `onAction` | `#111315` / `#FFFFFF` | `#ECEDEE` / `#0F1011` | The one primary button per state ("ink pill"); selected chips (inverted) |
 | `you` / `onYou` | `#0A7D4F` / `#FFFFFF` | `#4FC48D` / `#00210F` | **Only** "you", "your turn", "done", "go" (Resume, Open queue, Open queue now) |
-| `youSoft` | `#E3F3EB` | `#12301F` | Near-the-front and consequence panels |
+| `youSoft` | `#E3F3EB` | `#12301F` | Near-the-front panels (consequence panels are `surfaceLow`: green is only you/done/go) |
 | `youDeep` | `#06573A` | `#2B8A5C` | Head of the green "you" figure |
 | `paused` / `pausedSoft` | `#8A5300` / `#FFF1DA` | `#F2B544` / `#33240A` | Paused, missed-turn alert rows |
 | `error` / `errorSoft` | `#B3261E` / `#FCE8E6` | `#FF9C8F` / `#3B1512` | Leave, Didn't come, Close for the day, field errors |
@@ -124,7 +124,7 @@ Material standard springs, quiet. Moments that move: the line's people step forw
 | Search field | 64 dp, 2 dp ink outline, full radius, search icon, placeholder "A clinic, a salon, or a name" |
 | Category tile | `surfaceLow` 20 radius tile: icon, name, "N open now"; the "Scan a QR" tile is outlined |
 | Result row | Name, "0.8 km · Trikuta Nagar", "Open · 3 waiting · about 15 min", Join (outlined; ink when its pin is selected); paused/closed rows sort last, no Join |
-| Map pin | White pill with shadow: "3 · ~15 min", "No wait", "Paused" (with icon), "Closed" (muted). **Selected = inverted** (ink pill) and its row gets an outline |
+| Map pin | White pill with shadow in both themes: "~15 min" (no unlabelled count), "No wait", "Paused" (with icon), "Closed" (muted). **Selected = inverted** (ink pill) and its row gets an outline |
 | **The line (customer signature)** | See §4.1 |
 | Ticket stub | Dashed outline box: "TICKET #22", "CHECK CODE M4T9" letter-spaced, "Show at the counter" |
 | Art moment | Full-bleed illustration (top 40–45%) with a sheet over it (24 radius) or the called flood colour below. Art lives in the app bundle, one flat editorial style (Kaggle Z-Image set in `.orch/mockups/art/`, to be finalised) |
