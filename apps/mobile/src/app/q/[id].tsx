@@ -216,7 +216,7 @@ export default function JoinScreen() {
 
       {!held && live.status !== "closed" ? (
         // Step 6 (EXT-01): staff already added this person; the slip's
-        // number + code put that ticket on the phone instead of joining.
+        // code puts that ticket on the phone instead of joining.
         <View style={styles.start}>
           <Button
             title="Have a slip from the counter?"

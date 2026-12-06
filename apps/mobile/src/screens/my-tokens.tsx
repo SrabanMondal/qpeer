@@ -126,7 +126,7 @@ export function MyTokens() {
   const activeIds = new Set(tickets.map((t) => t.id));
   const past = (recent.data?.items ?? []).filter((t) => !activeIds.has(t.id));
   const newestSave = saved.tickets.find((t) => isActiveState(t.view.state));
-  // Step 6 (EXT-01): staff added you and gave you a slip "#7 · K7P2".
+  // Step 6 (EXT-01): staff added you and gave you a slip with a code.
   const slipLink = (
     <Button
       title="Have a slip from the counter?"

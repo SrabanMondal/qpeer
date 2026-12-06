@@ -134,7 +134,7 @@ export default function ScanScreen() {
       ) : (
         <ThemedText type="body" style={styles.hint}>
           {claim
-            ? "Scan the queue's QR code at the counter, then type the number and code from your slip."
+            ? "Scan the queue's QR code at the counter, then type the code from your slip."
             : "Point the camera at the queue's QR code at the business counter."}
         </ThemedText>
       )}

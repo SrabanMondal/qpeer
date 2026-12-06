@@ -18,8 +18,8 @@ import { useAuth } from "@/lib/auth";
 import { formatClock } from "@/lib/queue-format";
 import { showErrorToast, showToast } from "@/lib/toast";
 
-/** What went wrong, under the field it belongs to. */
-type Problem = { field: "number" | "code" | "form"; text: string };
+/** What went wrong: under the code field, or under the whole form. */
+type Problem = { field: "code" | "form"; text: string };
 
 /** Plain words for a refused claim (EXT-01), with the way out. */
 function problemOf(e: unknown): Problem | null {
@@ -33,9 +33,14 @@ function problemOf(e: unknown): Problem | null {
           : "";
       return {
         field: "code",
-        text: `That number and code don't match. Check the slip.${left}`,
+        text: `No ticket has that code. Check the slip.${left}`,
       };
     }
+    case "conflict":
+      return {
+        field: "form",
+        text: "Two tickets have this code. Show your slip at the counter.",
+      };
     case "rate_limited":
       return {
         field: "code",
@@ -67,10 +72,11 @@ function problemOf(e: unknown): Problem | null {
 }
 
 /**
- * EXT-01 claim code (owner decision 2026-12-06, mockup step6 d): a person
- * staff added holds a slip "#7 · K7P2". After scanning the queue's QR (or
- * from its page) they type both and the ticket becomes theirs: same place,
- * alerts on. Guests sign in first, as for a Priority Pass.
+ * EXT-01 claim code (owner decisions 2026-12-06, mockup step6-10): a person
+ * staff added holds a slip with a 4-letter code. After scanning the queue's
+ * QR (or from its page) they type the code alone and the ticket becomes
+ * theirs: same place, alerts on. Guests sign in first, as for a Priority
+ * Pass.
  */
 export default function ClaimScreen() {
   const { queueId } = useLocalSearchParams<{ queueId: string }>();
@@ -79,18 +85,15 @@ export default function ClaimScreen() {
   const { user } = useAuth();
   const queue = useQueue(id);
   const claim = useClaimTicket(id);
-  const [number, setNumber] = useState("");
   const [code, setCode] = useState("");
   const [problem, setProblem] = useState<Problem | null>(null);
 
-  const ready =
-    /^#?[PpTt]?\d{1,5}$/.test(number.trim()) &&
-    code.trim().length === CHECK_CODE_LENGTH;
+  const ready = code.trim().length === CHECK_CODE_LENGTH;
 
   const submit = () => {
     setProblem(null);
     claim.mutate(
-      { number: number.trim(), checkCode: code.trim() },
+      { checkCode: code.trim() },
       {
         onSuccess: (r) => {
           showToast({
@@ -163,9 +166,7 @@ export default function ClaimScreen() {
           onPress={submit}
         />
       }
-      bottomHint={
-        ready ? undefined : "Type the number and the 4-letter code first."
-      }
+      bottomHint={ready ? undefined : "Type the 4-letter code first."}
       contentStyle={styles.content}
     >
       <Stack.Screen options={{ title: "" }} />
@@ -177,25 +178,12 @@ export default function ClaimScreen() {
           Put your ticket on this phone
         </ThemedText>
         <ThemedText type="body" themeColor="muted">
-          Type the number and the code from the slip staff gave you. You keep
-          your place, and we alert you when it's your turn.
+          Type the code from the slip staff gave you. You keep your place, and
+          we alert you when it's your turn.
         </ThemedText>
       </View>
       <TextField
-        label="Number on the slip"
-        placeholder="e.g. 7"
-        value={number}
-        onChangeText={(v) => {
-          setNumber(v);
-          setProblem(null);
-        }}
-        keyboardType="number-pad"
-        maxLength={6}
-        autoFocus
-        error={problem?.field === "number" ? problem.text : null}
-      />
-      <TextField
-        label="Code"
+        label="Code on your slip"
         placeholder="4 letters, e.g. K7P2"
         value={code}
         onChangeText={(v) => {
@@ -204,6 +192,9 @@ export default function ClaimScreen() {
         }}
         autoCapitalize="characters"
         autoCorrect={false}
+        autoComplete="off"
+        spellCheck={false}
+        autoFocus
         maxLength={CHECK_CODE_LENGTH}
         returnKeyType="done"
         onSubmitEditing={() => {

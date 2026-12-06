@@ -28,7 +28,7 @@ export function rateToken(tokenId: string, body: RatingBody) {
   });
 }
 
-/** POST /v1/queues/:id/claim (EXT-01): a staff slip's number + code. */
+/** POST /v1/queues/:id/claim (EXT-01): a staff slip's code. */
 export function claimTicket(queueId: string, body: ClaimInput) {
   return apiFetch(`/v1/queues/${enc(queueId)}/claim`, ClaimResponse, {
     method: "POST",
