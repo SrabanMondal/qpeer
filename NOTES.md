@@ -2,24 +2,23 @@
 
 ## Status
 <!-- updated 2026-12-06 -->
-Current task: **UI redesign — round-2 phone fixes**. State: redesign built, merged, deployed and checked on the phone; round-2 findings recorded below, not fixed yet.
-Next step: write `.orch/briefs/redesign-phone-fixes-2.md` from the round-2 list below, run an Opus subagent with `isolation: worktree` on branch `ui/phone-fixes-2`, review + `npm run check` + merge `--no-ff` + push, rebuild the demo APK (`npx eas-cli build --platform android --profile demo --non-interactive` in `apps/mobile`), install with `adb install -r`, recheck on the phone.
+Current task: **UI redesign — phone review rounds**. State: rounds 2 and 3 fixed, merged (`ui/phone-fixes-2`, `ui/phone-fixes-3`, plus `8489233` QR icon), deployed to dev + demo, APK `.orch/apk/qpeer-demo-round3.apk` (EAS build of `8489233`) installed and checked on the phone 2026-12-06: all round-3 items work. Round-4 findings below, not fixed, not yet shown to the owner as a batch.
+Next step: tell the owner the round-4 list, then brief `.orch/briefs/redesign-phone-fixes-4.md` → Opus subagent (worktree) → review + check + merge + push → deploy server if touched → APK → phone recheck.
 
-**Round-2 findings (phone recheck 2026-12-06, dark + light; screenshots `.orch/phone/`):**
-1. Ticket: "3–5 people before you" said twice (hero + line heading); hero wraps to 2 lines; long sentence "The range allows for Priority Pass holders…" under it; ticket stub (#4 · check code) is below the fold on first view.
-2. Back from the ticket → business page still offers **Join** for a queue you are already in; should say "You're in this line · #4 · Open ticket".
-3. Called while already at the place (2 m away): "Directions" is still the primary button.
-4. Console empty state says "Nobody" 5 times (Nobody yet / Nobody is waiting / Nobody waiting. New joiners… / Nobody waiting / button "Nobody waiting"); "#4 will count as served" hint repeats the "Mark #4 served" button.
-5. "Didn't come" silently starts the 10-min late window (grace); staff should be told ("They have 10 min to come").
-6. Business page shows "Closed today" next to "Open (after usual hours)"; stats card "81% of estimates on time" is jargon.
-7. Set pin map has no you-are-here dot; business page "Queues · 1 active" while the queue is closed ("active" = not archived); Add a person with nobody before says "Likely about 2:07 PM" instead of "Now"; console closed summary still shows "Priority Pass · ₹100 · 1 in 2".
+**Round-4 findings (phone, 2026-12-06 15:37–15:41; screenshots `.orch/phone/w*.png`):**
+1. Stale map waits: the simulator queues (75–96 waiting, D1 `queue_snapshots.updated_at` 13:40–13:50 IST) show "< 1 min" on Home "Shortest waits" and the business page two hours later. D1 has durations (75–140 min); the app counts them down from `updated_at`, so a queue where staff stop calling looks like "no wait" and ranks first. Needs: a stalled queue must not age to zero (don't count down past a floor while nobody is called / server refreshes the snapshot periodically) and such queues must not rank as shortest.
+2. After Undo of "Mark #10 served", the console shows "#10 Walk-in" instead of the name "Sraban".
+3. Console: a lone left-aligned "See all" link under the late/missed rows when nobody is waiting (`w12.png`, `w16.png`).
+4. Wait estimate after the round-3 fix: 2 waiting → "joining now waits about 8 min", ticket 2–3 before you "likely 3:45–3:49" (6–10 min) while stats say avg service ~8 min. Better than before; it uses the queue's configured service time, not the long-run average. Owner may want the long-run average.
+
+**Round-2/3 history:** briefs `.orch/briefs/redesign-phone-fixes-2.md`, `-3.md`. Round-3 root causes: ETA subtracted idle time since the last call + learned rate from quick calls; undo text guessed from lists (now `ConsoleState.lastNext` from the server); `now_serving` fell back to last served (removed, QueueDO schema v5). Push texts rewritten (`alertText`: title = what + #N, body = place + one action); notification small icon `assets/images/notification-icon.png`; app name `QPeer`; console app-bar icon = queue QR, "Scan a ticket" in ⋮ (owner agreed 2026-12-06).
 
 **Redesign state (all merged to `main`, pushed):**
 - Approved mockups in `.orch/mockups/` (gitignored): ticket `flow-b.html`, Home/search `map.html`, new queue `new-queue.html`, console `console-calm.html` (+ `console.html` for rejoin sheet / close dialog / start of day). Design guide `docs/QPeer_v1_UI_Design_Guide.md` rewritten to match (2026-12-01) and is the law for UI work.
 - Merges: server batch `7436e4f`, part A `d2432d3`, B2 `13b17bf`, B1 `468ab46`, owner's icon `0d6a6df`, phone-fix batch + in-app Appearance `5881594`. Tests: API 283, shared 199.
 - Deployed 2026-12-02: dev + demo Workers with migration `0008_reservations_enabled`. Demo reseeded 2026-12-06 on owner phone +918082352132 (14 businesses, 19 queues incl. "Tawi Valley Co-operative Bank", "Rail Head Complex Revenue Office").
 - Demo data changed during the recheck: "Residency Road Eye Care" pin moved to the owner's phone location (32.7335, 74.8721) and its "Eye OPD" queue left open (3 staff-added + owner's served ticket #4). 8 simulator queues left open with many waiting.
-- APK installed on the phone: `.orch/apk/qpeer-demo-redesign.apk` (EAS build of `5881594`, demo API).
+- APK installed on the phone: `.orch/apk/qpeer-demo-round3.apk` (EAS build of `8489233`, demo API). Phone left in Business mode; Eye OPD open, #5 missed, #8 late.
 - Older small polish not done: pausedAt in TokenView + ConsoleState ("Paused since 1:02 PM"); `packages/shared/src/insights.ts` sentence still says "No-shows"; urgent-case confirm is a native alert; grace bar starts full from first seen value.
 
 **Done earlier (pushed, GitHub private `https://github.com/SrabanMondal/qpeer`, push after every merge, chain with `&&` — INC-074):** Steps 0–5, load test, payments, README. Every bug and fix: `docs/runbook/` (INC-001…075). Decisions per step: architecture §23.
@@ -34,7 +33,7 @@ Next step: write `.orch/briefs/redesign-phone-fixes-2.md` from the round-2 list 
 - Secrets live only in gitignored `secrets/` (razorpay-test.env, ticket-signing-key.json, loadtest/demo keys). Upload with `wrangler secret put … < file`; never print values.
 
 ## Plan
-1. **UI redesign round-2 fixes** (next) → APK → phone recheck.
+1. **UI redesign round-4 fixes** (next) → APK → phone recheck.
 2. **Step 6 extras:** claim code, verified ratings (decided 2026-10-18; HLD §6.7, RAT-01…05). (Staff "Add a person" already built in the redesign.)
 3. **Step 7: Business verification and payouts** (decided by the owner, 2026-11-14; build after Step 6): Razorpay Route linked account per business, business share transferred per paid ticket, Razorpay KYC = identity check, "Verify location" at the pin, "Report this business", admin document review for free-only businesses. Owner must enable Route on the Razorpay test account first. HLD §6.8, architecture §23, checklist VER-01…07, PAYOUT-01…05.
 4. **Finish:** NFR-11 rate limits; leave-home-by; optional R8 shrinking; full demo rehearsal on `demo` with the phone; server `q=` text search for bigger cities.
