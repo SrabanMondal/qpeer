@@ -5,7 +5,7 @@ import { Icon } from "@/components/ui";
 import { Radius, RIPPLE_ALPHA, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { categoryIcon, categoryLabel } from "@/lib/format";
-import { type QueueWait, waitColumn } from "@/lib/place-format";
+import { placeRating, type QueueWait, waitColumn } from "@/lib/place-format";
 import { formatDistance } from "@/lib/queue-format";
 
 /**
@@ -25,18 +25,20 @@ export function WaitRow({
 }) {
   const theme = useTheme();
   const { place } = row;
-  const where = [
+  // Step 6: regular customers' experience, only from 5 ratings.
+  const rating = placeRating(place);
+  const base = [
     row.named ? row.queue.name : categoryLabel(place.category),
     place.distanceM != null ? formatDistance(place.distanceM) : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  ];
+  const where = [...base, rating?.text].filter(Boolean).join(" · ");
+  const spoken = [...base, rating?.spoken].filter(Boolean).join(", ");
   const wait = waitColumn(row.wait, now);
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${place.name}. ${where}. ${wait.big}, ${wait.small}`}
+      accessibilityLabel={`${place.name}. ${spoken}. ${wait.big}, ${wait.small}`}
       android_ripple={{ color: theme.onSurface, alpha: RIPPLE_ALPHA }}
       style={[styles.row, { borderBottomColor: theme.outline }]}
     >

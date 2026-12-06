@@ -8,6 +8,7 @@ import { Radius, RIPPLE_ALPHA, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import {
   canJoin,
+  placeRating,
   placeStatusParts,
   placeStatusText,
   placeWhere,
@@ -37,7 +38,12 @@ export function ResultRow({
   onJoin: () => void;
 }) {
   const theme = useTheme();
-  const where = placeWhere(place);
+  // Step 6: regular customers' experience, only from 5 ratings.
+  const rating = placeRating(place);
+  const where = [placeWhere(place), rating?.text].filter(Boolean).join(" · ");
+  const spokenWhere = [placeWhere(place), rating?.spoken]
+    .filter(Boolean)
+    .join(", ");
   const parts = placeStatusParts(place, now);
   const status = placeStatusText(place, now);
   return (
@@ -58,7 +64,7 @@ export function ResultRow({
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={`${place.name}. ${where}. ${status}`}
+        accessibilityLabel={`${place.name}. ${spokenWhere}. ${status}`}
         accessibilityHint="Opens the place"
         accessibilityState={{ selected }}
         android_ripple={{ color: theme.onSurface, alpha: RIPPLE_ALPHA }}

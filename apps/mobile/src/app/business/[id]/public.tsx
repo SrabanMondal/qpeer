@@ -2,6 +2,7 @@ import {
   type BusinessView,
   type MapBusiness,
   openLook,
+  priorityLaneLabel,
   type QueueView,
   statsSummary,
 } from "@qpeer/shared";
@@ -42,6 +43,7 @@ import {
   WaysSheet,
   waysOf,
 } from "@/screens/join-flow";
+import { RatingsPanel, RepliesList } from "@/screens/ratings-panel";
 
 /**
  * Public business page (MAP-05, design guide §4.5 commerce-light): what it
@@ -156,6 +158,9 @@ function BusinessPage({
         : opensAt
           ? `${look.label} · opens ${formatOpening(opensAt, now)}`
           : look.label;
+  // RT1: lanes shown apart next to "Priority lane on · 1 in N".
+  const pass = queues.find((q) => q.priority?.enabled)?.priority ?? null;
+  const priorityLane = pass ? priorityLaneLabel(pass) : null;
   const stats = b.stats ?? null;
   const summary = stats ? statsSummary(stats) : null;
   const sheetQueue = queues.find((q) => q.id === sheetFor) ?? null;
@@ -328,6 +333,10 @@ function BusinessPage({
           </ThemedText>
         </View>
       ) : null}
+
+      {/* Step 6: verified ratings split by lane, then the replies. */}
+      <RatingsPanel ratings={b.ratings} priorityLane={priorityLane} />
+      <RepliesList replies={b.ratings?.replies ?? []} />
 
       <WaysSheet
         visible={sheetOpen && sheetQueue !== null}
