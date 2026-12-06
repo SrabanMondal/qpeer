@@ -35,7 +35,13 @@ export function ArtMoment({
   flood = false,
   children,
   bottomBar,
+  artShare = ART_SHARE,
 }: {
+  /**
+   * Share of the window for the art; smaller while the sheet asks
+   * something (the Done screen's stars, Step 6).
+   */
+  artShare?: number;
   source: ImageSource | number;
   contentPosition?: ImageContentPosition;
   /** Content on the flood colour (called); else a sheet over the art. */
@@ -48,7 +54,7 @@ export function ArtMoment({
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const artHeight = Math.round(
-    Math.min(ART_MAX, Math.max(ART_MIN, height * ART_SHARE)),
+    Math.min(ART_MAX, Math.max(ART_MIN, height * artShare)),
   );
   const bg = flood ? theme.flood : theme.surface;
   const side = flood ? Spacing.four : Spacing.side;

@@ -31,6 +31,9 @@ const API_MESSAGES: Record<ErrorCode, string> = {
   free_lane_blocked:
     "You missed several turns recently, so walk-in joins are paused for a while.",
   rate_limited: "Too many requests. Wait a moment and try again.",
+  already_claimed:
+    "This ticket is already on a phone. Ask the counter if it isn't yours.",
+  already_rated: "You already rated this visit.",
   payment_provider_error:
     "The payment service had a problem. You were not charged. Try again in a moment.",
   internal: "The server had a problem. Try again.",

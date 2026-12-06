@@ -31,6 +31,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       monochromeImage: "./assets/images/android-icon-monochrome.png",
     },
     predictiveBackGestureEnabled: false,
+    // Step 6: a short tick on each rating star (RN Vibration; no prompt).
+    // Native config: needs a rebuild.
+    permissions: ["android.permission.VIBRATE"],
   },
   web: {
     output: "static",

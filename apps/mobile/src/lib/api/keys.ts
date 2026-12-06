@@ -37,6 +37,9 @@ export const queryKeys = {
   /** Step 5: business earnings (INS-07), paged events. */
   earnings: (uid: string | null, businessId: string, range: number) =>
     ["insights", uid, businessId, "earnings", range] as const,
+  /** Step 6: a business's ratings for its owner and staff. */
+  ownerRatings: (uid: string | null, businessId: string) =>
+    ["ratings", uid, businessId] as const,
   /** Step 4: the honest Priority Pass preview (PRI-02). */
   priorityPreview: (uid: string | null, queueId: string) =>
     ["priority-preview", uid, queueId] as const,
