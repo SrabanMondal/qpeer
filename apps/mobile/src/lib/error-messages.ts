@@ -1,4 +1,6 @@
-import type { ErrorCode } from "@qpeer/shared";
+import { type ErrorCode, RateLimitDetails } from "@qpeer/shared";
+
+import { formatClock } from "@/lib/queue-format";
 
 /**
  * Friendly English text for every API error code (architecture doc section 7),
@@ -9,7 +11,7 @@ const API_MESSAGES: Record<ErrorCode, string> = {
   invalid_input: "Some details are not valid. Check the form and try again.",
   unauthorized: "Your session has expired. Close and reopen the app.",
   forbidden: "You are not allowed to do that.",
-  registration_required: "Sign in with phone or Google to do this.",
+  registration_required: "Sign in to do this.",
   not_found: "We could not find that. It may have been removed.",
   conflict: "Something changed at the same time. Refresh and try again.",
   already_in_queue: "You are already in this queue.",
@@ -30,7 +32,8 @@ const API_MESSAGES: Record<ErrorCode, string> = {
   no_location_fix: "We could not get your location. Try again outdoors.",
   free_lane_blocked:
     "You missed several turns recently, so walk-in joins are paused for a while.",
-  rate_limited: "Too many requests. Wait a moment and try again.",
+  rate_limited: "Too many tries. Wait a moment and try again.",
+  payments_off: "Payments are not available yet. Joining the line is free.",
   already_claimed:
     "This ticket is already on a phone. Ask the counter if it isn't yours.",
   already_rated: "You already rated this visit.",
@@ -51,7 +54,23 @@ const CLIENT_MESSAGES: Record<string, string> = {
   payment_failed: "The payment did not go through. You were not charged.",
 };
 
-export function messageForCode(code: string, status?: number): string {
+/**
+ * NFR-11: the one rate-limit sentence (join, claim, sign-ups…), with the
+ * time from the server's `retryAt` when it sent one.
+ */
+export function rateLimitText(details: unknown): string {
+  const parsed = RateLimitDetails.safeParse(details);
+  return parsed.success
+    ? `Too many tries. Try again after ${formatClock(parsed.data.retryAt)}.`
+    : API_MESSAGES.rate_limited;
+}
+
+export function messageForCode(
+  code: string,
+  status?: number,
+  details?: unknown,
+): string {
+  if (code === "rate_limited") return rateLimitText(details);
   if (code in API_MESSAGES) return API_MESSAGES[code as ErrorCode];
   const client = CLIENT_MESSAGES[code];
   if (client) return client;

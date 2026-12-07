@@ -3,7 +3,8 @@ import { type ErrorCode, ErrorResponse } from "@qpeer/shared";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { expect } from "vitest";
 import type { z } from "zod";
-import { createApp } from "../src/app";
+import { type AppDeps, createApp } from "../src/app";
+import { RATE_LIMITS, type RateLimits } from "../src/lib/rate-limit";
 import { makeFirebaseVerifier } from "../src/middleware/auth";
 
 export const TEST_PROJECT_ID = "test-firebase-project";
@@ -23,8 +24,24 @@ export interface TokenOptions {
   email?: string | null;
 }
 
+/**
+ * NFR-11 limits far above anything a test does, so tests that are not about
+ * rate limits never hit one (the counters still run).
+ */
+export const NO_LIMITS = Object.fromEntries(
+  Object.entries(RATE_LIMITS).map(([k, v]) => [k, { ...v, max: 1_000_000 }]),
+) as RateLimits;
+
 /** App wired to a local RS256 key and a controllable clock, plus request helpers. */
-export async function makeTestApi(opts: { env?: Record<string, string> } = {}) {
+export async function makeTestApi(
+  opts: {
+    env?: Record<string, string>;
+    /** Real NFR-11 limits (default: `NO_LIMITS`), or overrides. */
+    rateLimits?: Partial<RateLimits> | "real";
+    /** Other app dependencies (e.g. `accessKeys` for /admin). */
+    deps?: Pick<AppDeps, "accessKeys">;
+  } = {},
+) {
   // Extra bindings (e.g. a throwaway TICKET_SIGNING_KEY) on top of the test env.
   const bindings = { ...env, ...opts.env };
   const { privateKey, publicKey } = await generateKeyPair("RS256");
@@ -35,7 +52,15 @@ export async function makeTestApi(opts: { env?: Record<string, string> } = {}) {
     createLocalJWKSet({ keys: [jwk] }),
   );
   const clock = new TestClock();
-  const app = createApp({ verifier, clock });
+  const app = createApp({
+    verifier,
+    clock,
+    rateLimits:
+      opts.rateLimits === "real"
+        ? undefined
+        : { ...NO_LIMITS, ...opts.rateLimits },
+    ...opts.deps,
+  });
 
   async function token(o: TokenOptions): Promise<string> {
     const now = Math.floor(Date.now() / 1000);
@@ -59,8 +84,9 @@ export async function makeTestApi(opts: { env?: Record<string, string> } = {}) {
     path: string,
     tok: string | null,
     body?: unknown,
+    extraHeaders: Record<string, string> = {},
   ): Promise<Response> {
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = { ...extraHeaders };
     if (tok) headers.Authorization = `Bearer ${tok}`;
     let payload: string | undefined;
     if (body !== undefined) {
@@ -78,6 +104,18 @@ export async function makeTestApi(opts: { env?: Record<string, string> } = {}) {
   }
 
   return { app, clock, token, call };
+}
+
+/**
+ * Pilot: approve a business the way the admin page does (new businesses
+ * start `pending` and stay off the map until then).
+ */
+export async function approveBusiness(id: string): Promise<void> {
+  await env.DB.prepare(
+    "UPDATE businesses SET verification = 'verified', verified_at = 0, verified_by = 'test' WHERE id = ?",
+  )
+    .bind(id)
+    .run();
 }
 
 /** Asserts status and parses the body with its shared schema (contract check). */

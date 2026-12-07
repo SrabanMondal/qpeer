@@ -61,7 +61,7 @@ M0 ──► M1 ──► M2 ─────────────┐
 
 - [x] **IDN-01** First launch signs in anonymously with no screen shown *(add retry on first-launch network error — see NOTES.md)*
 - [x] **IDN-02** Google Sign-In
-- [ ] **IDN-03** Phone sign-in with Firebase test numbers (OTP screen, wrong-code error, resend) *(sign-in works; wrong-code and resend still to check)*
+- [ ] **IDN-03** Phone sign-in with Firebase test numbers (OTP screen, wrong-code error, resend) *(sign-in works; wrong-code and resend still to check)*. *Pilot (owner 2026-12-07): hidden in the app unless a build sets `EXPO_PUBLIC_PHONE_SIGNIN=true`; Google only (PILOT-04).*
 - [ ] **IDN-04** Upgrade anonymous → Google/phone **keeps the same user and their tokens** (account linking, not a new account)
 - [ ] **IDN-05** "Credential already in use" during upgrade is handled (sign in to the existing account; anonymous tokens are moved or a clear message is shown)
 - [x] **IDN-06** Profile screen: view name, email/phone and sign-in method; **edit display name**
@@ -267,9 +267,22 @@ Decided by the owner, 2026-11-14 (side chat). Built after Step 6, in Razorpay te
 - [ ] **VER-02** "Verify location": the owner taps it at the pin; same GPS check as join; mocked locations rejected; the location is never stored
 - [ ] **VER-03** "Report this business" button. Several reports hide the business until reviewed. Step 6 ratings stay the other signal.
 - [ ] **VER-04** Free-only businesses: document photo upload, stored privately (for example Cloudflare R2)
-- [ ] **VER-05** Admin role and a small review screen to approve or reject documents and reported businesses
-- [ ] **VER-06** Rules by state: new/unverified → free walk-in works, payments off, hidden from the map (recommended; owner to confirm hidden vs an "Unverified" label). KYC activated + location verified → payments on, listed with a Verified badge. Free-only document approved + location verified → payments off, listed with a Verified badge. Suspended (Razorpay) or report threshold reached → free walk-in only if not suspended, payments off, hidden until reviewed.
-- [ ] **VER-07** Businesses created before Step 7 (dev and demo) stay unverified, no migration (owner, 2026-11-14); the database starts clean at the real release
+- [x] **VER-05** Admin role and a small review screen to approve or reject documents and reported businesses. *Pilot (owner 2026-12-07): built as "pending → approved by admin page": `/admin` on the Worker behind Cloudflare Access (JWT checked again by the Worker, admin emails in `ADMIN_EMAILS`); Approve, Reject with a reason, Back to pending; also the waitlist sign-ups with CSV. Documents and reports come with Step 7.*
+- [x] **VER-06** Rules by state: new/unverified → free walk-in works, payments off, hidden from the map (recommended; owner to confirm hidden vs an "Unverified" label). KYC activated + location verified → payments on, listed with a Verified badge. Free-only document approved + location verified → payments off, listed with a Verified badge. Suspended (Razorpay) or report threshold reached → free walk-in only if not suspended, payments off, hidden until reviewed. *Pilot (owner 2026-12-07): the first rule is built: a new business is `pending`, hidden from the map, search, Home lists and kind-tile counts, and works fully through its QR code, links, console and Insights; approved by the admin → shown (no Verified badge); rejected → hidden, the owner sees the reason and can ask for a review. Payments are off for everyone in the pilot (switch, not per business). The KYC, document and report rules stay for Step 7.*
+- [ ] **VER-07** Businesses created before Step 7 (dev and demo) stay unverified, no migration (owner, 2026-11-14); the database starts clean at the real release. *Replaced 2026-12-07 for the map rule: migration 0011 marks every existing business `verified` so dev and demo keep showing; production starts clean.*
+
+## Pilot release (owner decisions 2026-12-07, branch `feat/pilot-1`)
+
+A scoped pilot with known clinics: the APK is sideloaded from a QR → download page, no Play Store. Architecture §12, §15, §17 and §23 "Decided 2026-12-07".
+
+- [x] **PILOT-01** Payments switch: Worker var `PAYMENTS_ENABLED` per env ("true" on dev/demo/loadtest, production "false"). Off: every order and upgrade answers 403 `payments_off`; existing paid tickets, refunds and webhooks keep working; the app (told by `GET /v1/health`) hides "Reserve or skip the line" and its sheet, Priority Pass and "Be seen sooner" offers, Reserve-from-home in too-far errors (Directions instead), fees and paid options in new queue / queue settings / the console's closed summary, Insights Earnings, the business Payments row, and Profile "My payments" unless the person has old payments
+- [x] **PILOT-02** Business approval: new businesses are pending and hidden from discovery until approved on the admin page (VER-05/06 above); the owner sees a calm status line on the Business tab card and the business screen, and "Ask for review" after a rejection
+- [x] **PILOT-03** Waitlist API for the product page on Cloudflare Pages: `POST /v1/waitlist` (email, optional WhatsApp and business fields, honeypot, upsert by email, always `{ ok: true }`, CORS from `WAITLIST_ORIGINS`); sign-ups listed on the admin page with CSV
+- [x] **PILOT-04** Google-only sign-in in the app (`EXPO_PUBLIC_PHONE_SIGNIN`, default off in every build); guests still join walk-in queues; the server still accepts phone accounts
+- [x] **PILOT-05** Rate limits (NFR-11 below)
+- **PILOT-06** Later (owner 2026-12-07): "any doctor" multi-queue balancing (one line served by several doctors' queues) is a future idea
+
+*Pilot note:* server and shared code tested (`apps/api/test/pilot.test.ts`, `packages/shared/src/pilot.test.ts`); app screens built and typechecked, phone check pending.
 
 ---
 
@@ -290,7 +303,7 @@ Decided by the owner, 2026-11-14 (side chat). Built after Step 6, in Razorpay te
 - [ ] **NFR-08** Every non-public endpoint requires a verified token. Owner/staff checks are on the server.
 - [ ] **NFR-09** Webhook and payment signatures verified. Amounts are computed on the server.
 - [ ] **NFR-10** Walk-in location is never stored. Logs never contain tokens, secrets or exact locations.
-- [ ] **NFR-11** Rate limits on join, order and sign-in-related endpoints
+- [x] **NFR-11** Rate limits on join, order and sign-in-related endpoints. *Built 2026-12-07 (pilot): join/claim/"I'm here" 10 per user per queue per minute and 30 per IP per minute, business create 3 per user per day, queue create 10 per business per day, device registration 20 per user per hour, waitlist 5 per IP per hour; 429 `rate_limited` with `retryAt`; D1 fixed windows (architecture §15). Orders are behind the payments switch (off in the pilot) and the DO's per-queue caps; sign-in abuse stays with Firebase.*
 
 **UX quality**
 - [ ] **NFR-12** Every screen has loading, empty and error states. Errors show what to do next.

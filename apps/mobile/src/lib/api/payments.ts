@@ -114,14 +114,14 @@ function useRegisteredUid(): string | null {
   return user && !user.isAnonymous ? user.uid : null;
 }
 
-export function useMyPayments() {
+export function useMyPayments(enabled = true) {
   const uid = useRegisteredUid();
   return useInfiniteQuery({
     queryKey: queryKeys.myPayments(uid),
     queryFn: ({ pageParam }) => listMyPayments(pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    enabled: uid !== null,
+    enabled: enabled && uid !== null,
   });
 }
 

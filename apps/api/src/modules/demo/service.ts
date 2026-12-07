@@ -109,6 +109,10 @@ export async function seedDemoBusiness(
       geohash: geohash({ lat: s.lat, lng: s.lng }),
       hoursJson: s.hours,
       status: "active",
+      // Pilot: demo businesses are approved, so they show on the map.
+      verification: "verified",
+      verifiedAt: at,
+      verifiedBy: "demo-seed",
       publicStats: true,
       // Listed long ago, so public stats show (MAP-06).
       firstListedAt: new Date(now - 60 * DAY_MS),

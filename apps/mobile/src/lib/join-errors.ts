@@ -265,9 +265,16 @@ export function payErrorView(error: unknown): JoinProblem {
     case "registration_required":
       return {
         title: "Sign in to pay",
-        message:
-          "Paid places are tied to your account, so sign in with your phone or Google first.",
+        message: "Paid places are tied to your account, so sign in first.",
         fix: "sign_in",
+        support,
+      };
+    case "payments_off":
+      // Pilot: the server stopped taking payments (an older screen).
+      return {
+        title: "Payments are not available",
+        message: "Joining the line is free. Go there and tap Join.",
+        fix: "none",
         support,
       };
     case "priority_off":

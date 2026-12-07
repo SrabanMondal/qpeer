@@ -1,6 +1,7 @@
 import { MapQuery } from "@qpeer/shared";
 import { Hono } from "hono";
 import type { AppEnv } from "../../env";
+import { paymentsEnabled } from "../../lib/switches";
 import { parseQuery } from "../../lib/validate";
 import { mapQuery } from "./service";
 
@@ -11,5 +12,9 @@ import { mapQuery } from "./service";
  */
 export const mapRoutes = new Hono<AppEnv>().get("/map", async (c) => {
   const q = parseQuery(c, MapQuery);
-  return c.json(await mapQuery(c.env.DB, q, c.get("clock").now()));
+  return c.json(
+    await mapQuery(c.env.DB, q, c.get("clock").now(), {
+      paymentsEnabled: paymentsEnabled(c.env),
+    }),
+  );
 });

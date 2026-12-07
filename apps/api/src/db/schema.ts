@@ -73,12 +73,31 @@ export const businesses = sqliteTable(
      * deactivation doesn't restart the MAP-06 14-day clock. Null = never listed.
      */
     firstListedAt: ms("first_listed_at"),
+    /**
+     * Pilot (VER-05/06, owner 2026-12-07): new businesses wait for an admin's
+     * approval; only `verified` ones show in discovery. Migration 0011 set
+     * every business that existed then to `verified`.
+     */
+    verification: text("verification", {
+      enum: ["pending", "verified", "rejected"],
+    })
+      .notNull()
+      .default("pending"),
+    /** The admin's reason for a rejection (kept when the owner asks again). */
+    verificationNote: text("verification_note"),
+    /** Last admin decision (approve or reject) and the admin's email. */
+    verifiedAt: ms("verified_at"),
+    verifiedBy: text("verified_by"),
     createdAt: ms("created_at").notNull(),
     updatedAt: ms("updated_at").notNull(),
   },
   (t) => [
     index("businesses_status_lat_lng_idx").on(t.status, t.lat, t.lng),
     index("businesses_owner_user_id_idx").on(t.ownerUserId),
+    index("businesses_verification_created_at_idx").on(
+      t.verification,
+      t.createdAt,
+    ),
   ],
 );
 
@@ -498,3 +517,43 @@ export const businessNotes = sqliteTable("business_notes", {
   updatedAt: ms("updated_at").notNull(),
   updatedBy: text("updated_by").notNull(),
 });
+
+// ---------- Pilot release (owner decisions 2026-12-07) ----------
+
+/**
+ * Sign-ups from the product page (`POST /v1/waitlist`), one row per email
+ * (stored trimmed and lowercased; a second sign-up updates the row).
+ */
+export const waitlist = sqliteTable(
+  "waitlist",
+  {
+    id: text("id").primaryKey(),
+    email: text("email").notNull().unique(),
+    isBusiness: integer("is_business", { mode: "boolean" }).notNull(),
+    businessName: text("business_name"),
+    businessType: text("business_type"),
+    city: text("city"),
+    whatsapp: text("whatsapp"),
+    source: text("source"),
+    createdAt: ms("created_at").notNull(),
+    updatedAt: ms("updated_at").notNull(),
+  },
+  (t) => [index("waitlist_created_at_idx").on(t.createdAt)],
+);
+
+/**
+ * NFR-11 fixed-window counters, one row per limit key (`join:u:<user>:<queue>`,
+ * `waitlist:ip:<ip>`…). `window_start` is the start of the current window;
+ * a hit in a newer window restarts the count. The cron deletes rows whose
+ * window ended (`expires_at`).
+ */
+export const rateLimits = sqliteTable(
+  "rate_limits",
+  {
+    key: text("key").primaryKey(),
+    windowStart: integer("window_start").notNull(),
+    count: integer("count").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (t) => [index("rate_limits_expires_at_idx").on(t.expiresAt)],
+);

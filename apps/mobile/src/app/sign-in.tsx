@@ -4,6 +4,7 @@ import { StyleSheet, View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import { Button, Icon, Screen, TextField } from "@/components/ui";
+import { config } from "@/config";
 import { Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { useUpdateMe } from "@/lib/api";
@@ -15,8 +16,10 @@ import { showToast } from "@/lib/toast";
 type Busy = "google" | "send" | "confirm" | null;
 
 /**
- * Sign in (guide §4.5): the phone code is the main way (ink), Google is
- * the other (outlined). Errors sit under the field they are about.
+ * Sign in (guide §4.5). Pilot (owner 2026-12-07): Google only, one ink
+ * button. Builds with `EXPO_PUBLIC_PHONE_SIGNIN=true` keep the earlier
+ * screen: the phone code is the main way (ink), Google the other
+ * (outlined). Errors sit under the field they are about.
  */
 export default function SignInScreen() {
   const router = useRouter();
@@ -96,6 +99,52 @@ export default function SignInScreen() {
       setBusy(null);
     }
   };
+
+  const googleErrorLine = googleError ? (
+    <View style={styles.errorLine} accessibilityLiveRegion="polite">
+      <Icon name="error" size={18} color="error" />
+      <ThemedText type="small" themeColor="error" style={styles.flex}>
+        {googleError}
+      </ThemedText>
+    </View>
+  ) : null;
+
+  // Pilot (owner 2026-12-07): Google is the only way in unless the build
+  // turns the phone code back on (EXPO_PUBLIC_PHONE_SIGNIN).
+  if (!config.phoneSignIn) {
+    return (
+      <Screen contentStyle={styles.content}>
+        {toBusiness ? (
+          <Stack.Screen options={{ title: "Sign in for Business mode" }} />
+        ) : null}
+        <View style={styles.head}>
+          <ThemedText type="question" accessibilityRole="header">
+            Sign in with Google
+          </ThemedText>
+          <ThemedText type="body" themeColor="muted">
+            {googleSignInConfigured
+              ? toBusiness
+                ? "Business mode needs an account. Once you're in, the app switches to Business mode for you."
+                : "Use your Google account. No password to remember."
+              : "Sign-in is not set up in this version of the app."}
+          </ThemedText>
+        </View>
+        {googleSignInConfigured ? (
+          <>
+            <Button
+              title="Continue with Google"
+              size="large"
+              icon="login"
+              onPress={onGoogle}
+              loading={busy === "google"}
+              disabled={busy !== null}
+            />
+            {googleErrorLine}
+          </>
+        ) : null}
+      </Screen>
+    );
+  }
 
   return (
     <Screen contentStyle={styles.content}>
@@ -200,14 +249,7 @@ export default function SignInScreen() {
             loading={busy === "google"}
             disabled={busy !== null}
           />
-          {googleError ? (
-            <View style={styles.errorLine} accessibilityLiveRegion="polite">
-              <Icon name="error" size={18} color="error" />
-              <ThemedText type="small" themeColor="error" style={styles.flex}>
-                {googleError}
-              </ThemedText>
-            </View>
-          ) : null}
+          {googleErrorLine}
         </>
       ) : null}
     </Screen>

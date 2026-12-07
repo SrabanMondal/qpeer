@@ -72,7 +72,9 @@ export function mapJoinFields(
 
 /**
  * MAP-01…04 in **one** D1 statement (NFR-04): the CTE picks listed businesses
- * (BIZ-07: active, pinned, ≥ 1 active queue) inside the box — the range on
+ * (BIZ-07: active, pinned, ≥ 1 active queue) that an admin approved (pilot
+ * 2026-12-07: `verification = 'verified'`; pending and rejected ones work
+ * only through direct links) inside the box — the range on
  * `lat` uses idx(status, lat, lng) — nearest to the box centre first, `limit + 1`
  * of them so we can tell when the result is truncated. The outer select joins
  * their active queues and the queues' snapshots.
@@ -85,6 +87,8 @@ export async function mapQuery(
   d1: D1Database,
   q: MapQuery,
   now: number,
+  /** Pilot: with payments off, no queue offers a paid way in. */
+  opts: { paymentsEnabled: boolean } = { paymentsEnabled: true },
 ): Promise<MapResponse> {
   const { sql, params } = mapSql(q, now);
   const { results } = await d1
@@ -110,6 +114,9 @@ export async function mapQuery(
       updatedAt: r.updated_at,
       inService: r.in_service ?? 0,
       ...mapJoinFields(r),
+      ...(opts.paymentsEnabled
+        ? {}
+        : { reserveFeePaise: null, priorityFeePaise: null }),
     });
   }
 
@@ -167,6 +174,7 @@ export function mapSql(
              (biz.lat - ?) * (biz.lat - ?) + (biz.lng - ?) * (biz.lng - ?) * ? AS d
       FROM businesses biz
       WHERE biz.status = 'active'
+        AND biz.verification = 'verified'
         AND biz.lat BETWEEN ? AND ?
         AND biz.lng BETWEEN ? AND ?
         AND EXISTS (SELECT 1 FROM queues aq WHERE aq.business_id = biz.id AND aq.status = 'active')

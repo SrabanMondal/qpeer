@@ -40,6 +40,7 @@ import { errorText } from "@/lib/error-messages";
 import { apiFieldErrors } from "@/lib/form";
 import { categoryIcon } from "@/lib/format";
 import { useOffline } from "@/lib/network";
+import { usePaymentsEnabled } from "@/lib/payments-switch";
 import { formatMinutes } from "@/lib/queue-format";
 import { useStored } from "@/lib/storage";
 import {
@@ -94,10 +95,22 @@ export default function NewQueueScreen() {
       businessId={id}
       businessName={b.name}
       category={b.category}
-      onMap={b.location !== null && b.status === "active"}
+      onMap={
+        b.location === null || b.status !== "active"
+          ? "no_pin"
+          : b.verification === "pending" || b.verification === "rejected"
+            ? "awaiting_approval"
+            : "listed"
+      }
     />
   );
 }
+
+/**
+ * Where a new queue's business stands: on the map, waiting for the admin's
+ * approval (pilot: joins by QR only), or without a pin (or deactivated).
+ */
+type MapState = "listed" | "awaiting_approval" | "no_pin";
 
 function NewQueueFlow({
   businessId,
@@ -108,11 +121,11 @@ function NewQueueFlow({
   businessId: string;
   businessName: string;
   category: BusinessCategory;
-  /** The business has a pin and is active: a new queue lists it. */
-  onMap: boolean;
+  onMap: MapState;
 }) {
   const router = useRouter();
   const offline = useOffline();
+  const payments = usePaymentsEnabled();
   const create = useCreateQueue(businessId);
   const [step, setStep] = useState<Step>(1);
   const [name, setName] = useState("");
@@ -179,6 +192,11 @@ function NewQueueFlow({
         name: name.trim(),
         settings: {
           ...joinPatch(join),
+          // Pilot: with payments off the paid ways start off; the owner
+          // turns them on in the queue settings once payments come.
+          ...(payments
+            ? {}
+            : { reservationsEnabled: false, priorityEnabled: false }),
           serviceMinutesHint: minutes,
           counters,
         },
@@ -414,7 +432,7 @@ function ReadyView({
   join,
 }: {
   queue: QueueView;
-  onMap: boolean;
+  onMap: MapState;
   headerLeft: () => ReactNode;
   minutes: number;
   counters: number;
@@ -422,6 +440,7 @@ function ReadyView({
 }) {
   const router = useRouter();
   const theme = useTheme();
+  const payments = usePaymentsEnabled();
   const consoleQueue = useStored("consoleQueue");
   const open = useConsoleCommand(queue.id);
   const [failure, setFailure] = useState<string | null>(null);
@@ -486,9 +505,11 @@ function ReadyView({
           {`${queue.name} is ready`}
         </ThemedText>
         <ThemedText type="body" themeColor="muted">
-          {onMap
+          {onMap === "listed"
             ? "Customers can find it on the map now. Open it when you start seeing people."
-            : "Customers can find it once your business has a pin on the map. Open it when you start seeing people."}
+            : onMap === "awaiting_approval"
+              ? "Customers can join by scanning your QR code. Open it when you start seeing people."
+              : "Customers can find it once your business has a pin on the map. Open it when you start seeing people."}
         </ThemedText>
       </View>
       <SummaryRows>
@@ -499,18 +520,20 @@ function ReadyView({
           onEdit={edit}
           editLabel="Edit how people walk in"
         />
-        <SummaryRow
-          icon="home"
-          value="Reserve from home"
-          rest={
-            reservations && resFee !== null
-              ? `₹${rupeesText(resFee)}, you keep ${keepRupees(resFee)}`
-              : "off"
-          }
-          onEdit={edit}
-          editLabel="Edit reserve from home"
-        />
-        {priority && passFee !== null ? (
+        {payments ? (
+          <SummaryRow
+            icon="home"
+            value="Reserve from home"
+            rest={
+              reservations && resFee !== null
+                ? `₹${rupeesText(resFee)}, you keep ${keepRupees(resFee)}`
+                : "off"
+            }
+            onEdit={edit}
+            editLabel="Edit reserve from home"
+          />
+        ) : null}
+        {payments && priority && passFee !== null ? (
           <SummaryRow
             icon="bolt"
             value="Priority Pass"

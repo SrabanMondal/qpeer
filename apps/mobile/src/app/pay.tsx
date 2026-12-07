@@ -345,7 +345,7 @@ export default function PayScreen() {
           problem={{
             title: "Sign in to pay",
             message:
-              "Paid places are tied to your account, so sign in with your phone or Google first. Your free tickets stay with you.",
+              "Paid places are tied to your account, so sign in first. Your free tickets stay with you.",
             fix: "sign_in",
           }}
           onFix={onFix}

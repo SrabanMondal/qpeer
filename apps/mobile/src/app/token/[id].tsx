@@ -49,6 +49,7 @@ import { useLiveSocket } from "@/lib/live";
 import { goHome, useAppMode } from "@/lib/mode";
 import { useOffline } from "@/lib/network";
 import { payHref } from "@/lib/pay-flow";
+import { usePaymentsEnabled } from "@/lib/payments-switch";
 import {
   type AlertPermission,
   alertPermission,
@@ -148,6 +149,7 @@ export default function TicketScreen() {
   const saved = useSavedTicket(uid, tokenId);
   const place = useJoinPlace(uid, tokenId);
   const offline = useOffline();
+  const payments = usePaymentsEnabled();
   const t = token.data ?? saved?.view;
   const fromSaved = !token.data && saved !== undefined;
   const active = t ? isActiveState(t.state) : false;
@@ -697,7 +699,7 @@ export default function TicketScreen() {
 
       {/* The offer comes after the stub: the ticket itself stays on the
           first screen (phone review 2026-12-06). */}
-      {(look === "far" || look === "near") && !offline ? (
+      {(look === "far" || look === "near") && !offline && payments ? (
         <SkipAheadCard
           t={t}
           onPress={() =>

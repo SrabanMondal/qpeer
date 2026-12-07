@@ -338,9 +338,14 @@ export async function joinQueue(
   user: User,
   queueId: string,
   body: JoinBody,
+  /** NFR-11: the caller's rate-limit check; runs alongside the first reads. */
+  limit?: () => Promise<void>,
 ): Promise<TokenView> {
   const t0 = Date.now();
-  const { queue, business } = await loadJoinable(db, queueId);
+  const [{ queue, business }] = await Promise.all([
+    loadJoinable(db, queueId),
+    limit?.(),
+  ]);
   const t1 = Date.now();
   const stub = queueStub(env, queueId);
   // Read in parallel with the DO pre-check (no extra round trip on the path).
@@ -365,7 +370,6 @@ export async function joinQueue(
       { until },
     );
   }
-  // TODO(NFR-11): endpoint rate limit for joins (only queue-level caps for now).
   const result = await stub.allocate({
     method: "walkin",
     userId: user.id,

@@ -11,6 +11,7 @@ import { type Context, Hono } from "hono";
 import { db } from "../../db/client";
 import type { AppEnv } from "../../env";
 import { AppError } from "../../lib/errors";
+import { enforce, ipCheck, type LimitCheck } from "../../lib/rate-limit";
 import { parseBody, parseOptionalBody, parseQuery } from "../../lib/validate";
 import {
   currentUser,
@@ -28,6 +29,17 @@ const ctx = (c: Context<AppEnv>): service.QueueCtx => ({
 
 /** Console routes: staff (or owner) of the queue's business; others get 404. */
 const staffOfQueue = requireBusinessRole("staff", "queue");
+
+/**
+ * NFR-11: join, claim and "I'm here" share two limits: per user per queue
+ * (per ticket for "I'm here") and per IP address.
+ */
+function joinChecks(c: Context<AppEnv>, userKey: string): LimitCheck[] {
+  const ip = ipCheck(c, "joinIp");
+  const checks: LimitCheck[] = [{ name: "joinUser", key: userKey }];
+  if (ip) checks.push(ip);
+  return checks;
+}
 
 const tokenActions = ["skip", "no-show", "admit", "served"] as const;
 const queueActions = ["pause", "resume", "undo-next", "keep-open"] as const;
@@ -88,17 +100,20 @@ routes
   // ----- join -----
   .post("/queues/:id/join", async (c) => {
     const body = await parseBody(c, JoinBody);
-    const token = await service.joinQueue(
-      ctx(c),
-      currentUser(c),
-      c.req.param("id"),
-      body,
+    const user = currentUser(c);
+    const queueId = c.req.param("id");
+    const token = await service.joinQueue(ctx(c), user, queueId, body, () =>
+      enforce(c, joinChecks(c, `u:${user.id}:q:${queueId}`)),
     );
     return c.json(token, 201);
   })
   // ----- claim code (EXT-01, Step 6): signed-in users, like Priority Pass -----
   .post("/queues/:id/claim", requireRegistered(), async (c) => {
     const body = await parseBody(c, ClaimBody);
+    await enforce(
+      c,
+      joinChecks(c, `u:${currentUser(c).id}:q:${c.req.param("id")}`),
+    );
     return c.json(
       await service.claimTicket(
         ctx(c),
@@ -142,6 +157,10 @@ routes
   // QUE-23: "I'm here" after MISSED (GPS check; once per ticket).
   .post("/tokens/:id/rejoin", async (c) => {
     const body = await parseBody(c, LocationCheckBody);
+    await enforce(
+      c,
+      joinChecks(c, `u:${currentUser(c).id}:t:${c.req.param("id")}`),
+    );
     return c.json(
       await service.rejoinToken(
         ctx(c),

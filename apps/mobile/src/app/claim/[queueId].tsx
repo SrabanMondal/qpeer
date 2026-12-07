@@ -15,7 +15,7 @@ import {
 import { Spacing } from "@/constants/theme";
 import { ApiError, useClaimTicket, useQueue } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { formatClock } from "@/lib/queue-format";
+import { rateLimitText } from "@/lib/error-messages";
 import { showErrorToast, showToast } from "@/lib/toast";
 
 /** What went wrong: under the code field, or under the whole form. */
@@ -24,7 +24,7 @@ type Problem = { field: "code" | "form"; text: string };
 /** Plain words for a refused claim (EXT-01), with the way out. */
 function problemOf(e: unknown): Problem | null {
   if (!(e instanceof ApiError)) return null;
-  const d = (e.details ?? {}) as { triesLeft?: number; retryAt?: number };
+  const d = (e.details ?? {}) as { triesLeft?: number };
   switch (e.code) {
     case "not_found": {
       const left =
@@ -42,13 +42,7 @@ function problemOf(e: unknown): Problem | null {
         text: "Two tickets have this code. Show your slip at the counter.",
       };
     case "rate_limited":
-      return {
-        field: "code",
-        text:
-          typeof d.retryAt === "number"
-            ? `Too many tries. Try again after ${formatClock(d.retryAt)}.`
-            : "Too many tries. Wait a few minutes.",
-      };
+      return { field: "code", text: rateLimitText(e.details) };
     case "already_claimed":
       return {
         field: "form",
@@ -125,7 +119,7 @@ export default function ClaimScreen() {
         <EmptyState
           icon="login"
           title="Sign in to put your ticket here"
-          message="The ticket becomes yours, so it needs your phone number or Google account. Your place in the line is kept meanwhile."
+          message="The ticket becomes yours, so it needs an account. Your place in the line is kept meanwhile."
           action={
             <Button
               title="Sign in"

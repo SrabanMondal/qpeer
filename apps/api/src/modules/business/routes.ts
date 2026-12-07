@@ -7,6 +7,7 @@ import {
 import { type Context, Hono } from "hono";
 import { db } from "../../db/client";
 import type { AppEnv } from "../../env";
+import { enforce } from "../../lib/rate-limit";
 import { parseBody } from "../../lib/validate";
 import {
   currentUser,
@@ -34,7 +35,11 @@ const ownerOfQueue = [
 export const businessRoutes = new Hono<AppEnv>()
   .post("/businesses", requireRegistered(), async (c) => {
     const body = await parseBody(c, CreateBusinessBody);
-    const view = await service.createBusiness(ctx(c), currentUser(c).id, body);
+    const userId = currentUser(c).id;
+    await enforce(c, [{ name: "businessCreate", key: `u:${userId}` }]);
+    const view = await service.createBusiness(ctx(c), userId, body, {
+      autoVerify: c.get("authSource") === "loadtest",
+    });
     return c.json(view, 201);
   })
   .get("/me/businesses", requireRegistered(), async (c) => {
@@ -79,13 +84,15 @@ export const businessRoutes = new Hono<AppEnv>()
     );
     return c.json(view);
   })
+  // Pilot: a rejected business asks the admin for another look.
+  .post("/businesses/:id/ask-review", ...ownerOfBusiness, async (c) =>
+    c.json(await service.askForReview(ctx(c), membership(c).businessId)),
+  )
   .post("/businesses/:id/queues", ...ownerOfBusiness, async (c) => {
     const body = await parseBody(c, CreateQueueBody);
-    const view = await service.createQueue(
-      ctx(c),
-      membership(c).businessId,
-      body,
-    );
+    const businessId = membership(c).businessId;
+    await enforce(c, [{ name: "queueCreate", key: `b:${businessId}` }]);
+    const view = await service.createQueue(ctx(c), businessId, body);
     return c.json(view, 201);
   })
   .get("/queues/:id", async (c) => {

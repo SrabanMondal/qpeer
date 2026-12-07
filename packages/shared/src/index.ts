@@ -11,6 +11,7 @@ export * from "./live-text";
 export * from "./map";
 export * from "./map-view";
 export * from "./payments";
+export * from "./pilot";
 export * from "./place-search";
 export * from "./priority";
 export * from "./queue";

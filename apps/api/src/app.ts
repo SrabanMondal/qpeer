@@ -2,6 +2,8 @@ import type { HealthResponse, TicketKeysResponse } from "@qpeer/shared";
 import { Hono } from "hono";
 import type { AppEnv } from "./env";
 import { errorBody, onError } from "./lib/errors";
+import { RATE_LIMITS, type RateLimits } from "./lib/rate-limit";
+import { paymentsEnabled } from "./lib/switches";
 import { ticketPublicKeys } from "./lib/ticket-sign";
 import { type Clock, systemClock } from "./lib/time";
 import {
@@ -10,6 +12,7 @@ import {
   type TokenVerifier,
 } from "./middleware/auth";
 import { requestContext } from "./middleware/request-context";
+import { adminRoutes } from "./modules/admin/routes";
 import { businessRoutes } from "./modules/business/routes";
 import { demoRoutes } from "./modules/demo/routes";
 import { devRoutes } from "./modules/dev/routes";
@@ -21,6 +24,7 @@ import { notificationRoutes } from "./modules/notifications/routes";
 import { paymentRoutes, webhookRoutes } from "./modules/payments/routes";
 import { queueRoutes } from "./modules/queue/routes";
 import { ratingRoutes } from "./modules/ratings/routes";
+import { waitlistRoutes } from "./modules/waitlist/routes";
 
 export type { AppEnv } from "./env";
 
@@ -34,10 +38,15 @@ export interface AppDeps {
    * Unlike `verifier`, this keeps the per-environment selection (loadtest).
    */
   firebaseKeys?: KeySource;
+  /** NFR-11 limit overrides (tests raise them; production uses RATE_LIMITS). */
+  rateLimits?: Partial<RateLimits>;
+  /** Cloudflare Access key source for /admin (tests sign their own JWTs). */
+  accessKeys?: KeySource;
 }
 
 export function createApp(deps?: AppDeps) {
   const app = new Hono<AppEnv>();
+  const limits: RateLimits = { ...RATE_LIMITS, ...deps?.rateLimits };
 
   app.onError(onError);
   app.notFound((c) => {
@@ -46,16 +55,28 @@ export function createApp(deps?: AppDeps) {
   });
 
   app.use("*", requestContext(deps?.clock ?? systemClock));
+  app.use("*", async (c, next) => {
+    c.set("rateLimits", limits);
+    await next();
+  });
+
+  // Pilot: the admin page, behind Cloudflare Access (its own JWT check).
+  app.route("/admin", adminRoutes({ keys: deps?.accessKeys }));
 
   // Public routes (no token).
-  // `serverTime` lets the app measure the phone's clock offset (B9).
+  // `serverTime` lets the app measure the phone's clock offset (B9); the
+  // app also learns the payments switch here (pilot, 2026-12-07).
   app.get("/v1/health", (c) =>
     c.json({
       ok: true,
       env: c.env.ENVIRONMENT,
       serverTime: c.get("clock").now(),
+      paymentsEnabled: paymentsEnabled(c.env),
     } satisfies HealthResponse),
   );
+
+  // Pilot: the product page's waitlist (public, CORS, rate-limited per IP).
+  app.route("/v1", waitlistRoutes);
 
   // C3: public keys that verify offline tickets (public, cacheable).
   app.get("/v1/ticket-keys", async (c) => {

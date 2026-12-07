@@ -1,6 +1,7 @@
 import { db } from "../db/client";
 import type { Bindings } from "../env";
 import { BudgetSpent, CallBudget } from "../lib/call-budget";
+import { pruneRateLimits } from "../lib/rate-limit";
 import {
   checkPushReceipts,
   pushTransport,
@@ -62,6 +63,11 @@ export const JOBS: Record<string, { name: string; run: Job }[]> = {
     {
       name: "push_receipts",
       run: (env, now) => checkPushReceipts(env.DB, pushTransport(env), now),
+    },
+    // NFR-11: rate-limit counters whose window ended.
+    {
+      name: "rate_limits",
+      run: (env, now) => pruneRateLimits(env.DB, now),
     },
   ],
   [CRON_QUARTER_HOUR]: [
