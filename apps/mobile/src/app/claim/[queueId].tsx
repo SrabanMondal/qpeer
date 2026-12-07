@@ -119,7 +119,7 @@ export default function ClaimScreen() {
         <EmptyState
           icon="login"
           title="Sign in to put your ticket here"
-          message="The ticket becomes yours, so it needs your phone number or Google account. Your place in the line is kept meanwhile."
+          message="The ticket becomes yours, so it needs an account. Your place in the line is kept meanwhile."
           action={
             <Button
               title="Sign in"

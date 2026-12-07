@@ -29,7 +29,7 @@ export default function MyPaymentsScreen() {
       <EmptyState
         icon="receipt_long"
         title="No payments"
-        message="Payments need a phone or Google sign-in. Free tickets never appear here."
+        message="Payments need a sign-in. Free tickets never appear here."
         action={
           <Button
             title="Sign in"
