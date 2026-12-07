@@ -1,30 +1,61 @@
 /**
  * Generates the Ed25519 key that signs offline tickets (C3).
  *
- *   node scripts/ticket-keys/gen-key.ts [--force] [--app]
+ *   node scripts/ticket-keys/gen-key.ts [--env production] [--force] [--app]
  *
  * - private JWK (with kid) → secrets/ticket-signing-key.json (gitignored;
  *   never printed). This file is the `TICKET_SIGNING_KEY` Worker secret:
  *   `npx wrangler secret put TICKET_SIGNING_KEY --env dev < ../../secrets/ticket-signing-key.json`
- *   from apps/api (Git Bash), once per environment.
+ *   from apps/api (Git Bash). dev and demo share this key.
  * - public JWK set → secrets/ticket-public-keys.json.
+ * - --env <name> keeps that environment's key apart: the files become
+ *   secrets/ticket-signing-key.<name>.json and
+ *   secrets/ticket-public-keys.<name>.json, so the dev/demo key is never
+ *   overwritten. Production (pilot part 2) has its own key:
+ *   `npm run ticket-keys:gen -- --env production --app`, then
+ *   `npx wrangler secret put TICKET_SIGNING_KEY --env production < ../../secrets/ticket-signing-key.production.json`.
  * - --app also writes the public JWK set to
  *   apps/mobile/src/constants/ticket-public-keys.json, the copy bundled in
  *   the app as a fallback for offline verification (public data: commit it).
+ *   Keys already there stay (one bundle serves every build).
  *
- * Rotation: run with --force, keep the old public key in the Worker var
- * `TICKET_PUBLIC_KEYS` (JSON JWK set) and in the app's bundled set until
- * every old ticket has expired (7 days at most).
+ * Rotation: run with --force (and the same --env), keep the old public key
+ * in the Worker var `TICKET_PUBLIC_KEYS` (JSON JWK set) and in the app's
+ * bundled set until every old ticket has expired (7 days at most).
  */
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
+const { values } = parseArgs({
+  options: {
+    env: { type: "string" },
+    force: { type: "boolean", default: false },
+    app: { type: "boolean", default: false },
+  },
+});
+
+// The dev/demo key keeps the unsuffixed files; production has its own.
+const KEY_ENVS = new Set(["production"]);
+if (values.env !== undefined && !KEY_ENVS.has(values.env)) {
+  console.error(
+    `--env must be one of ${[...KEY_ENVS].join(", ")} (leave it out for the dev/demo key).`,
+  );
+  process.exit(1);
+}
+const suffix = values.env ? `.${values.env}` : "";
+
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..");
 const SECRETS_DIR = path.join(REPO_ROOT, "secrets");
-const PRIVATE_KEY_PATH = path.join(SECRETS_DIR, "ticket-signing-key.json");
-const PUBLIC_KEYS_PATH = path.join(SECRETS_DIR, "ticket-public-keys.json");
+const PRIVATE_KEY_PATH = path.join(
+  SECRETS_DIR,
+  `ticket-signing-key${suffix}.json`,
+);
+const PUBLIC_KEYS_PATH = path.join(
+  SECRETS_DIR,
+  `ticket-public-keys${suffix}.json`,
+);
 const APP_KEYS_PATH = path.join(
   REPO_ROOT,
   "apps",
@@ -33,13 +64,6 @@ const APP_KEYS_PATH = path.join(
   "constants",
   "ticket-public-keys.json",
 );
-
-const { values } = parseArgs({
-  options: {
-    force: { type: "boolean", default: false },
-    app: { type: "boolean", default: false },
-  },
-});
 
 if (existsSync(PRIVATE_KEY_PATH) && !values.force) {
   console.error(
