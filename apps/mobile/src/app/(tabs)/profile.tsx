@@ -26,6 +26,12 @@ import {
 import { RIPPLE_ALPHA, Spacing, Target } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { useDevMapSeed, useMyPayments, useUpdateMe } from "@/lib/api";
+import {
+  restartIntoUpdate,
+  serverLabel,
+  useUpdateReady,
+  versionText,
+} from "@/lib/app-updates";
 import { authErrorMessage, providerOf, useAuth } from "@/lib/auth";
 import { errorText } from "@/lib/error-messages";
 import { type FieldErrors, useFieldErrors } from "@/lib/form";
@@ -305,6 +311,8 @@ export default function ProfileTab() {
         ) : null}
       </PlainSection>
 
+      <AboutSection />
+
       {__DEV__ ? (
         <PlainSection title="Developer">
           <ListItem
@@ -317,6 +325,41 @@ export default function ProfileTab() {
         </PlainSection>
       ) : null}
     </Screen>
+  );
+}
+
+/**
+ * Pilot part 2: the app version, a quiet "Update ready" row once an
+ * over-the-air update has downloaded (it also runs by itself from the next
+ * cold start), and which server a non-production build uses.
+ */
+function AboutSection() {
+  const updateReady = useUpdateReady();
+  const server = serverLabel();
+
+  const onRestart = () => {
+    restartIntoUpdate().catch((e: unknown) => {
+      showErrorToast("Could not restart", e);
+    });
+  };
+
+  return (
+    <PlainSection title="About">
+      {updateReady ? (
+        <ListItem
+          icon="restart_alt"
+          title="Update ready"
+          subtitle="Restart QPeer to use the new version"
+          onPress={onRestart}
+        />
+      ) : null}
+      <InfoRow label="Version" value={versionText()} selectable />
+      {server ? (
+        <ThemedText type="small" themeColor="muted">
+          {server}
+        </ThemedText>
+      ) : null}
+    </PlainSection>
   );
 }
 
