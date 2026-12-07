@@ -10,6 +10,7 @@ import { db } from "../../db/client";
 import type { AppEnv } from "../../env";
 import { AppError } from "../../lib/errors";
 import { verifyHmac } from "../../lib/hmac";
+import { requirePayments } from "../../lib/switches";
 import { parseBody, parseQuery } from "../../lib/validate";
 import {
   currentUser,
@@ -30,30 +31,42 @@ const ctx = (c: Context<AppEnv>): service.PayCtx => ({
 /**
  * Payment routes (Step 4, architecture doc §10, §20). All need a registered
  * (non-anonymous) account; the webhook is public and mounted before auth.
+ * The two that start a payment answer 403 `payments_off` while the
+ * payments switch is off (pilot, 2026-12-07).
  */
 export const paymentRoutes = new Hono<AppEnv>()
   // PAY-01 / PRI-02: Razorpay order for a reservation or a Priority Pass.
-  .post("/queues/:id/orders", requireRegistered(), async (c) => {
-    const body = await parseBody(c, CreateOrderBody);
-    const order = await service.createOrder(
-      ctx(c),
-      currentUser(c),
-      c.req.param("id"),
-      body,
-    );
-    return c.json(order, 201);
-  })
+  .post(
+    "/queues/:id/orders",
+    requirePayments(),
+    requireRegistered(),
+    async (c) => {
+      const body = await parseBody(c, CreateOrderBody);
+      const order = await service.createOrder(
+        ctx(c),
+        currentUser(c),
+        c.req.param("id"),
+        body,
+      );
+      return c.json(order, 201);
+    },
+  )
   // PRI-05: "Skip ahead" order for the caller's WAITING ticket.
-  .post("/tokens/:id/upgrade", requireRegistered(), async (c) => {
-    const body = await parseBody(c, UpgradeBody);
-    const order = await service.createUpgradeOrder(
-      ctx(c),
-      currentUser(c),
-      c.req.param("id"),
-      body,
-    );
-    return c.json(order, 201);
-  })
+  .post(
+    "/tokens/:id/upgrade",
+    requirePayments(),
+    requireRegistered(),
+    async (c) => {
+      const body = await parseBody(c, UpgradeBody);
+      const order = await service.createUpgradeOrder(
+        ctx(c),
+        currentUser(c),
+        c.req.param("id"),
+        body,
+      );
+      return c.json(order, 201);
+    },
+  )
   // PAY-03: Checkout's success callback, verified with the key secret, then
   // checked with Razorpay (captured, or captured now if only authorized).
   .post("/payments/verify", requireRegistered(), async (c) => {

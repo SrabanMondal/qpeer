@@ -23,7 +23,7 @@ export class ApiError extends Error {
     issues?: ValidationIssue[];
     details?: unknown;
   }) {
-    super(opts.message ?? messageForCode(opts.code, opts.status));
+    super(opts.message ?? messageForCode(opts.code, opts.status, opts.details));
     this.name = "ApiError";
     this.status = opts.status;
     this.code = opts.code;

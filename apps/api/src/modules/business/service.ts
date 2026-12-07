@@ -158,7 +158,12 @@ function businessView(
     updatedAt: toMs(b.updatedAt),
   };
   if (role === "owner") view.missingForListing = missingForListing(b, qs);
-  if (role) view.publicStats = b.publicStats;
+  if (role) {
+    view.publicStats = b.publicStats;
+    view.verification = b.verification;
+    view.verificationNote =
+      b.verification === "rejected" ? b.verificationNote : null;
+  }
   return view;
 }
 
@@ -290,14 +295,21 @@ async function viewFor(
 
 // ---------- businesses ----------
 
-/** BIZ-01: create a business; the creator becomes its owner. */
+/**
+ * BIZ-01: create a business; the creator becomes its owner. It starts
+ * `pending` (VER-05, pilot 2026-12-07): it works through its QR code and
+ * links at once and shows on the map once an admin approves it. Load-test
+ * owners' businesses start approved (the run checks them on the map).
+ */
 export async function createBusiness(
   { db, now }: ServiceCtx,
   ownerUserId: string,
   body: CreateBusinessBody,
+  opts: { autoVerify?: boolean } = {},
 ): Promise<BusinessView> {
   const id = newId();
   const at = new Date(now);
+  const verified = opts.autoVerify === true;
   await db.batch([
     db.insert(businesses).values({
       id,
@@ -311,6 +323,9 @@ export async function createBusiness(
       geohash: body.location ? geohash(body.location) : null,
       hoursJson: body.hours,
       status: "active",
+      verification: verified ? "verified" : "pending",
+      verifiedAt: verified ? at : null,
+      verifiedBy: verified ? "loadtest" : null,
       createdAt: at,
       updatedAt: at,
     }),
@@ -475,6 +490,33 @@ export async function setBusinessStatus(
     }
   } else {
     await markFirstListed(db, businessId, now);
+  }
+  return viewFor(db, businessId, "owner", now);
+}
+
+/**
+ * Pilot (2026-12-07): the owner fixed what the admin's note asked for and
+ * asks for another look: `rejected` → `pending` (the note stays for the
+ * admin). Pending already: nothing changes. Approved: 409 `invalid_state`.
+ */
+export async function askForReview(
+  { db, now }: ServiceCtx,
+  businessId: string,
+): Promise<BusinessView> {
+  const b = await loadBusiness(db, businessId);
+  if (b.verification === "verified") {
+    throw new AppError(409, "invalid_state", "This business is approved");
+  }
+  if (b.verification === "rejected") {
+    await db
+      .update(businesses)
+      .set({ verification: "pending", updatedAt: new Date(now) })
+      .where(
+        and(
+          eq(businesses.id, businessId),
+          eq(businesses.verification, "rejected"),
+        ),
+      );
   }
   return viewFor(db, businessId, "owner", now);
 }

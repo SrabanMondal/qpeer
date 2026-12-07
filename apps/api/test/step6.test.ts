@@ -21,7 +21,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { CRON_DAILY, runScheduled } from "../src/cron/jobs";
 import { pushOverride } from "../src/modules/notifications/expo-push";
 import type { QueueDO } from "../src/queue/queue-do";
-import { expectError, expectOk, makeTestApi } from "./helpers";
+import { approveBusiness, expectError, expectOk, makeTestApi } from "./helpers";
 import { fakePush, JAMMU, MIN, stubFor } from "./queue-helpers";
 
 type Api = Awaited<ReturnType<typeof makeTestApi>>;
@@ -74,6 +74,7 @@ async function setup(
     201,
     BusinessView,
   );
+  await approveBusiness(biz.id);
   const queue = await expectOk(
     await api.call("POST", `/v1/businesses/${biz.id}/queues`, owner, {
       name: "OPD",

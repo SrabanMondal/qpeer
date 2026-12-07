@@ -26,7 +26,7 @@ import {
   SEED_OWNER_ID,
 } from "../src/modules/dev/seed-map";
 import { mapQuery, mapSql } from "../src/modules/map/service";
-import { expectError, expectOk, makeTestApi } from "./helpers";
+import { approveBusiness, expectError, expectOk, makeTestApi } from "./helpers";
 
 type Api = Awaited<ReturnType<typeof makeTestApi>>;
 
@@ -100,6 +100,8 @@ async function insertBusiness(o: {
   name?: string;
   category?: BusinessCategory;
   status?: "active" | "inactive";
+  /** Pilot: default approved (on the map). */
+  verification?: "pending" | "verified" | "rejected";
   hours?: WeeklyHours;
   queues?: {
     status?: "active" | "archived";
@@ -122,6 +124,7 @@ async function insertBusiness(o: {
     geohash: null,
     hoursJson: o.hours ?? defaultWeeklyHours(),
     status: o.status ?? "active",
+    verification: o.verification ?? "verified",
     createdAt: now,
     updatedAt: now,
   });
@@ -176,6 +179,7 @@ async function createListed(
     201,
     BusinessView,
   );
+  await approveBusiness(biz.id);
   const queue = await expectOk(
     await api.call("POST", `/v1/businesses/${biz.id}/queues`, tok, {
       name: "OPD",
@@ -512,6 +516,7 @@ describe("GET /v1/map (MAP-01…04)", () => {
         lng: loc.lng,
         hoursJson: defaultWeeklyHours(),
         status: "active",
+        verification: "verified",
         createdAt: now,
         updatedAt: now,
       });

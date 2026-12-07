@@ -48,6 +48,18 @@ export type BusinessRole = z.infer<typeof BusinessRole>;
 export const QueueStatus = z.enum(["active", "archived"]);
 export type QueueStatus = z.infer<typeof QueueStatus>;
 
+/**
+ * VER-05/06 (pilot, owner 2026-12-07): a new business is `pending` until an
+ * admin approves it on the admin page. Only `verified` businesses show in
+ * discovery (map, search, Home lists); every business works through direct
+ * links (queue QR, business page by id, console, Insights).
+ */
+export const BusinessVerification = z.enum(["pending", "verified", "rejected"]);
+export type BusinessVerification = z.infer<typeof BusinessVerification>;
+
+/** Longest admin note on a rejected business. */
+export const VERIFICATION_NOTE_MAX = 200;
+
 /** What a business still needs before it is listed on the map (BIZ-07). */
 export const ListingRequirement = z.enum(["pin", "queue"]);
 export type ListingRequirement = z.infer<typeof ListingRequirement>;
@@ -193,6 +205,10 @@ export const BusinessView = z.object({
   missingForListing: z.array(ListingRequirement).optional(),
   /** Members only: the owner's MAP-06 opt-in. */
   publicStats: z.boolean().optional(),
+  /** Members only (pilot): the admin's approval state. */
+  verification: BusinessVerification.optional(),
+  /** Members only: the admin's reason when `rejected`, else null. */
+  verificationNote: z.string().nullable().optional(),
   /**
    * `GET /v1/businesses/:id` only (MAP-05/06). Null for non-members until the
    * business has been listed for 14 days, unless the owner opted in.

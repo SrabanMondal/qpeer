@@ -62,7 +62,13 @@ export const ErrorCode = z.enum([
   "mock_location",
   "no_location_fix",
   "free_lane_blocked",
+  /**
+   * NFR-11 (pilot 2026-12-07): too many requests of one kind;
+   * `details.retryAt` (epoch ms) says when to try again.
+   */
   "rate_limited",
+  /** Pilot (owner 2026-12-07): payments are switched off on this server. */
+  "payments_off",
   /** Step 6: this slip's ticket is already on a phone (claim code used). */
   "already_claimed",
   /** Step 6: this ticket was already rated. */
@@ -89,3 +95,8 @@ export const ErrorResponse = z.object({
 });
 
 export type ErrorResponse = z.infer<typeof ErrorResponse>;
+
+/** `details` of a 429 `rate_limited` error (NFR-11). */
+export const RateLimitDetails = z.object({ retryAt: z.number().int() });
+
+export type RateLimitDetails = z.infer<typeof RateLimitDetails>;

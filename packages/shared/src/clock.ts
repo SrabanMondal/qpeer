@@ -1,10 +1,19 @@
 import { z } from "zod";
 
-/** GET /v1/health (public). `serverTime` is the server clock in epoch ms (B9). */
+/**
+ * GET /v1/health (public). `serverTime` is the server clock in epoch ms (B9).
+ * The app calls it at startup and on every return to the foreground, so it
+ * also carries the server's switches (pilot 2026-12-07).
+ */
 export const HealthResponse = z.object({
   ok: z.boolean(),
   env: z.string(),
   serverTime: z.number(),
+  /**
+   * The payments switch (`PAYMENTS_ENABLED`). Absent from older servers,
+   * which always took payments: absent means on.
+   */
+  paymentsEnabled: z.boolean().optional(),
 });
 
 export type HealthResponse = z.infer<typeof HealthResponse>;

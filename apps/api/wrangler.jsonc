@@ -25,9 +25,20 @@
       "new_sqlite_classes": ["QueueDO"]
     }
   ],
+  // Pilot (2026-12-07): PAYMENTS_ENABLED "true"/"false" (anything but "true"
+  // is off; production will be "false"). /admin needs ACCESS_TEAM_DOMAIN
+  // (e.g. "myteam.cloudflareaccess.com"), ACCESS_AUD (the Access app's AUD
+  // tag) and the ADMIN_EMAILS secret (comma list); empty = /admin answers
+  // 403. WAITLIST_ORIGINS: comma list of origins allowed to POST
+  // /v1/waitlist ("https://qpeer.pages.dev", "https://*.qpeer.pages.dev").
+  // `vars` are not inherited: every env repeats them.
   "vars": {
     "FIREBASE_PROJECT_ID": "qpeer-f6dbe",
-    "ENVIRONMENT": "local"
+    "ENVIRONMENT": "local",
+    "PAYMENTS_ENABLED": "true",
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": "",
+    "WAITLIST_ORIGINS": ""
   },
   // Must match the expressions in src/cron/jobs.ts.
   "triggers": {
@@ -59,7 +70,11 @@
       ],
       "vars": {
         "FIREBASE_PROJECT_ID": "qpeer-f6dbe",
-        "ENVIRONMENT": "dev"
+        "ENVIRONMENT": "dev",
+        "PAYMENTS_ENABLED": "true",
+        "ACCESS_TEAM_DOMAIN": "",
+        "ACCESS_AUD": "",
+        "WAITLIST_ORIGINS": ""
       },
       "triggers": {
         "crons": ["*/15 * * * *"]
@@ -93,7 +108,11 @@
       ],
       "vars": {
         "FIREBASE_PROJECT_ID": "qpeer-f6dbe",
-        "ENVIRONMENT": "demo"
+        "ENVIRONMENT": "demo",
+        "PAYMENTS_ENABLED": "true",
+        "ACCESS_TEAM_DOMAIN": "",
+        "ACCESS_AUD": "",
+        "WAITLIST_ORIGINS": ""
       },
       "triggers": {
         "crons": ["*/15 * * * *"]
@@ -126,7 +145,11 @@
       ],
       "vars": {
         "FIREBASE_PROJECT_ID": "qpeer-f6dbe",
-        "ENVIRONMENT": "loadtest"
+        "ENVIRONMENT": "loadtest",
+        "PAYMENTS_ENABLED": "true",
+        "ACCESS_TEAM_DOMAIN": "",
+        "ACCESS_AUD": "",
+        "WAITLIST_ORIGINS": ""
       },
       "triggers": {
         "crons": ["*/15 * * * *"]

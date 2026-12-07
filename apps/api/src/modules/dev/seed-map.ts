@@ -226,6 +226,10 @@ export async function seedMap({
         geohash: geohash({ lat: s.lat, lng: s.lng }),
         hoursJson: s.hours,
         status: "active",
+        // Pilot: seeded businesses are approved, so they show on the map.
+        verification: "verified",
+        verifiedAt: at,
+        verifiedBy: "dev-seed",
         publicStats: true,
         firstListedAt: listedAt,
         createdAt: at,

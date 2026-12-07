@@ -1,5 +1,6 @@
 import type { BusinessRole, ErrorCode } from "@qpeer/shared";
 import type { User } from "./db/schema";
+import type { RateLimits } from "./lib/rate-limit";
 import type { Clock } from "./lib/time";
 import type { QueueDO } from "./queue/queue-do";
 
@@ -35,6 +36,20 @@ export interface Bindings {
   RAZORPAY_KEY_ID?: string;
   RAZORPAY_KEY_SECRET?: string;
   RAZORPAY_WEBHOOK_SECRET?: string;
+  /**
+   * Pilot (2026-12-07): "true" takes payments; anything else (production:
+   * "false") refuses every new order with 403 `payments_off`. Paid tickets,
+   * refunds and webhooks keep working either way.
+   */
+  PAYMENTS_ENABLED?: string;
+  /** Cloudflare Access team domain for /admin ("myteam.cloudflareaccess.com"). */
+  ACCESS_TEAM_DOMAIN?: string;
+  /** Application Audience (AUD) tag of the /admin Access application. */
+  ACCESS_AUD?: string;
+  /** Comma list of emails allowed on /admin (secret; empty = nobody). */
+  ADMIN_EMAILS?: string;
+  /** Comma list of origins allowed to POST /v1/waitlist (`https://*.x.pages.dev` allowed). */
+  WAITLIST_ORIGINS?: string;
 }
 
 export type AuthSource = "firebase" | "loadtest" | "demo";
@@ -56,5 +71,9 @@ export interface AppEnv {
     authSource?: AuthSource;
     membership?: Membership;
     errorCode?: ErrorCode;
+    /** NFR-11 limits for this app (tests may raise them). */
+    rateLimits: RateLimits;
+    /** /admin: the Access-verified admin email. */
+    adminEmail?: string;
   };
 }
