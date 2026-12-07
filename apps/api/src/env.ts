@@ -8,6 +8,13 @@ export interface Bindings {
   DB: D1Database;
   QUEUE: DurableObjectNamespace<QueueDO>;
   FIREBASE_PROJECT_ID: string;
+  /**
+   * `local` | `dev` | `demo` | `loadtest` | `production` (wrangler.jsonc).
+   * Every test-only feature checks an allow-list of names (dev routes:
+   * local/dev; demo key + routes: local/dev/demo; load-test key, routes and
+   * recorded pushes: loadtest; DO test clock: local), so `production` and
+   * any unknown name get none of them (test/production.test.ts).
+   */
   ENVIRONMENT: string;
   /** Optional secret, only if Expo push security is enabled (§17). */
   EXPO_ACCESS_TOKEN?: string;

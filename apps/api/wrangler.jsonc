@@ -154,6 +154,48 @@
       "triggers": {
         "crons": ["*/15 * * * *"]
       }
+    },
+    // Pilot (2026-12-07): Worker qpeer-api-production
+    // (https://qpeer-api-production.qpeer-api.workers.dev), D1 qpeer-prod.
+    // No dev/demo/loadtest routes or test auth here: every such gate is an
+    // allow-list that leaves "production" out (test/production.test.ts).
+    // Never set DEMO_JWKS or LOADTEST_JWKS on this env. Secrets: NOTES.md
+    // Environments. Cron: dev + demo + loadtest + production = 4 of the
+    // account's 5 (free plan, INC-056).
+    "production": {
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "qpeer-prod",
+          "database_id": "b5e8c4b2-e350-4afa-994f-afb67555cc90",
+          "migrations_dir": "drizzle/migrations"
+        }
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "QUEUE",
+            "class_name": "QueueDO"
+          }
+        ]
+      },
+      "migrations": [
+        {
+          "tag": "v1",
+          "new_sqlite_classes": ["QueueDO"]
+        }
+      ],
+      "vars": {
+        "FIREBASE_PROJECT_ID": "qpeer-f6dbe",
+        "ENVIRONMENT": "production",
+        "PAYMENTS_ENABLED": "false",
+        "ACCESS_TEAM_DOMAIN": "",
+        "ACCESS_AUD": "",
+        "WAITLIST_ORIGINS": ""
+      },
+      "triggers": {
+        "crons": ["*/15 * * * *"]
+      }
     }
   }
 }
