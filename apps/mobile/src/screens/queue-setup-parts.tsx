@@ -28,6 +28,7 @@ import {
 } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { formatRupees, paiseToRupeesText } from "@/lib/format";
+import { usePaymentsEnabled } from "@/lib/payments-switch";
 import { formatMinutes } from "@/lib/queue-format";
 
 const D = QUEUE_SETTINGS_DEFAULTS;
@@ -367,6 +368,8 @@ export function JoinOptions({
 }) {
   const set = (p: Partial<JoinDraft>) => onChange({ ...draft, ...p });
   const passFee = parseRupees(draft.priorityFee);
+  // Pilot: while payments are off only walking in is offered.
+  const payments = usePaymentsEnabled();
   return (
     <View style={styles.cards}>
       <OptionCard
@@ -387,6 +390,41 @@ export function JoinOptions({
           />
         </View>
       </OptionCard>
+      {payments ? (
+        <PaidOptions
+          draft={draft}
+          set={set}
+          errors={errors}
+          cancelWindowMin={cancelWindowMin}
+          perRegular={perRegular}
+          passFee={passFee}
+          disabled={disabled}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/** Reserve from home and the Priority Pass, with their prices. */
+function PaidOptions({
+  draft,
+  set,
+  errors,
+  cancelWindowMin,
+  perRegular,
+  passFee,
+  disabled,
+}: {
+  draft: JoinDraft;
+  set: (p: Partial<JoinDraft>) => void;
+  errors: JoinErrors;
+  cancelWindowMin: number;
+  perRegular: number;
+  passFee: number | null;
+  disabled: boolean;
+}) {
+  return (
+    <>
       <OptionCard
         icon="home"
         title="Reserve from home"
@@ -426,7 +464,7 @@ export function JoinOptions({
           disabled={disabled}
         />
       </OptionCard>
-    </View>
+    </>
   );
 }
 

@@ -35,6 +35,7 @@ import {
   radiusHint,
   useFarAction,
   useJoinFlow,
+  usePaidWays,
   type Ways,
   WaysSheet,
   waysOf,
@@ -78,21 +79,24 @@ export default function JoinScreen() {
         : null))
     : null;
   // Staff see the queue's settings; others get prices from the map payload.
-  const ways: Ways | null = data
-    ? settings
-      ? {
-          reserve:
-            open && reservationsAvailable(settings)
-              ? { feePaise: settings.reservationFeePaise }
-              : null,
-          priority: settings.priorityEnabled,
-        }
-      : waysOf(
-          { open, priorityEnabled: priority?.enabled === true },
-          place?.queues.find((q) => q.id === id),
-          false,
-        )
-    : null;
+  // None while payments are off (pilot).
+  const ways: Ways | null = usePaidWays(
+    data
+      ? settings
+        ? {
+            reserve:
+              open && reservationsAvailable(settings)
+                ? { feePaise: settings.reservationFeePaise }
+                : null,
+            priority: settings.priorityEnabled,
+          }
+        : waysOf(
+            { open, priorityEnabled: priority?.enabled === true },
+            place?.queues.find((q) => q.id === id),
+            false,
+          )
+      : null,
+  );
   const far = useFarAction({
     queueId: id,
     ways,

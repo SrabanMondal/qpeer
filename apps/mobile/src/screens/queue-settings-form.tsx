@@ -23,6 +23,7 @@ import { RIPPLE_ALPHA, Spacing, Target } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { ApiError } from "@/lib/api";
 import { apiFieldErrors, type FieldErrors } from "@/lib/form";
+import { usePaymentsEnabled } from "@/lib/payments-switch";
 import { formatMinutes } from "@/lib/queue-format";
 import {
   type JoinDraft,
@@ -257,6 +258,9 @@ export function QueueSettingsForm({
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
 
+  // Pilot: while payments are off, no paid way in and none of its rules.
+  const payments = usePaymentsEnabled();
+
   const row = (key: string) => ({
     open: openRow === key,
     onToggle: () => setOpenRow((o) => (o === key ? null : key)),
@@ -415,7 +419,7 @@ export function QueueSettingsForm({
               (m) => set({ ticketValidityMin: m }),
             )}
           </RuleRow>
-          {draft.join.reservationsEnabled ? (
+          {payments && draft.join.reservationsEnabled ? (
             <RuleRow
               {...row("cancelWindowMin")}
               title="Free cancel for reservations"
@@ -464,7 +468,7 @@ export function QueueSettingsForm({
         </View>
       </Section>
 
-      {draft.join.priorityEnabled ? (
+      {payments && draft.join.priorityEnabled ? (
         <Section title="Priority Pass details">
           <View>
             <RuleRow

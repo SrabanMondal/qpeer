@@ -9,6 +9,7 @@ import {
 import { useSyncExternalStore } from "react";
 
 import { config } from "@/config";
+import { setPaymentsEnabled } from "@/lib/payments-switch";
 
 /**
  * B9: the phone's clock can be minutes off. The app measures the offset
@@ -78,6 +79,8 @@ async function sample(): Promise<ClockOffset | null> {
     if (!res.ok) return null;
     const body = HealthResponse.safeParse(await res.json());
     if (!body.success) return null;
+    // Pilot: the same answer carries the payments switch.
+    setPaymentsEnabled(body.data.paymentsEnabled);
     return estimateClockOffset({
       sentAt,
       receivedAt,

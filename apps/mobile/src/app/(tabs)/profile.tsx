@@ -25,11 +25,12 @@ import {
 } from "@/components/ui";
 import { RIPPLE_ALPHA, Spacing, Target } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
-import { useDevMapSeed, useUpdateMe } from "@/lib/api";
+import { useDevMapSeed, useMyPayments, useUpdateMe } from "@/lib/api";
 import { authErrorMessage, providerOf, useAuth } from "@/lib/auth";
 import { errorText } from "@/lib/error-messages";
 import { type FieldErrors, useFieldErrors } from "@/lib/form";
 import { goHome, useAppMode, useModeToggle } from "@/lib/mode";
+import { usePaymentsEnabled } from "@/lib/payments-switch";
 import { openBatterySettings } from "@/lib/push";
 import { type ThemeChoice, useThemeChoice } from "@/lib/theme-choice";
 import { showErrorToast, showToast } from "@/lib/toast";
@@ -74,6 +75,12 @@ export default function ProfileTab() {
   const updateMe = useUpdateMe();
   const theme = useTheme();
   const appearance = useThemeChoice();
+  // Pilot: with payments off "My payments" shows only to someone who has
+  // old payments (refunds, past passes) to look at.
+  const payments = usePaymentsEnabled();
+  const pastPayments = useMyPayments(!payments);
+  const showPayments =
+    payments || (pastPayments.data?.pages[0]?.items.length ?? 0) > 0;
 
   const [editingName, setEditingName] = useState(false);
   const [name, setName] = useState("");
@@ -248,18 +255,20 @@ export default function ProfileTab() {
         )}
       </PlainSection>
 
-      <PlainSection title="Payments">
-        <ListItem
-          icon="receipt_long"
-          title="My payments"
-          subtitle={
-            user?.isAnonymous
-              ? "Sign in to reserve or buy a Priority Pass"
-              : "Reservations, passes, refunds"
-          }
-          onPress={() => router.push("/payments" as Href)}
-        />
-      </PlainSection>
+      {showPayments ? (
+        <PlainSection title="Payments">
+          <ListItem
+            icon="receipt_long"
+            title="My payments"
+            subtitle={
+              user?.isAnonymous
+                ? "Sign in to reserve or buy a Priority Pass"
+                : "Reservations, passes, refunds"
+            }
+            onPress={() => router.push("/payments" as Href)}
+          />
+        </PlainSection>
+      ) : null}
 
       {Platform.OS === "android" ? (
         <PlainSection title="Alerts">

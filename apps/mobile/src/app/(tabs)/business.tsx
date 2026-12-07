@@ -1,5 +1,6 @@
 import { Redirect, useRouter } from "expo-router";
 
+import { ThemedText } from "@/components/themed-text";
 import {
   Badge,
   Button,
@@ -12,6 +13,7 @@ import {
 import { useMyBusinesses } from "@/lib/api";
 import { categoryIcon, categoryLabel, listingBadge } from "@/lib/format";
 import { useAppMode } from "@/lib/mode";
+import { verificationShort } from "@/screens/verification-status";
 
 /**
  * Business mode home: the owner's businesses (BIZ-09, BIZ-15), each with
@@ -57,6 +59,8 @@ export default function BusinessTab() {
         <>
           {list.data.items.map((b) => {
             const badge = listingBadge(b);
+            // Pilot: a calm line while the admin hasn't approved it.
+            const approval = verificationShort(b);
             return (
               <ListItem
                 key={b.id}
@@ -67,13 +71,22 @@ export default function BusinessTab() {
                   .join(" · ")}
                 // A badge only when something needs attention.
                 footer={
-                  badge ? (
-                    <Badge label={badge.label} tone={badge.tone} />
+                  badge || approval ? (
+                    <>
+                      {approval ? (
+                        <ThemedText type="small" themeColor="muted">
+                          {approval}
+                        </ThemedText>
+                      ) : null}
+                      {badge ? (
+                        <Badge label={badge.label} tone={badge.tone} />
+                      ) : null}
+                    </>
                   ) : undefined
                 }
-                accessibilityLabel={
-                  badge ? `${b.name}, ${badge.label}` : b.name
-                }
+                accessibilityLabel={[b.name, approval, badge?.label]
+                  .filter(Boolean)
+                  .join(", ")}
                 onPress={() =>
                   router.push({
                     pathname: "/business/[id]",

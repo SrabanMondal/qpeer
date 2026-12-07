@@ -31,6 +31,7 @@ import { useAnalytics, useEarnings, useMyBusinesses } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { kpis, pctText, periodText } from "@/lib/insights-format";
 import { useOffline } from "@/lib/network";
+import { usePaymentsEnabled } from "@/lib/payments-switch";
 import { formatAge } from "@/lib/queue-format";
 import { readStored, useStored, writeStored } from "@/lib/storage";
 import {
@@ -218,7 +219,11 @@ export function InsightsScreen() {
   const queues = business?.queues ?? [];
   const queueId = queues.find((q) => q.id === prefs.value?.queueId)?.id ?? null;
   const isOwner = business?.myRole === "owner";
-  const pass = queues.find((q) => q.priority?.enabled)?.priority ?? null;
+  // Pilot: no Earnings and no priority lane talk while payments are off.
+  const payments = usePaymentsEnabled();
+  const pass = payments
+    ? (queues.find((q) => q.priority?.enabled)?.priority ?? null)
+    : null;
   const priorityLane = pass ? priorityLaneLabel(pass) : null;
   const setPrefs = (
     p: Partial<{
@@ -235,7 +240,11 @@ export function InsightsScreen() {
     });
 
   const analytics = useAnalytics(business?.id ?? null, range, queueId);
-  const earnings = useEarnings(business?.id ?? null, range, isOwner);
+  const earnings = useEarnings(
+    business?.id ?? null,
+    range,
+    isOwner && payments,
+  );
   const cacheKey = `${user?.uid ?? ""}|${business?.id ?? ""}|${range}|${queueId ?? "all"}`;
   const saved = cache.value?.[cacheKey];
 
@@ -254,7 +263,7 @@ export function InsightsScreen() {
   const refresh = () => {
     void list.refetch();
     void analytics.refetch();
-    if (isOwner) void earnings.refetch();
+    if (isOwner && payments) void earnings.refetch();
   };
 
   let body: ReactNode;
@@ -282,7 +291,11 @@ export function InsightsScreen() {
       <EmptyState
         icon="storefront"
         title="No business yet"
-        message="Create a business and a queue. Busy hours, waits and earnings show here after your first day."
+        message={
+          payments
+            ? "Create a business and a queue. Busy hours, waits and earnings show here after your first day."
+            : "Create a business and a queue. Busy hours and waits show here after your first day."
+        }
         action={
           <Button
             title="Create a business"
@@ -387,7 +400,7 @@ export function InsightsScreen() {
       {business ? (
         <RatingsSection business={business} priorityLane={priorityLane} />
       ) : null}
-      {business && isOwner && data?.hasData !== false ? (
+      {business && isOwner && payments && data?.hasData !== false ? (
         <EarningsSection
           businessId={business.id}
           range={range}

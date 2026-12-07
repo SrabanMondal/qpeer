@@ -51,6 +51,13 @@ export function setBusinessStatus(id: string, active: boolean) {
   );
 }
 
+/** POST /v1/businesses/:id/ask-review (pilot): a rejected business asks again. */
+export function askForReview(id: string) {
+  return apiFetch(`/v1/businesses/${enc(id)}/ask-review`, BusinessView, {
+    method: "POST",
+  });
+}
+
 /** POST /v1/businesses/:id/queues (BIZ-10). */
 export function createQueue(businessId: string, body: CreateQueueBody) {
   return apiFetch(`/v1/businesses/${enc(businessId)}/queues`, QueueView, {
@@ -122,6 +129,15 @@ export function useSetBusinessStatus(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (active: boolean) => setBusinessStatus(id, active),
+    onSuccess: (view) => storeBusiness(queryClient, uid, view),
+  });
+}
+
+export function useAskForReview(id: string) {
+  const uid = useUid();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => askForReview(id),
     onSuccess: (view) => storeBusiness(queryClient, uid, view),
   });
 }

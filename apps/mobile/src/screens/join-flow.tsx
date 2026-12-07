@@ -19,6 +19,7 @@ import {
 } from "@/lib/join-errors";
 import { readJoinLocation, turnOnLocation } from "@/lib/join-location";
 import { payHref } from "@/lib/pay-flow";
+import { usePaymentsEnabled } from "@/lib/payments-switch";
 import { askForAlertsAfterJoin } from "@/lib/push";
 import { ticketTitle } from "@/lib/queue-format";
 import { showToast } from "@/lib/toast";
@@ -130,6 +131,15 @@ export type Ways = {
   priority: boolean;
 };
 
+/** No paid way in (payments off, pilot 2026-12-07). */
+export const NO_WAYS: Ways = { reserve: null, priority: false };
+
+/** The ways a screen offers: none while payments are off. */
+export function usePaidWays(ways: Ways | null): Ways | null {
+  const payments = usePaymentsEnabled();
+  return ways && !payments ? NO_WAYS : ways;
+}
+
 /**
  * The paid ways of a queue from the map payload (the only place reserve
  * prices are public). `mapQueue` undefined: this phone has not seen the
@@ -166,7 +176,8 @@ export function useFarAction(p: {
   placeName: string;
 }): { title: string; icon: IconName; onPress: () => void } | null {
   const router = useRouter();
-  const reserve = p.ways?.reserve;
+  const payments = usePaymentsEnabled();
+  const reserve = payments ? p.ways?.reserve : null;
   if (reserve) {
     return {
       title:
@@ -424,7 +435,7 @@ export function WaysSheet({
           ) : null}
           {guest ? (
             <ThemedText type="small" themeColor="muted" style={styles.sheetSub}>
-              Reserving and Priority Passes need a phone or Google sign-in.
+              Reserving and Priority Passes need a sign-in.
             </ThemedText>
           ) : null}
         </View>

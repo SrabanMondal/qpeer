@@ -27,6 +27,7 @@ import { useBusiness } from "@/lib/api";
 import { openDirections } from "@/lib/directions";
 import { categoryLabel } from "@/lib/format";
 import { OFFLINE_ACTION_TEXT, useOffline } from "@/lib/network";
+import { usePaymentsEnabled } from "@/lib/payments-switch";
 import { formatOpening, queueStatusParts } from "@/lib/place-format";
 import { usePlace } from "@/lib/places";
 import { useNow } from "@/lib/queue-format";
@@ -34,6 +35,7 @@ import {
   HeldLine,
   JoinActions,
   joinPhaseText,
+  NO_WAYS,
   OpenTicketButton,
   radiusHint,
   useFarAction,
@@ -86,7 +88,13 @@ export default function PublicBusinessScreen() {
 }
 
 /** The paid ways of a business-page queue (map prices; older servers: shown while open). */
-function queueWays(q: QueueView, place: MapBusiness | undefined): Ways {
+function queueWays(
+  q: QueueView,
+  place: MapBusiness | undefined,
+  payments: boolean,
+): Ways {
+  // Pilot: no paid way in while payments are off.
+  if (!payments) return NO_WAYS;
   return waysOf(
     {
       open: q.live?.status === "open",
@@ -125,7 +133,8 @@ function BusinessPage({
   const held = useHeldTickets();
   const singleHeld = single ? held.get(single.id) : undefined;
   const flow = useJoinFlow(single?.id ?? "", { onConflict: refresh });
-  const singleWays = single ? queueWays(single, place) : null;
+  const payments = usePaymentsEnabled();
+  const singleWays = single ? queueWays(single, place, payments) : null;
   const far = useFarAction({
     queueId: single?.id ?? "",
     ways: singleWays,
@@ -157,7 +166,9 @@ function BusinessPage({
           ? `${look.label} · opens ${formatOpening(opensAt, now)}`
           : look.label;
   // RT1: lanes shown apart next to "Priority lane on · 1 in N".
-  const pass = queues.find((q) => q.priority?.enabled)?.priority ?? null;
+  const pass = payments
+    ? (queues.find((q) => q.priority?.enabled)?.priority ?? null)
+    : null;
   const priorityLane = pass ? priorityLaneLabel(pass) : null;
   const sheetQueue = queues.find((q) => q.id === sheetFor) ?? null;
   // One walk-in radius for the page when every queue has the same one.
@@ -284,7 +295,7 @@ function BusinessPage({
           />
         ) : (
           queues.map((q) => {
-            const ways = queueWays(q, place);
+            const ways = queueWays(q, place, payments);
             const mine = held.get(q.id);
             return (
               <JoinRow
@@ -336,7 +347,7 @@ function BusinessPage({
               }
             : null
         }
-        ways={sheetQueue ? queueWays(sheetQueue, place) : null}
+        ways={sheetQueue ? queueWays(sheetQueue, place, payments) : null}
         onClose={() => setSheetOpen(false)}
       />
     </Screen>

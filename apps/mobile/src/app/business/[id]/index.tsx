@@ -21,9 +21,11 @@ import {
   todayText,
 } from "@/lib/format";
 import { useOffline } from "@/lib/network";
+import { usePaymentsEnabled } from "@/lib/payments-switch";
 import { queueStateText } from "@/lib/place-format";
 import { writeStored } from "@/lib/storage";
 import { showErrorToast } from "@/lib/toast";
+import { VerificationStatus } from "@/screens/verification-status";
 
 /**
  * One business (BIZ-07). Job: an owner checks whether it is listed on the
@@ -36,6 +38,7 @@ export default function BusinessScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const offline = useOffline();
+  const payments = usePaymentsEnabled();
   const business = useBusiness(id);
   const setStatus = useSetBusinessStatus(id);
   const [showArchived, setShowArchived] = useState(false);
@@ -130,6 +133,8 @@ export default function BusinessScreen() {
         }}
       />
 
+      {/* Pilot: waiting for (or refused) the admin's approval. */}
+      <VerificationStatus business={b} />
       {/* A banner only when not listed or inactive (listed is normal). */}
       {status ? (
         <StatusBanner
@@ -245,7 +250,7 @@ export default function BusinessScreen() {
         </ExpandableSection>
       ) : null}
 
-      {b.myRole === "owner" ? (
+      {b.myRole === "owner" && payments ? (
         <PlainSection title="Money">
           <ListItem
             icon="receipt_long"

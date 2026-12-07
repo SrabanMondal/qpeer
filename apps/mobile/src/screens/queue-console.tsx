@@ -56,6 +56,7 @@ import { useAuth } from "@/lib/auth";
 import { formatRupees } from "@/lib/format";
 import { useLiveSocket } from "@/lib/live";
 import { useOffline } from "@/lib/network";
+import { usePaymentsEnabled } from "@/lib/payments-switch";
 import { queueStateText } from "@/lib/place-format";
 import {
   formatClock,
@@ -1176,6 +1177,7 @@ function ClosedView({
   queue: ConsoleQueue;
 }) {
   const router = useRouter();
+  const payments = usePaymentsEnabled();
   const s = queue.settings;
   const kept = state.waiting.filter((t) => t.carriedOver);
   const keptLabels = kept.slice(0, 3).map((t) => shownLabel(t.label));
@@ -1215,7 +1217,7 @@ function ClosedView({
               value="Walk in, free"
               rest={`within ${s.joinRadiusM} m`}
             />
-            {reservationsAvailable(s) ? (
+            {payments && reservationsAvailable(s) ? (
               <SummaryRow
                 icon="home"
                 value="Reserve from home"
