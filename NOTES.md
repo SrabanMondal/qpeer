@@ -2,12 +2,26 @@
 
 ## Status
 <!-- updated 2026-12-07 -->
-**Pilot release part 1 (`feat/pilot-1`, built 2026-12-07, not merged/deployed):** payments switch, business approval + `/admin` (Cloudflare Access), waitlist API, Google-only sign-in, NFR-11 rate limits. Brief `.orch/briefs/pilot-1-server.md`. Before deploying: apply migration `0011_pilot_verification_waitlist` on dev + demo, set the Access vars + `ADMIN_EMAILS` secret, the owner's Access dashboard steps; phone check of the hidden money UI and the approval line.
+**Pilot release (owner decided 2026-12-07: scoped pilot, no Play Store) — state 2026-12-07:**
+- Part 1 merged + deployed (dev, demo, production): payments switch, business approval + , waitlist API, Google-only sign-in, rate limits. Migration 0011 on dev/demo/prod.
+- Part 2 merged + deployed: production Worker  (D1 , migrations 0000–0011, , own ticket key  in gitignored ,  = srabanmondal1@gmail.com,  = qpeer.pages.dev + previews). expo-updates installed (installed with plain Unknown command: "install"
 
-**Pilot release part 2 (`feat/pilot-2`, built 2026-12-07, not merged/deployed):** `production` Worker env (D1 `qpeer-prod`), production isolation tests, separate production ticket key (script only, no key made), EAS `production` APK profile, over-the-air updates (expo-updates + EAS Update, channels, `npm run app:update`), Profile → About (version, "Update ready", server name on non-production builds). Brief `.orch/briefs/pilot-2-prod-updates.md`. Owner steps in order: Environments → "Production first run". `expo-updates` is in `apps/mobile/package.json` but not installed yet (`npx expo install expo-updates`).
 
-Current task: **Step 6 extras (claim code + verified ratings + business note)** — built, merged (`feat/step6-claim-ratings`, `feat/step6-followup`), migrations 0009 + 0010 applied on remote dev + demo, Workers deployed, APK `.orch/apk/qpeer-demo-step6.apk` (EAS build of `02ad997`) installed and checked on the phone 2026-12-06 19:12–19:17: claim by code (wrong code → "4 tries left", right code → ticket on phone, call alert arrives), rating from Home card + Done screen, Insights ratings + "Write a note", business page ratings split by lane + note, Home row "· 4.1★", no averages card. All work.
-Next step: owner to decide on the small Step 6 polish list below; then Plan item 3 (Step 7 verification + payouts; owner must enable Razorpay Route first).
+Did you mean one of these?
+  npm install # Install a package
+  npm uninstall # Remove a package
+To see a list of supported npm commands, run:
+  npm help;  fails with EALLOWSCRIPTS). EAS production env vars copied from preview. Production + demo APKs building (first with OTA).
+- Part 3 site:  deployed to Cloudflare Pages project  → https://qpeer.pages.dev ( waitlist,  noindex download page — APK_URL still TODO in pilot.html, ). Deploy:  ⛅️ wrangler 4.151.0 (update available 4.171.1)
+───────────────────────────────────────────────
+Uploading... (18/18)
+✨ Success! Uploaded 0 files (18 already uploaded) (0.54 sec)
+
+✨ Uploading _headers
+🌎 Deploying...
+✨ Deployment complete! Take a peek over at https://41722d27.qpeer.pages.dev. Waitlist CORS checked from the site origin.
+- Not done: Cloudflare Access for  (needs owner: Zero Trust team + API token; workers.dev host) — until then /admin is 403 and new businesses cannot be approved; phone check of the production APK; set APK_URL; site visual round (owner wants Awwwards-level look).
+Next step: when APKs finish → install production APK, phone-check (Google sign-in, no money UI, new business pending, QR join); set APK_URL on /pilot; Access setup with owner; then site design round 2.
 
 **Step 6 polish found on the phone (not fixed):**
 1. Claim: the keyboard stays open after the claim succeeds and the ticket opens.
