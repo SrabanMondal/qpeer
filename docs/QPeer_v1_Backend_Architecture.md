@@ -568,7 +568,7 @@ Cron handlers are thin and call the same services as the API, so they are tested
 
 | Name | Kind | Where |
 |---|---|---|
-| `ENVIRONMENT` | var | `local` / `dev` / `demo` |
+| `ENVIRONMENT` | var | `local` / `dev` / `demo` / `loadtest` / `production`. Every test-only feature checks an allow-list of names, so `production` and any unknown name get none of them (dev routes: local/dev; demo key + routes: local/dev/demo; load-test key, routes, recorded pushes: loadtest; DO test clock: local). Tested in `test/production.test.ts`. |
 | `FIREBASE_PROJECT_ID` | var | `qpeer-f6dbe` |
 | `RAZORPAY_KEY_ID` | **secret** | test key id; returned to the app in order responses, never bundled (Step 4 decision: all three Razorpay values are secrets) |
 | `RAZORPAY_KEY_SECRET` | **secret** | `wrangler secret put` per env; `.dev.vars` locally |
@@ -576,7 +576,7 @@ Cron handlers are thin and call the same services as the API, so they are tested
 | `EXPO_ACCESS_TOKEN` | **secret** (optional) | only if Expo push security is enabled |
 | `LOADTEST_JWKS` | **secret** (`loadtest` env only) | public JWK set of the load-test signing key; ignored unless `ENVIRONMENT` is exactly `loadtest` |
 | `DEMO_JWKS` | **secret** (`demo` and `dev`, Step 5) | public JWK set of the demo-tools key (`npm run demo:gen-key` → `secrets/demo-jwks.public.json`); ignored unless `ENVIRONMENT` is `demo`, `dev` or `local` (§19.2) |
-| `TICKET_SIGNING_KEY` | **secret** (optional, per env) | C3: Ed25519 private JWK with `kid` (`npm run ticket-keys:gen` → gitignored `secrets/ticket-signing-key.json`). Without it nothing is signed (`signedTicket: null`, empty `/v1/ticket-keys`); a broken value logs `ticket-sign` errors and also disables signing — joins never fail because of it. Never logged. |
+| `TICKET_SIGNING_KEY` | **secret** (optional, per env) | C3: Ed25519 private JWK with `kid` (`npm run ticket-keys:gen` → gitignored `secrets/ticket-signing-key.json`, shared by dev and demo; production has its own: `npm run ticket-keys:gen -- --env production --app` → `secrets/ticket-signing-key.production.json`, public key added to the app's bundled set). Without it nothing is signed (`signedTicket: null`, empty `/v1/ticket-keys`); a broken value logs `ticket-sign` errors and also disables signing — joins never fail because of it. Never logged. |
 | `TICKET_PUBLIC_KEYS` | var (optional) | C3 rotation: extra public JWK set still served by `/v1/ticket-keys` |
 | `PAYMENTS_ENABLED` | var | Pilot (2026-12-07): `"true"` takes payments (dev, demo, loadtest, local); anything else is off (production: `"false"`). Off → order and upgrade routes 403 `payments_off`, map fees null, `GET /v1/health` says `paymentsEnabled: false` |
 | `ACCESS_TEAM_DOMAIN` | var | Cloudflare Access team domain for `/admin` (`<team>.cloudflareaccess.com`); empty → `/admin` is 403 |
@@ -596,8 +596,11 @@ Cron handlers are thin and call the same services as the API, so they are tested
 |---|---|---|---|
 | `local` | `wrangler dev` / tests | local SQLite | development, tests |
 | `dev` | `qpeer-api-dev` | `qpeer-dev` | phone testing, webhooks, seeding |
-| `demo` | `qpeer-api` | `qpeer-demo` | the demo (Step 5) |
+| `demo` | `qpeer-api-demo` | `qpeer-demo` | the demo (Step 5) |
 | `loadtest` | `qpeer-api-loadtest` | `qpeer-loadtest` | simulated-user load & correctness runs (Step 3.5, §19.1) |
+| `production` | `qpeer-api-production` | `qpeer-prod` | the pilot (2026-12-07): payments off, no test-only routes or keys; secrets in NOTES.md Environments |
+
+Every env has one `*/15` cron: dev + demo + loadtest + production = 4 of the free plan's 5 per account (INC-056). Never `wrangler deploy` without `--env` (it would create a fifth Worker `qpeer-api` with its own cron).
 
 Deploy order for a change touching both: **migrate D1 first, then deploy the Worker** (new code may read new columns; old code ignores them). DO storage changes are applied lazily inside the DO (`CREATE TABLE IF NOT EXISTS` / versioned `ALTER`s in `storage.ts`, keyed by a schema version in `meta`).
 
@@ -949,3 +952,14 @@ A scoped pilot with known clinics before Step 7: the APK is sideloaded from a QR
 | Waitlist | Email sign-ups (+ optional WhatsApp and business fields) from the product page stored on our server: `POST /v1/waitlist`, table `waitlist` (§12). CORS origins in `WAITLIST_ORIGINS`: exact origins plus one-label wildcards for a Pages project's previews. |
 | Rate limits | NFR-11 built (§15): D1 fixed windows, not the Workers Rate Limiting binding (10/60 s windows only, per location, free-plan availability undocumented). |
 | Later | "Any doctor" multi-queue balancing (one line served by several doctors' queues) is a future idea, not in the pilot. |
+
+### Pilot part 2 (branch `feat/pilot-2`, 2026-12-07): production and over-the-air updates
+
+| Question | Decision |
+|---|---|
+| Production Worker | `env.production` in `wrangler.jsonc`: Worker `qpeer-api-production` (`https://qpeer-api-production.qpeer-api.workers.dev`), D1 `qpeer-prod`, QueueDO, one `*/15` cron, `PAYMENTS_ENABLED="false"`, Access and waitlist vars empty until set. |
+| Strictness | No code change was needed: every test-only gate was already an allow-list (§17 `ENVIRONMENT`), so `production` and unknown names are denied. `test/production.test.ts` pins it: demo and load-test tokens 401 even with both secrets set, every dev/demo/loadtest route 404 for a signed-in user, real Expo pushes, payments off, `/admin` 403 until Access is set. |
+| Ticket key | Production signs with its own Ed25519 key (`ticket-keys:gen -- --env production --app`); its public key joins the dev/demo key in the app's one bundled set (the bundle serves every build). Offline checks also match the queue id, so a dev-signed ticket cannot pass for a production queue's ticket without the dev private key. |
+| App build | EAS profile `production`: APK, internal distribution (sideloaded), API = production Worker, phone sign-in off, package `com.qpeer.app` like every profile (Google sign-in is registered for it), so a demo and a production APK replace each other on one phone. |
+| Updates | `expo-updates` + EAS Update. `runtimeVersion: { policy: "appVersion" }`: an update reaches only APKs of the same `version`; bump `version` with every native change. Not `fingerprint`: its hash covers the app config, which reads the `GOOGLE_SERVICES_JSON` path from the environment, so the builder's and the PC's hashes can differ and an update would match no APK. Check `ON_LOAD` with `fallbackToCacheTimeout: 0`: the app never waits for the network; a new update downloads in the background and runs from the next cold start; Profile → About shows "Update ready" with a restart. Channels per build profile: `production`, `demo`, `preview` (development: none). |
+| Update env | `eas update` does not read the build profile's `env`, and EAS environment variables win over the shell. `npm run app:update -- --profile <p> --message "<m>"` takes channel, EAS environment and every `EXPO_PUBLIC_*` from `eas.json`, so an update never points at the wrong server. |

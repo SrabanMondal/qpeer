@@ -284,6 +284,13 @@ A scoped pilot with known clinics: the APK is sideloaded from a QR → download 
 
 *Pilot note:* server and shared code tested (`apps/api/test/pilot.test.ts`, `packages/shared/src/pilot.test.ts`); app screens built and typechecked, phone check pending.
 
+Part 2 (branch `feat/pilot-2`): production environment and over-the-air updates. Architecture §17, §18 and §23 "Pilot part 2".
+
+- [ ] **PILOT-07** Production Worker `qpeer-api-production` (D1 `qpeer-prod`, payments off, one `*/15` cron = 4 of 5 per account) with none of the dev/demo/loadtest routes or test keys, also for unknown env names (`apps/api/test/production.test.ts`) *(config + tests done; migrations, secrets and deploy are the owner's steps)*
+- [ ] **PILOT-08** Production ticket signing key of its own (`ticket-keys:gen -- --env production --app`), private key a Worker secret, public key bundled in the app *(script done; key not generated yet)*
+- [ ] **PILOT-09** EAS `production` profile: sideloaded APK, production API, phone sign-in off, same package `com.qpeer.app` (demo and production APKs replace each other on one phone) *(config done; first build pending)*
+- [ ] **PILOT-10** Over-the-air updates (expo-updates, EAS Update): channel per profile, runtime = app version, check at launch without waiting, apply at the next cold start, "Update ready" row with restart in Profile → About, plus the version and (non-production builds) the server name; `npm run app:update` publishes with the profile's env *(built and typechecked; first update on the phone pending)*
+
 ---
 
 ## Non-functional checklist
