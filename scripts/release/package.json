@@ -1,0 +1,6 @@
+{
+  "name": "@qpeer/release-scripts",
+  "private": true,
+  "description": "Over-the-air app updates with EAS Update (pilot part 2); Node 24 type stripping, no dependencies",
+  "type": "module"
+}
