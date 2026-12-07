@@ -161,7 +161,7 @@ a {
   border-radius: 999px;
   background: var(--action);
   color: var(--on-action);
-  font: 600 1.0625rem/1 var(--font);
+  font: 600 1.0625rem / 1 var(--font);
   text-decoration: none;
   cursor: pointer;
   transition:
@@ -581,7 +581,7 @@ a {
   border-radius: var(--radius-field);
   background: var(--surface);
   color: var(--on-surface);
-  font: 400 1.0625rem/1.3 var(--font);
+  font: 400 1.0625rem / 1.3 var(--font);
   transition: border-color 160ms var(--ease);
 }
 

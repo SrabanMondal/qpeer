@@ -191,7 +191,7 @@
         "PAYMENTS_ENABLED": "false",
         "ACCESS_TEAM_DOMAIN": "",
         "ACCESS_AUD": "",
-        "WAITLIST_ORIGINS": ""
+        "WAITLIST_ORIGINS": "https://qpeer.pages.dev,https://*.qpeer.pages.dev"
       },
       "triggers": {
         "crons": ["*/15 * * * *"]

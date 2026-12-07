@@ -57,7 +57,12 @@ if (form) {
     let first = null;
     const e = email.value.trim();
     if (!EMAIL_RE.test(e)) {
-      fieldError(email, e ? "That email doesn't look right. Check it and try again." : "Enter your email.");
+      fieldError(
+        email,
+        e
+          ? "That email doesn't look right. Check it and try again."
+          : "Enter your email.",
+      );
       first = email;
     } else fieldError(email, "");
     const w = whatsapp.value.trim();
@@ -106,11 +111,18 @@ if (form) {
         const data = await res.json().catch(() => ({}));
         const issues = Array.isArray(data.details) ? data.details : [];
         const paths = issues.map((i) => i.path);
-        if (paths.includes("email")) fieldError(email, "That email doesn't look right. Check it and try again.");
-        if (paths.includes("whatsapp")) fieldError(whatsapp, "Use digits only, like +91 98765 43210.");
+        if (paths.includes("email"))
+          fieldError(
+            email,
+            "That email doesn't look right. Check it and try again.",
+          );
+        if (paths.includes("whatsapp"))
+          fieldError(whatsapp, "Use digits only, like +91 98765 43210.");
         showError("Something in the form needs a fix. Check the fields above.");
       } else {
-        showError("We couldn't add you just now. Please try again in a minute.");
+        showError(
+          "We couldn't add you just now. Please try again in a minute.",
+        );
       }
     } catch {
       showError("We couldn't reach QPeer. Check your internet and try again.");
