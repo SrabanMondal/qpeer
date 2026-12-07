@@ -504,6 +504,9 @@ Partial refunds are whole paise: the outbox's `refund_paise = CAST((amount_paise
 - `GET /v1/queues/:id` exposes `joinRadiusM` to everyone (the only public queue setting). Step 4 adds the public Priority Pass fields: `priority: { enabled, perRegular, feePaise, soldOut }` for the "Priority lane on · 1 in N" label.
 - **Ratings (decided 2026-10-18, built in Step 6, 2026-12-06).** `POST /v1/tokens/:id/rating { experience: 1–5, service: 1–5 }` → 201 `{ rating }` (owner of a `SERVED` token, guests included; within 3 days of being served; once per token: `unique(token_id)` → 409 `already_rated`; not served or too late → 409 `invalid_state`; someone else's ticket → 404). The row stores the ticket's lane (`priority` for Priority Pass and upgraded tickets, else `regular`). When D1 hasn't caught up with the call yet, the Worker asks the QueueDO for the token's state. `GET /v1/tokens/:id` adds `rating: { given, rateUntil }` for the owner of a served ticket; `GET /v1/me/tokens` adds `rateUntil` and `rated`. **Numbers:** over the last 90 days, from `rating_summary`. Map items carry `rating: { experienceAvg, count } | null` = regular customers' experience only (the one number on map rows, Home rows and search results). `GET /v1/businesses/:id` carries `ratings: { windowDays, regular, priority }` (RT1 split; a lane is null until it has 5 ratings, RT2) and `note: { text, updatedAt } | null`, the business's one public note. Stars only, no text. **Business side:** `GET /v1/businesses/:id/ratings` (owner and staff) → every lane's count (averages still need 5) + the newest 20 ratings (no rater). **Business note (owner decision 2026-12-06, replaces per-rating replies):** `PUT /v1/businesses/:id/note { text ≤ 280 after trimming }` (owner; staff 403, others 404; guests 403 `registration_required`) → `{ note }`; empty text clears it (`note: null`). Table `business_notes` (one row per business: text, updated_at, updated_by; migration `0010_business_notes`). `POST /v1/ratings/:id/reply` is gone; the `ratings.reply_*` columns stay, unused (no destructive migration). There is no delete — §23.
 - **Claim code (EXT-01, decided 2026-12-06, Step 6; code alone since the follow-up of the same day).** `POST /v1/queues/:id/claim { checkCode }` (registered users; guests 403 `registration_required`, as for a Priority Pass) → `{ token }` with its signed ticket. The person scanned the queue's QR, so the queue is known and the slip's code alone names the ticket: check codes are unique among a queue's active tickets (the DO redraws on a collision when it issues one, index `tokens_check_code_idx`, storage schema v7). The QueueDO looks up the code among the queue's active tickets (this session's and carried-over ones) and this session's ended ones: the one active **staff-made** ticket with no owner gets `user_id` = the caller (same place in the line; alerts go to the caller's devices from now on; the D1 row's `user_id` is filled once by the outbox upsert, never replaced). Two active unowned staff tickets with one code (issued before codes were unique) → 409 `conflict` "show the slip at the counter", never a guess, not counted as a wrong try. An old build's `number` field is accepted and ignored for one release. Wrong code → 404 with `details.triesLeft`; 5 wrong tries per person per queue in 10 min (DO table `claim_fails`, storage schema v6) → 429 `rate_limited` with `details.retryAt` (counted even for the right code then). Already on a phone (or a phone ticket) → 409 `already_claimed`; ended → 409 `invalid_state`; the caller already holds a ticket here → 409 `already_in_queue`. The same person claiming again gets the ticket again. The check code itself is unchanged: it still works at the counter (staff rejoin, ticket check).
+- **Business approval (pilot, owner 2026-12-07; VER-05/06).** `businesses.verification` is `pending` (default for every new business), `verified` or `rejected` (+ `verification_note`, `verified_at`, `verified_by` = the admin's email; migration 0011 set every business that existed then to `verified`). **Discovery shows only `verified`** businesses: the map statement filters `biz.verification = 'verified'`, and search, Home "Shortest waits", kind-tile counts and every list of open places are built from the map payload. Pending and rejected businesses work fully through direct links: queue QR / `q/[id]` join, `GET /v1/queues/:id`, `GET /v1/businesses/:id`, console, Insights (`isListed` is unchanged). Members see `verification` and (rejected) `verificationNote` in `BusinessView`. `POST /v1/businesses/:id/ask-review` (owner): rejected → pending (the note stays for the admin); pending → no change; verified → 409 `invalid_state`. Load-test owners' businesses start `verified` (the run checks them on the map); demo and dev seeds create `verified` businesses.
+- **Admin page (pilot).** `/admin` (outside `/v1`, no Firebase token) serves one HTML page with a little vanilla JS (`modules/admin/`): tab Businesses (pending, then rejected, then verified; newest first; 50 per page; name, category, address, Google Maps link to the pin, owner name/phone/email, created date, active queues; Approve, Reject with a required reason (3–200 characters, confirm first), Back to pending) and tab Sign-ups (totals, newest first, CSV download with formula cells defused). JSON at `/admin/api/businesses[?page]`, `POST /admin/api/businesses/:id/{approve,reject,pending}`, `/admin/api/signups[?page]`, `/admin/api/signups.csv`. **Every `/admin*` request** needs a `Cf-Access-Jwt-Assertion` JWT that verifies against `https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/certs` (RS256, issuer `https://<ACCESS_TEAM_DOMAIN>`, audience `ACCESS_AUD`) with an `email` claim in `ADMIN_EMAILS`; anything else is 403 `forbidden` (unknown paths too). So `/admin` stays closed even if the Access application is missing. Actions must be `application/json` from the same origin (no cross-site form posts). The page is `no-store`, `X-Frame-Options: DENY`, CSP with a per-request nonce. Admin actions are not rate-limited.
+- **Waitlist (pilot).** `POST /v1/waitlist` (public, for the product page on Cloudflare Pages) `{ email, isBusiness?, businessName?, businessType?, city?, whatsapp?, source?, website? }` → always 200 `{ ok: true }` (never says whether the email was known). Email trimmed + lowercased, one row per email in `waitlist` (a second sign-up updates the row; empty fields keep earlier values). `website` is a hidden honeypot: filled → 200, nothing stored. Bad input → 400 `invalid_input`. CORS: `OPTIONS` and `POST` only, `Access-Control-Allow-Origin` echoed for origins in `WAITLIST_ORIGINS` (exact, or a one-label wildcard `https://*.<project>.pages.dev`; `*` and `*.pages.dev` are ignored). 5 per IP per hour (§15).
 - Snapshots are at most ~30 s old (MAP-02); the app polls the visible area every 30 s while the map is visible.
 - Geohash is stored for later (clustering on the server, larger areas); v1 uses the bounding box only.
 - Dev only: `POST /v1/dev/seed-map` / `POST /v1/dev/unseed-map` (registered user; 404 unless `ENVIRONMENT` is `local` or `dev`) create/delete 8 "Demo · " businesses (11 queues) around Jammu, owned by the fixed user `seed-map-owner`, ids prefixed `5eed0000-` (queues `5eed0001-`). Seeding is idempotent, opens every queue and tops each up to a few triage tokens so the map shows waiting counts.
@@ -537,7 +540,18 @@ Cron handlers are thin and call the same services as the API, so they are tested
 ## 15. Rate Limiting
 
 - Queue-level limits are enforced by the DO itself (one active free token per user per queue, no paid reservation next to another active ticket, max size, triage cap).
-- Endpoint-level limits (join, order, verify) use a simple per-user fixed window counter. v1 implementation: the Workers Rate Limiting binding if available on the plan, otherwise a small D1 counter table keyed by `(user_id, action, window)`. **Step 2 decision: deferred** (NFR-11, `TODO(NFR-11)` at the join route); only the DO's queue-level caps exist so far.
+- Endpoint-level limits (NFR-11, built for the pilot 2026-12-07, `src/lib/rate-limit.ts`): a **D1 fixed-window counter**, table `rate_limits(key PK, window_start, count, expires_at)` (migration 0011), one `INSERT … ON CONFLICT DO UPDATE … RETURNING count` per check (one row write); a hit in a newer window restarts the count; refused hits count too. Over the limit → **429 `rate_limited`** with `details.retryAt` = end of the window (epoch ms). The hourly cron job `rate_limits` deletes counters whose window ended.
+
+  | Limit | Key | Max |
+  |---|---|---|
+  | `joinUser` | join + claim per user per queue; "I'm here" (`/tokens/:id/rejoin`) per user per ticket | 10 / minute |
+  | `joinIp` | join + claim + "I'm here" per IP (`CF-Connecting-IP`) | 30 / minute |
+  | `businessCreate` | `POST /v1/businesses` per user (counted after the body is valid) | 3 / day |
+  | `queueCreate` | `POST /v1/businesses/:id/queues` per business | 10 / day |
+  | `deviceRegister` | `POST /v1/me/devices` per user | 20 / hour |
+  | `waitlistIp` | `POST /v1/waitlist` per IP | 5 / hour |
+
+  Not limited: admin actions, load-test and demo-simulator tokens (many users behind one machine), and per-IP checks when there is no `CF-Connecting-IP` (local tools, tests). The join check runs in parallel with the join's first D1 reads, so it adds no round trip. **Why not the Workers Rate Limiting binding:** it counts only over 10 s or 60 s, per Cloudflare location and approximately, and its free-plan availability is not documented; the day and hour windows above need a stored counter anyway, and one mechanism is simpler to test (tests move the clock). Cost: about 1 D1 row write per limited request (free plan 100k/day).
 - OTP and sign-in abuse are handled by Firebase.
 
 ---
@@ -564,6 +578,11 @@ Cron handlers are thin and call the same services as the API, so they are tested
 | `DEMO_JWKS` | **secret** (`demo` and `dev`, Step 5) | public JWK set of the demo-tools key (`npm run demo:gen-key` → `secrets/demo-jwks.public.json`); ignored unless `ENVIRONMENT` is `demo`, `dev` or `local` (§19.2) |
 | `TICKET_SIGNING_KEY` | **secret** (optional, per env) | C3: Ed25519 private JWK with `kid` (`npm run ticket-keys:gen` → gitignored `secrets/ticket-signing-key.json`). Without it nothing is signed (`signedTicket: null`, empty `/v1/ticket-keys`); a broken value logs `ticket-sign` errors and also disables signing — joins never fail because of it. Never logged. |
 | `TICKET_PUBLIC_KEYS` | var (optional) | C3 rotation: extra public JWK set still served by `/v1/ticket-keys` |
+| `PAYMENTS_ENABLED` | var | Pilot (2026-12-07): `"true"` takes payments (dev, demo, loadtest, local); anything else is off (production: `"false"`). Off → order and upgrade routes 403 `payments_off`, map fees null, `GET /v1/health` says `paymentsEnabled: false` |
+| `ACCESS_TEAM_DOMAIN` | var | Cloudflare Access team domain for `/admin` (`<team>.cloudflareaccess.com`); empty → `/admin` is 403 |
+| `ACCESS_AUD` | var | Application Audience (AUD) tag of the `/admin` Access application; empty → 403 |
+| `ADMIN_EMAILS` | **secret** | comma list of admin emails (kept out of the repo); empty → 403 |
+| `WAITLIST_ORIGINS` | var | comma list of origins allowed to `POST /v1/waitlist` (exact, or `https://*.<project>.pages.dev` for preview deployments) |
 | `DB` | D1 binding | per env |
 | `QUEUE` | DO binding | per env |
 
@@ -627,7 +646,10 @@ A separate `loadtest` Worker + D1 is driven by a Node simulator (`scripts/loadte
 
 | Module | Method + path | Auth | Purpose (checklist) |
 |---|---|---|---|
-| Platform | `GET /v1/health` | P | PLT-02 |
+| Platform | `GET /v1/health` (+ `paymentsEnabled`, pilot) | P | PLT-02 |
+| Pilot | `POST /v1/waitlist` · `OPTIONS /v1/waitlist` (CORS) | P | product page sign-ups |
+| Pilot | `GET /admin` · `/admin/api/businesses` · `POST /admin/api/businesses/:id/{approve,reject,pending}` · `/admin/api/signups` · `/admin/api/signups.csv` | Cloudflare Access JWT + `ADMIN_EMAILS` | VER-05/06 |
+| Business | `POST /v1/businesses/:id/ask-review` | O | VER-06 (rejected → pending) |
 | Platform | `GET /v1/ticket-keys` (public JWK set, `Cache-Control: max-age=3600`) | P | C3 offline ticket check |
 | Identity | `GET /v1/me` · `PATCH /v1/me` (displayName) | A | IDN-06 |
 | Identity | `POST /v1/me/devices` · `DELETE /v1/me/devices/:pushToken` | A | ALR-02 |
@@ -650,7 +672,7 @@ A separate `loadtest` Worker + D1 is driven by a Node simulator (`scripts/loadte
 | Ratings | `GET /v1/businesses/:id/ratings` · `PUT /v1/businesses/:id/note` `{ text }` → `{ note }` | S (read) · O (note) | RAT-02, RAT-05 (Step 6) |
 | Live | `GET /v1/queues/:id/live` (WebSocket) | A | TOK-02 |
 | Map | `GET /v1/map?minLat&minLng&maxLat&maxLng[&category][&openNow=1][&limit]` | A | MAP-01–04, NFR-04 |
-| Payments | `POST /v1/queues/:id/orders` `{ kind: reservation\|priority, deviceHash? }` · `POST /v1/payments/verify` · `GET /v1/me/payments` | R | PAY-01–05, PAY-11, PRI-02 |
+| Payments | `POST /v1/queues/:id/orders` `{ kind: reservation\|priority, deviceHash? }` · `POST /v1/payments/verify` · `GET /v1/me/payments` (orders and `/tokens/:id/upgrade`: 403 `payments_off` while `PAYMENTS_ENABLED` is not `"true"`) | R | PAY-01–05, PAY-11, PRI-02 |
 | Payments | `GET /v1/businesses/:id/payments` (net shares from the ledger) | O | PAY-11 (business side) |
 | Payments | `POST /v1/webhooks/razorpay` | P (signature) | PAY-04, PAY-07 |
 | Priority | `GET /v1/queues/:id/priority-preview` | A | PRI-02 honest preview |
@@ -699,7 +721,7 @@ Check current numbers on Cloudflare's pricing pages; these are the constraints t
 | Razorpay Route availability in test mode (split in ledger only if not) | 4 |
 | Priority Pass rules — decided by the owner 2026-10-18 (below), built in Step 4. | done |
 | R2 staff "Rejoin for customer" with a ticket check code — decided by the owner 2026-10-18 (below), built in Step 4. | done |
-| Unverified businesses: hidden from the map, or shown with an "Unverified" label? Recommendation: hidden (Step 7 table below). | 7 |
+| Unverified businesses: hidden from the map, or shown with an "Unverified" label? — decided by the owner 2026-12-07: hidden until approved on the admin page (below). | done |
 
 ### Decided in Step 2
 
@@ -912,4 +934,18 @@ Decided by the owner, 2026-11-14 (side chat). Built after Step 6, in test mode. 
 | Free-only, document approved + location verified | Free walk-in works; payments off; listed with a Verified badge. |
 | Suspended (Razorpay) or report threshold reached | Free walk-in works only if not suspended; payments off; hidden until reviewed. |
 | Earnings | The Earnings screen shows real transfer and settlement status instead of ledger-only numbers. |
-| Existing data (owner, 2026-11-14) | Businesses created before Step 7 (dev and demo) stay unverified; no migration rule. The database starts clean at the real release. |
+| Existing data (owner, 2026-11-14) | Businesses created before Step 7 (dev and demo) stay unverified; no migration rule. The database starts clean at the real release. *Replaced 2026-12-07 for the map rule: migration 0011 sets every existing business to `verified`, so dev and demo keep showing (below).* |
+
+### Decided 2026-12-07 (owner): pilot release (branch `feat/pilot-1`)
+
+A scoped pilot with known clinics before Step 7: the APK is sideloaded from a QR → download page (no Play Store).
+
+| Question | Decision |
+|---|---|
+| Payments | Off at the start. Worker var `PAYMENTS_ENABLED` per env (`"true"` on dev/demo/loadtest; production `"false"`; a missing value is off). Off: every route that starts a payment (reservation / Priority Pass order, Skip ahead upgrade) answers 403 `payments_off`; verify, refunds, webhooks, cancels and existing paid tickets keep working. The map sends no fees (`reserveFeePaise`/`priorityFeePaise` null). The app learns the switch from `GET /v1/health` (`paymentsEnabled`, called at startup and on every return to the foreground: the cheapest payload the app always loads, no D1) and hides everything about money (§12 and the app's `payments-switch.ts`). |
+| Verification | VER-05/06 built for the pilot as "pending → approved on the admin page" (§12): new businesses are `pending`, hidden from discovery, fully usable through direct links; the admin approves or rejects with a reason; the owner can ask for another review. Approved shows nothing (no Verified badge yet). Step 7's KYC, location check and reports come later. |
+| Admin page | `/admin` on the Worker, behind Cloudflare Access, the JWT checked again by the Worker (team domain, AUD tag, `ADMIN_EMAILS`); §12 and §17. |
+| Sign-in | Google only in the app (`EXPO_PUBLIC_PHONE_SIGNIN`, default off in every build profile). Guests still join walk-in queues. The server still accepts phone accounts. |
+| Waitlist | Email sign-ups (+ optional WhatsApp and business fields) from the product page stored on our server: `POST /v1/waitlist`, table `waitlist` (§12). CORS origins in `WAITLIST_ORIGINS`: exact origins plus one-label wildcards for a Pages project's previews. |
+| Rate limits | NFR-11 built (§15): D1 fixed windows, not the Workers Rate Limiting binding (10/60 s windows only, per location, free-plan availability undocumented). |
+| Later | "Any doctor" multi-queue balancing (one line served by several doctors' queues) is a future idea, not in the pilot. |

@@ -1,7 +1,9 @@
 # QPeer Build Progress Notes
 
 ## Status
-<!-- updated 2026-12-06 -->
+<!-- updated 2026-12-07 -->
+**Pilot release part 1 (`feat/pilot-1`, built 2026-12-07, not merged/deployed):** payments switch, business approval + `/admin` (Cloudflare Access), waitlist API, Google-only sign-in, NFR-11 rate limits. Brief `.orch/briefs/pilot-1-server.md`. Before deploying: apply migration `0011_pilot_verification_waitlist` on dev + demo, set the Access vars + `ADMIN_EMAILS` secret, the owner's Access dashboard steps; phone check of the hidden money UI and the approval line.
+
 Current task: **Step 6 extras (claim code + verified ratings + business note)** — built, merged (`feat/step6-claim-ratings`, `feat/step6-followup`), migrations 0009 + 0010 applied on remote dev + demo, Workers deployed, APK `.orch/apk/qpeer-demo-step6.apk` (EAS build of `02ad997`) installed and checked on the phone 2026-12-06 19:12–19:17: claim by code (wrong code → "4 tries left", right code → ticket on phone, call alert arrives), rating from Home card + Done screen, Insights ratings + "Write a note", business page ratings split by lane + note, Home row "· 4.1★", no averages card. All work.
 Next step: owner to decide on the small Step 6 polish list below; then Plan item 3 (Step 7 verification + payouts; owner must enable Razorpay Route first).
 
@@ -36,13 +38,14 @@ Next step: owner to decide on the small Step 6 polish list below; then Plan item
 - Free plan: max 5 cron triggers per account; each env has only `*/15` (INC-056). A 6-week demo seed ≈ 10k D1 rows written (free plan 100k/day): about one reset+seed per day.
 - Demo scripts (Git Bash): `npm run demo:reset -- --env demo --owner-phone +918082352132`; `npm run demo:simulate -- --env demo --queues 8 --minutes 60 --joins-per-min 3 --next-every 60` (queues stay open after).
 - EAS profiles: development, preview (dev API), demo (demo API), production. APKs in `G:\dev\qpeer\.orch\apk\` (gitignored).
+- Pilot vars (2026-12-07, `wrangler.jsonc` per env): `PAYMENTS_ENABLED` ("true" on dev/demo/loadtest; production "false"), `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` (empty until the owner sets up Access → `/admin` is 403), `WAITLIST_ORIGINS` (empty → no browser origin may post); secret `ADMIN_EMAILS` (`wrangler secret put ADMIN_EMAILS --env <env>`).
 - Secrets live only in gitignored `secrets/` (razorpay-test.env, ticket-signing-key.json, loadtest/demo keys). Upload with `wrangler secret put … < file`; never print values.
 
 ## Plan
 1. ~~UI redesign~~ done 2026-12-06.
 2. **Step 6 extras (built + phone-checked 2026-12-06; polish list in Status):** claim code, verified ratings (decided 2026-10-18; HLD §6.7, RAT-01…05). (Staff "Add a person" already built in the redesign.)
 3. **Step 7: Business verification and payouts** (decided by the owner, 2026-11-14; build after Step 6): Razorpay Route linked account per business, business share transferred per paid ticket, Razorpay KYC = identity check, "Verify location" at the pin, "Report this business", admin document review for free-only businesses. Owner must enable Route on the Razorpay test account first. HLD §6.8, architecture §23, checklist VER-01…07, PAYOUT-01…05.
-4. **Finish:** NFR-11 rate limits; leave-home-by; optional R8 shrinking; full demo rehearsal on `demo` with the phone; server `q=` text search for bigger cities.
+4. **Finish:** ~~NFR-11 rate limits~~ (pilot-1, 2026-12-07); leave-home-by; optional R8 shrinking; full demo rehearsal on `demo` with the phone; server `q=` text search for bigger cities.
 - Later latency win: fold `checkJoin` into `allocate`.
 
 ## Decisions
@@ -52,9 +55,9 @@ Next step: owner to decide on the small Step 6 polish list below; then Plan item
 - Owner decided 2026-12-06 (Step 6): claim code = the existing 4-letter check code on a staff-added slip, entered **alone** (no number) after scanning the queue QR, to take over that ticket, once; codes unique among active tickets of a queue. Business page drops the "LAST 4 WEEKS" averages card (only the live wait answers "how long"; averages stay in Insights). Per-rating replies replaced by **one public note from the business** (owner writes/updates it in Insights; shown under the ratings with its date). Ratings: RT1/RT2 as before, **stars only (no tags)**; ask Rapido/ride-app style — when a ticket is served the Done screen shows "How was your visit to <place>?" with 5 big stars (experience), a second star row for service quality appears after the first tap, Submit + small Skip; a skipped rating comes back as a "Rate your visit" card on Home and on the past ticket for 3 days. Map and cards show one number (regular-customer experience); the business page shows the full split by lane (regular vs Priority Pass) in the stats card.
 - Owner decided 2026-12-01 (redesign): look = Mukta, black/white/grey, green only for you/done/go; ticket "people before you" = the line in depth (style B), art only at called/done; search-first Home (map shows results); calm console (Call = served, rare actions in ⋮); 3-step new queue; AM/PM small beside times; UI changes by state not clock; categories Bank + Government office; "Urgent case" naming + staff Add a person; ConsoleState `nextCall`; map payload extras; phone-side search over the 25 km list. 2026-12-06: in-app Appearance Light | Dark | System (default System).
 - My calls in Step 5 (owner may revisit): earnings owner-only (staff see analytics only); demo key accepted on dev too.
+- Owner decided 2026-12-07 (pilot release, `feat/pilot-1`): a scoped pilot with known clinics, APK sideloaded via a QR → download page, **no Play Store**; **payments off at the start** (Worker var `PAYMENTS_ENABLED`, app hides all money); **Google-only sign-in** (`EXPO_PUBLIC_PHONE_SIGNIN`, default off); **businesses approved on an admin page** (`/admin` on the Worker) **protected by Cloudflare Access** — new businesses pending and hidden from discovery, QR joins work at once (replaces VER-07's "stay unverified" for the map rule: migration 0011 approves every existing business); **waitlist by email** (+ optional WhatsApp, business fields) stored on our server (`POST /v1/waitlist`) for the coming product page on Cloudflare Pages; NFR-11 rate limits built (D1 fixed windows); "any doctor" multi-queue balancing = future. Architecture §23 "Decided 2026-12-07", checklist PILOT-01…06.
 
 ## Open questions
-- Step 7: unverified businesses hidden from the map, or shown with an "Unverified" label? Recommendation: hidden. Owner to confirm.
 - ₹100 Priority Pass refund (dev, paid 2026-10-30 19:23) stuck `refund_due`: Razorpay test mode answers 400 `BAD_REQUEST_ERROR` "invalid request sent" to every refund on that payment. Owner can issue it from the Razorpay dashboard; since INC-067 our server adopts dashboard refunds.
 - Real fees and revenue split.
 - Paused illustration (shutter half up) never redone; paused uses the line with an amber door, so it may not be needed.
