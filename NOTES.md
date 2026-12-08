@@ -1,11 +1,20 @@
 # QPeer Build Progress Notes
 
 ## Status
-<!-- updated 2026-12-08 -->
-Current task: **pilot release polish** (scoped pilot, no Play Store — owner 2026-12-07). State: branch `fix/pilot-polish-1` **merged to main 2026-12-08** (owner approved admin redesign 2). Worktree `.claude/worktrees/agent-ae4d15c426fa75fdb` still to remove — has ~500 node_modules junctions inside: remove them with `cmd /c rmdir` per junction before deleting the folder, never recursive-delete through them.
-Next step: push → apply `apps/api/drizzle/migrations/0012_pilot_business_changes.sql` to remote dev, demo, production (`npx wrangler d1 migrations apply DB --env <env> --remote` in `apps/api`) → `npx wrangler deploy --env production` (+ dev, demo) → first OTA update for the app fixes: `npm run app:update -- --profile production --message "..."` (repo root, Git Bash) → recheck on phone (restart app twice to pick up the update) + admin page in a real browser.
+<!-- updated 2026-12-09 -->
+Current task: pilot live; pilot polish **done** 2026-12-08/09.
+- Merged and pushed. Migration 0012 applied to dev, demo and production. Workers deployed.
+- First OTA update published: production branch, runtime 1.0.0, update group `9a0e8f40-3df1-4389-85f4-52bfc84a7fca`. The phone picked it up after two cold starts; the business screen shows the single status block.
+- Not yet checked on the phone: the "You left the queue" toast. The admin page on production was not walked through by the owner ("that's enough").
+- **Engineering page live:** https://qpeer.pages.dev/engineering (`apps/site/engineering.html` + `assets/eng.css`; brief `.orch/briefs/site-engineering-page.md`).
+  - Shows the architecture and write-path diagrams, hard problems, load test, free-plan limits and privacy.
+  - noindex, and disallowed in robots.txt. Linked only from the footer ("How it's built").
+  - The owner presents with two pages: `/` = product story, `/engineering` = system design.
+  - **Owner rule:** no incident numbers (INC-…) on public pages. "Those incidents are my story to tell through mouth, not through text."
+  - Numbers on it come from the 2026-10-16 08:03 green full run: 300 customers, 10 queues, 300 s, 1,576 requests.
+Next step: owner's call. Open items below; Step 7 (verification/payouts) per Plan.
 
-What `fix/pilot-polish-1` contains (subagent report, not yet verified on device):
+What the polish branch contained:
 1. Business screen: one status block (`apps/mobile/src/screens/verification-status.tsx` `BusinessStatus`) instead of "Waiting for approval" + amber "Not listed yet" (said twice). JS-only.
 2. Ended ticket: no toast repeating "You left the queue"; cancel shows a toast only when there is a refund. JS-only.
 3. Admin page: no `prompt()/confirm()` (in-app browser blocks them: Reject threw "prompt() is not supported", Back to pending looked dead though the server changed state); inline reason/confirm; list refetches after each action; `cache: "no-store"`.
