@@ -3,7 +3,7 @@ import { type ErrorCode, ErrorResponse } from "@qpeer/shared";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { expect } from "vitest";
 import type { z } from "zod";
-import { type AppDeps, createApp } from "../src/app";
+import { createApp } from "../src/app";
 import { RATE_LIMITS, type RateLimits } from "../src/lib/rate-limit";
 import { makeFirebaseVerifier } from "../src/middleware/auth";
 
@@ -22,6 +22,10 @@ export interface TokenOptions {
   anonymous?: boolean;
   name?: string | null;
   email?: string | null;
+  /** `firebase.sign_in_provider` (default "google.com", or "anonymous"). */
+  provider?: string;
+  /** Adds the `email_verified` claim. */
+  emailVerified?: boolean;
 }
 
 /**
@@ -38,37 +42,49 @@ export async function makeTestApi(
     env?: Record<string, string>;
     /** Real NFR-11 limits (default: `NO_LIMITS`), or overrides. */
     rateLimits?: Partial<RateLimits> | "real";
-    /** Other app dependencies (e.g. `accessKeys` for /admin). */
-    deps?: Pick<AppDeps, "accessKeys">;
+    /**
+     * Pass the local key as `firebaseKeys` (and set `FIREBASE_PROJECT_ID`
+     * to the test project) instead of replacing the verifier, so the
+     * environment-selected verifiers and the /admin gate run as deployed.
+     */
+    firebaseKeys?: boolean;
   } = {},
 ) {
   // Extra bindings (e.g. a throwaway TICKET_SIGNING_KEY) on top of the test env.
-  const bindings = { ...env, ...opts.env };
+  const bindings = {
+    ...env,
+    ...(opts.firebaseKeys ? { FIREBASE_PROJECT_ID: TEST_PROJECT_ID } : {}),
+    ...opts.env,
+  };
   const { privateKey, publicKey } = await generateKeyPair("RS256");
   const jwk = await exportJWK(publicKey);
   Object.assign(jwk, { kid: "test-key-id", alg: "RS256", use: "sig" });
-  const verifier = makeFirebaseVerifier(
-    TEST_PROJECT_ID,
-    createLocalJWKSet({ keys: [jwk] }),
-  );
+  const keys = createLocalJWKSet({ keys: [jwk] });
   const clock = new TestClock();
   const app = createApp({
-    verifier,
+    ...(opts.firebaseKeys
+      ? { firebaseKeys: keys }
+      : { verifier: makeFirebaseVerifier(TEST_PROJECT_ID, keys) }),
     clock,
     rateLimits:
       opts.rateLimits === "real"
         ? undefined
         : { ...NO_LIMITS, ...opts.rateLimits },
-    ...opts.deps,
   });
 
   async function token(o: TokenOptions): Promise<string> {
     const now = Math.floor(Date.now() / 1000);
     return new SignJWT({
       auth_time: now - 60,
-      firebase: { sign_in_provider: o.anonymous ? "anonymous" : "google.com" },
+      firebase: {
+        sign_in_provider:
+          o.provider ?? (o.anonymous ? "anonymous" : "google.com"),
+      },
       email: o.anonymous ? null : (o.email ?? `${o.sub}@example.com`),
       name: o.anonymous ? null : o.name === undefined ? o.sub : o.name,
+      ...(o.emailVerified === undefined
+        ? {}
+        : { email_verified: o.emailVerified }),
     })
       .setProtectedHeader({ alg: "RS256", kid: "test-key-id" })
       .setSubject(o.sub)
@@ -103,7 +119,7 @@ export async function makeTestApi(
     );
   }
 
-  return { app, clock, token, call };
+  return { app, clock, token, call, privateKey };
 }
 
 /**

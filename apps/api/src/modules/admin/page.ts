@@ -1,11 +1,26 @@
 /**
- * The admin page (pilot, owner 2026-12-07): one server-rendered HTML page
- * with a little vanilla JS that reads and writes `/admin/api/*`. Plain
- * look from the design guide's light tokens (ink, grey, green only for
- * "approved", red for "rejected"), Mukta when installed, else the system
- * font. Every value from the database goes in with `textContent`, never as
- * HTML. Script and style carry the per-request CSP nonce.
+ * The admin page (pilot, owner 2026-12-07; Google sign-in 2026-12-08): a
+ * static HTML shell with no data and a little vanilla JS. It signs in with
+ * Google through the Firebase Web SDK (ES modules from www.gstatic.com,
+ * pinned below), then reads and writes `/admin/api/*` with the ID token as
+ * `Authorization: Bearer`. The Firebase web config comes in a
+ * `<script type="application/json">` block. Plain look from the design
+ * guide's light tokens (ink, grey, green only for "approved", red for
+ * "rejected"), Mukta when installed, else the system font. Every value from
+ * the server goes in with `textContent`, never as HTML. Script and style
+ * carry the per-request CSP nonce.
  */
+
+/** Firebase Web SDK version loaded from the CDN (latest on 2026-12-08). */
+export const FIREBASE_SDK_VERSION = "13.4.0";
+
+/** Public Firebase web config for the page (from Worker vars). */
+export interface AdminWebConfig {
+  apiKey: string;
+  authDomain: string;
+  projectId: string;
+  appId?: string;
+}
 
 const STYLE = `
 :root { --surface:#FFFFFF; --low:#F3F4F5; --high:#E8EAEC; --ink:#111315; --muted:#5C6166;
@@ -44,9 +59,24 @@ th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--outlin
 th { color:var(--muted); font-weight:600; }
 .error { color:var(--error); margin:8px 0; }
 .empty { color:var(--muted); padding:24px 0; }
+[hidden] { display:none !important; }
+header .out { border:1px solid var(--outline); background:var(--surface); color:var(--ink);
+  border-radius:999px; padding:4px 12px; font:inherit; font-size:14px; cursor:pointer; }
+.gate { max-width:420px; margin:72px auto; padding:0 24px; text-align:center; }
+.gate p { color:var(--muted); }
+.google { display:inline-flex; align-items:center; gap:10px; border:1px solid var(--outline);
+  background:var(--surface); color:var(--ink); border-radius:999px; padding:10px 22px;
+  font:inherit; font-weight:600; cursor:pointer; margin-top:8px; }
+.google:hover { background:var(--low); }
 `;
 
+const SDK = `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}`;
+
 const SCRIPT = `
+import { initializeApp } from "${SDK}/firebase-app.js";
+import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect,
+  getRedirectResult, signOut } from "${SDK}/firebase-auth.js";
+
 const $ = (s) => document.querySelector(s);
 const el = (tag, props, ...kids) => {
   const n = document.createElement(tag);
@@ -63,12 +93,52 @@ const STATE = { pending:"Pending", verified:"Approved", rejected:"Rejected" };
 const day = (ms) => new Date(ms).toLocaleString("en-IN", { dateStyle:"medium", timeStyle:"short" });
 const state = { tab:"businesses", page:0 };
 
+const auth = getAuth(initializeApp(JSON.parse($("#cfg").textContent)));
+const provider = new GoogleAuthProvider();
+provider.setCustomParameters({ prompt:"select_account" });
+let notice = "";
+
+class NotAdmin extends Error {}
+
+/** Fetch with a fresh ID token (the SDK refreshes it when it is near expiry). */
+async function authed(path, init = {}) {
+  const user = auth.currentUser;
+  if (!user) throw new NotAdmin();
+  const token = await user.getIdToken();
+  const res = await fetch("/admin/api" + path, { ...init,
+    headers:{ ...(init.headers || {}), Authorization:"Bearer " + token } });
+  if (res.status === 403) throw new NotAdmin();
+  return res;
+}
+
 async function api(path, body) {
-  const res = await fetch("/admin/api" + path, body === undefined ? {} : {
+  const res = await authed(path, body === undefined ? {} : {
     method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body) });
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error((data && data.message) || ("Error " + res.status));
   return data;
+}
+
+async function failed(e) {
+  if (e instanceof NotAdmin) {
+    notice = (auth.currentUser && auth.currentUser.email ? auth.currentUser.email : "This account")
+      + " is not allowed here. Sign in with an admin Google account.";
+    await signOut(auth);
+    return;
+  }
+  showError(e.message);
+}
+
+async function downloadCsv() {
+  try {
+    const res = await authed("/signups.csv");
+    if (!res.ok) throw new Error("Error " + res.status);
+    const name = (/filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "") || [])[1] || "qpeer-signups.csv";
+    const url = URL.createObjectURL(await res.blob());
+    const a = el("a", { href:url, download:name });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (e) { failed(e); }
 }
 
 function showError(msg) { $("#error").textContent = msg || ""; }
@@ -90,7 +160,7 @@ async function act(b, action) {
     body = { note };
   }
   try { await api("/businesses/" + encodeURIComponent(b.id) + "/" + action, body); showError(""); loadBusinesses(); }
-  catch (e) { showError(e.message); }
+  catch (e) { failed(e); }
 }
 
 function businessRow(b) {
@@ -121,7 +191,7 @@ async function loadBusinesses() {
       el("p", { class:"summary", text:data.counts.pending + " pending · " + data.counts.rejected + " rejected · " + data.counts.verified + " approved" }),
       ...(data.items.length ? data.items.map(businessRow) : [el("p", { class:"empty", text:"No businesses yet." })]),
       pager(data, loadBusinesses));
-  } catch (e) { showError(e.message); }
+  } catch (e) { failed(e); }
 }
 
 async function loadSignups() {
@@ -135,10 +205,10 @@ async function loadSignups() {
       el("td", { text:day(s.createdAt) })));
     out.replaceChildren(
       el("p", { class:"summary" }, el("span", { text:data.totals.all + " sign-ups · " + data.totals.businesses + " businesses   " }),
-        el("a", { class:"csv", href:"/admin/api/signups.csv", text:"Download CSV" })),
+        el("button", { class:"csv", text:"Download CSV", onclick:downloadCsv })),
       data.items.length ? el("table", null, el("thead", null, head), el("tbody", null, ...rows)) : el("p", { class:"empty", text:"No sign-ups yet." }),
       pager(data, loadSignups));
-  } catch (e) { showError(e.message); }
+  } catch (e) { failed(e); }
 }
 
 function select(tab) {
@@ -147,20 +217,44 @@ function select(tab) {
   (tab === "businesses" ? loadBusinesses : loadSignups)();
 }
 for (const b of document.querySelectorAll("nav button")) b.addEventListener("click", () => select(b.dataset.tab));
-select("businesses");
-`;
 
-function escapeHtml(s: string): string {
-  return s.replace(
-    /[&<>"']/g,
-    (ch) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        ch
-      ] ?? ch,
-  );
+const QUIET = new Set(["auth/popup-closed-by-user", "auth/cancelled-popup-request", "auth/user-cancelled"]);
+function signInError(e) {
+  if (e && QUIET.has(e.code)) return;
+  $("#signin-error").textContent = "Sign-in failed" + (e && e.code ? " (" + e.code + ")" : "") + ". Try again.";
 }
 
-export function adminPage(nonce: string, email: string): string {
+$("#signin").addEventListener("click", async () => {
+  $("#signin-error").textContent = ""; notice = "";
+  try { await signInWithPopup(auth, provider); }
+  catch (e) {
+    if (e && e.code === "auth/popup-blocked") {
+      try { await signInWithRedirect(auth, provider); } catch (e2) { signInError(e2); }
+    } else signInError(e);
+  }
+});
+$("#signout").addEventListener("click", () => { notice = ""; signOut(auth); });
+getRedirectResult(auth).catch(signInError);
+
+onAuthStateChanged(auth, (user) => {
+  $("#gate").hidden = !!user;
+  $("#app").hidden = !user;
+  $("#signout").hidden = !user;
+  $("#who").textContent = user ? (user.email || "") : "";
+  if (user) select("businesses");
+  else { $("#content").replaceChildren(); showError(""); $("#signin-error").textContent = notice; }
+});
+`;
+
+/** JSON that is safe inside a `<script>` element (no `</script>` break-out). */
+function scriptJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026");
+}
+
+function head(nonce: string): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -169,9 +263,31 @@ export function adminPage(nonce: string, email: string): string {
 <meta name="robots" content="noindex">
 <title>QPeer admin</title>
 <style nonce="${nonce}">${STYLE}</style>
-</head>
+</head>`;
+}
+
+/**
+ * The page shell. It holds no data, only the public Firebase web config;
+ * with `cfg` null (no API key var) it only says sign-in is not configured.
+ */
+export function adminPage(nonce: string, cfg: AdminWebConfig | null): string {
+  if (!cfg) {
+    return `${head(nonce)}
 <body>
-<header><h1>QPeer admin</h1><span class="who">${escapeHtml(email)}</span></header>
+<header><h1>QPeer admin</h1></header>
+<main class="gate"><p id="not-configured">Admin sign-in is not configured.</p></main>
+</body>
+</html>`;
+  }
+  return `${head(nonce)}
+<body>
+<header><h1>QPeer admin</h1><span id="who" class="who"></span><button id="signout" class="out" hidden>Sign out</button></header>
+<section id="gate" class="gate">
+<p>Sign in with an admin Google account.</p>
+<button id="signin" class="google">Sign in with Google</button>
+<p id="signin-error" class="error" role="alert"></p>
+</section>
+<div id="app" hidden>
 <nav role="tablist">
 <button role="tab" data-tab="businesses" aria-selected="true">Businesses</button>
 <button role="tab" data-tab="signups" aria-selected="false">Sign-ups</button>
@@ -180,7 +296,9 @@ export function adminPage(nonce: string, email: string): string {
 <p id="error" class="error" role="alert"></p>
 <div id="content"></div>
 </main>
-<script nonce="${nonce}">${SCRIPT}</script>
+</div>
+<script type="application/json" id="cfg">${scriptJson(cfg)}</script>
+<script type="module" nonce="${nonce}">${SCRIPT}</script>
 </body>
 </html>`;
 }

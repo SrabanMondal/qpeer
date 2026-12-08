@@ -32,6 +32,8 @@ export const RATE_LIMITS = {
   deviceRegister: { max: 20, windowMs: HOUR_MS },
   /** Waitlist sign-ups per IP address. */
   waitlistIp: { max: 5, windowMs: HOUR_MS },
+  /** Failed /admin/api sign-ins per IP address (admin-auth.ts). */
+  adminAuthIp: { max: 30, windowMs: 10 * MINUTE_MS },
 } satisfies Record<string, Limit>;
 
 export type RateLimits = Record<keyof typeof RATE_LIMITS, Limit>;
@@ -69,6 +71,29 @@ export async function hit(
     .bind(key, windowStart, expiresAt)
     .first<{ count: number }>();
   return { allowed: (row?.count ?? 1) <= limit.max, retryAt: expiresAt };
+}
+
+/**
+ * Reads the count of `key` in the window that contains `now` without
+ * counting a hit (no write). Over the limit → `allowed: false`.
+ */
+export async function peek(
+  d1: D1Database,
+  key: string,
+  limit: Limit,
+  now: number,
+): Promise<LimitHit> {
+  const windowStart = Math.floor(now / limit.windowMs) * limit.windowMs;
+  const row = await d1
+    .prepare(
+      "SELECT count FROM rate_limits WHERE key = ?1 AND window_start = ?2",
+    )
+    .bind(key, windowStart)
+    .first<{ count: number }>();
+  return {
+    allowed: (row?.count ?? 0) < limit.max,
+    retryAt: windowStart + limit.windowMs,
+  };
 }
 
 export function rateLimited(retryAt: number): AppError {

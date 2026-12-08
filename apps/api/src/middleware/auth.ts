@@ -19,6 +19,10 @@ export interface VerifiedUser {
   name: string | null;
   /** Which verifier accepted the token (default: Firebase). */
   source?: AuthSource;
+  /** Firebase `sign_in_provider` (e.g. "google.com"); set by the Firebase verifier. */
+  provider?: string | null;
+  /** The `email_verified` claim is exactly `true` (Firebase verifier only). */
+  emailVerified?: boolean;
 }
 
 export type TokenVerifier = (token: string) => Promise<VerifiedUser>;
@@ -81,6 +85,11 @@ export function makeFirebaseVerifier(
       email,
       phone,
       name,
+      provider:
+        typeof firebase?.sign_in_provider === "string"
+          ? firebase.sign_in_provider
+          : null,
+      emailVerified: payload.email_verified === true,
     };
   };
 }

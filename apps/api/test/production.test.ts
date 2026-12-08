@@ -88,7 +88,7 @@ const demoToken = (sub: string) =>
   sign(demoKey, "demo-1", DEMO_ISSUER, DEMO_AUDIENCE, sub);
 const loadtestToken = (sub: string) =>
   sign(loadtestKey, "lt-1", LOADTEST_ISSUER, LOADTEST_AUDIENCE, sub);
-const firebaseToken = (sub: string) =>
+const firebaseToken = (sub: string, claims: Record<string, unknown> = {}) =>
   sign(
     firebaseKey,
     "fb-1",
@@ -99,6 +99,7 @@ const firebaseToken = (sub: string) =>
       auth_time: Math.floor(Date.now() / 1000) - 60,
       firebase: { sign_in_provider: "google.com" },
       phone_number: undefined,
+      ...claims,
     },
   );
 
@@ -109,8 +110,9 @@ function envFor(environment: string, extra: Partial<Bindings> = {}) {
     FIREBASE_PROJECT_ID: TEST_PROJECT_ID,
     ENVIRONMENT: environment,
     PAYMENTS_ENABLED: "false",
-    ACCESS_TEAM_DOMAIN: "",
-    ACCESS_AUD: "",
+    ADMIN_FIREBASE_API_KEY: "",
+    ADMIN_FIREBASE_AUTH_DOMAIN: "",
+    ADMIN_FIREBASE_APP_ID: "",
     WAITLIST_ORIGINS: "",
     DEMO_JWKS: demoJwks,
     LOADTEST_JWKS: loadtestJwks,
@@ -123,6 +125,7 @@ async function call(
   method: string,
   path: string,
   token: string | null,
+  extra: Partial<Bindings> = {},
 ): Promise<Response> {
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -135,7 +138,7 @@ async function call(
       headers,
       body: method === "POST" ? "{}" : undefined,
     }),
-    envFor(environment),
+    envFor(environment, extra),
   );
 }
 
@@ -206,15 +209,66 @@ describe("Production is the strictest environment (pilot part 2)", () => {
     }
   });
 
-  it("health says production with payments off; /admin is 403 until Access is set", async () => {
+  it("health says production with payments off; /admin is closed until it is configured", async () => {
     const health = HealthResponse.parse(
       await (await call("production", "GET", "/v1/health", null)).json(),
     );
     expect(health.env).toBe("production");
     expect(health.paymentsEnabled).toBe(false);
     expect(paymentsEnabled({ PAYMENTS_ENABLED: undefined })).toBe(false);
-    const admin = await call("production", "GET", "/admin", null);
-    expect(admin.status).toBe(403);
+    const page = await call("production", "GET", "/admin", null);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain("Admin sign-in is not configured");
+    // No ADMIN_EMAILS: even a verified Google user is refused.
+    const tok = await firebaseToken("prod-admin", {
+      email: "boss@example.com",
+      email_verified: true,
+    });
+    const api = await call("production", "GET", "/admin/api/businesses", tok);
+    expect(api.status).toBe(403);
+  });
+
+  it("demo and load-test tokens never pass the admin gate, even for a listed email", async () => {
+    const extra = { ADMIN_EMAILS: "boss@example.com" };
+    const claims = {
+      firebase: { sign_in_provider: "google.com" },
+      email: "boss@example.com",
+      email_verified: true,
+    };
+    for (const environment of ["production", "demo", "loadtest", "dev"]) {
+      for (const tok of [
+        await sign(demoKey, "demo-1", DEMO_ISSUER, DEMO_AUDIENCE, "d", claims),
+        await sign(
+          loadtestKey,
+          "lt-1",
+          LOADTEST_ISSUER,
+          LOADTEST_AUDIENCE,
+          "l",
+          claims,
+        ),
+      ]) {
+        const res = await call(
+          environment,
+          "GET",
+          "/admin/api/businesses",
+          tok,
+          extra,
+        );
+        expect(res.status, environment).toBe(403);
+      }
+    }
+    // Control: a real Google admin token passes with the same env.
+    const ok = await call(
+      "production",
+      "GET",
+      "/admin/api/businesses",
+      await firebaseToken("prod-admin-ok", {
+        email: "boss@example.com",
+        email_verified: true,
+      }),
+      extra,
+    );
+    expect(ok.status, await ok.clone().text()).toBe(200);
   });
 
   it("pushes go to Expo for real on production (only loadtest records them)", async () => {
