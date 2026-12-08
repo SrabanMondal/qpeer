@@ -121,7 +121,9 @@ ul.rows { list-style:none; margin:0; padding:0; }
 .line { display:grid; grid-template-columns:20px minmax(0,1fr) auto; align-items:center; gap:4px 8px; padding:10px 12px 10px 4px; }
 .item:hover > .line { background:var(--hover); }
 .item.cur > .line { background:var(--sel); }
-.mark { color:var(--ink); font-size:14px; text-align:center; visibility:hidden; }
+.mark { width:16px; height:16px; justify-self:center; font-size:0; visibility:hidden; background:var(--ink);
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14'/%3E%3Cpath d='m13 6 6 6-6 6'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14'/%3E%3Cpath d='m13 6 6 6-6 6'/%3E%3C/svg%3E") center / 16px 16px no-repeat; }
 .item.cur .mark { visibility:visible; }
 .main { min-width:0; }
 .name { border:0; background:none; padding:0; font-weight:500; font-size:14px; line-height:20px; cursor:pointer;
@@ -522,7 +524,7 @@ function newRow(b, i) {
   return el("li", { class:"item" + (i === S.cur ? " cur" : "") + (open ? " open" : ""), "data-id":b.id, "data-i":String(i),
       tabindex:i === S.cur ? "0" : "-1", onfocus:() => { if (S.cur !== i) { S.cur = i; markCur(); } } },
     el("div", { class:"line" },
-      el("span", { class:"mark", "aria-hidden":"true", text:"→" }),
+      el("span", { class:"mark", "aria-hidden":"true" }),
       el("div", { class:"main" },
         el("button", { class:"name", "aria-expanded":String(open), text:b.name, onclick:() => { S.cur = i; toggle(b.id); } }),
         meta),
@@ -555,7 +557,7 @@ function changedRow(b) {
   const last = b.changes[b.changes.length - 1].changedAt;
   return el("li", { class:"item" + (open ? " open" : ""), "data-id":b.id, tabindex:"-1" },
     el("div", { class:"line" },
-      el("span", { class:"mark", "aria-hidden":"true", text:"→" }),
+      el("span", { class:"mark", "aria-hidden":"true" }),
       el("div", { class:"main" },
         el("button", { class:"name", "aria-expanded":String(open), text:b.name, onclick:() => toggle(b.id) }),
         el("div", { class:"meta" }, "Changed " + fields.join(", ") + " · " + ownerOf(b) + " · ", when(last))),
@@ -700,7 +702,7 @@ function doneRow(b) {
     " · " + ownerOf(b) + " · " + (CATEGORY[b.category] || b.category) + " · " + area(b));
   return el("li", { class:"item" + (open ? " open" : ""), "data-id":b.id, tabindex:"-1" },
     el("div", { class:"line" },
-      el("span", { class:"mark", "aria-hidden":"true", text:"→" }),
+      el("span", { class:"mark", "aria-hidden":"true" }),
       el("div", { class:"main" },
         el("button", { class:"name", "aria-expanded":String(open), text:b.name, onclick:() => toggle(b.id) }), meta),
       el("span", { class:"right num", title:b.verifiedAt ? exact(b.verifiedAt) : "", text:b.verifiedAt ? ago(b.verifiedAt) : "" })),
