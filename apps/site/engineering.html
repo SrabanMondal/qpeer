@@ -40,7 +40,7 @@
           <li><b>1</b> Durable Object per queue</li>
           <li><b>0</b> locks</li>
           <li><b>300</b> simulated customers, every invariant held</li>
-          <li><b>75</b> incident write-ups</li>
+          <li><b>0</b> customer locations stored</li>
         </ul>
       </div>
     </section>
@@ -305,18 +305,14 @@
           <div class="eng-row">
             <dt>Ordering<span>people ahead, exactly</span></dt>
             <dd>Sort keys leave gaps of 1024, so a skip takes a key between two neighbours instead of renumbering the line. People ahead is an indexed count of waiting tickets with a smaller key: exact after every leave, cancel and skip.</dd>
-            <dd>Why not a Fenwick tree: SQLite with an index is exact and fast enough, with less code to get wrong. <span class="eng-ref">INC-029</span></dd>
+            <dd>Why not a Fenwick tree: SQLite with an index is exact and fast enough, with less code to get wrong.</dd>
           </div>
           <div class="eng-row">
             <dt>Out-of-order messages<span>the newest view wins</span></dt>
-            <dd>Sockets, HTTP answers and refetches can arrive in any order. Every ticket carries a <code>rev</code> that only rises: the app keeps the highest, and D1 refuses an older one. A ticket that left never flips back to waiting.</dd>
-            <dd><span class="eng-ref">INC-032 · INC-033</span></dd>
-          </div>
+            <dd>Sockets, HTTP answers and refetches can arrive in any order. Every ticket carries a <code>rev</code> that only rises: the app keeps the highest, and D1 refuses an older one. A ticket that left never flips back to waiting.</dd>          </div>
           <div class="eng-row">
             <dt>One alarm, many timers<span>a Durable Object has one alarm</span></dt>
-            <dd>The scheduler sets it to the earliest of grace expiry, outbox retry, head-back alert, analytics flush and auto-close, handles everything due, then sets it again. Alarms survive restarts.</dd>
-            <dd><span class="eng-ref">INC-025</span></dd>
-          </div>
+            <dd>The scheduler sets it to the earliest of grace expiry, outbox retry, head-back alert, analytics flush and auto-close, handles everything due, then sets it again. Alarms survive restarts.</dd>          </div>
           <div class="eng-row">
             <dt>Wait estimate<span>a range, not a guess</span></dt>
             <dd>An EWMA of the time between calls, blended with the queue's own 4-week average as a prior. Outliers are capped at 5× the median, and time with nobody at the counter is not counted as service.</dd>
@@ -324,9 +320,7 @@
           </div>
           <div class="eng-row">
             <dt>Money<span>built, switched off for the pilot</span></dt>
-            <dd>Every payment is idempotent by order id: the app's confirmation and the webhook race, the first wins and the second changes nothing. A daily reconciliation checks every captured payment against the provider, failed refunds are retried with backoff, and the ledger is append-only.</dd>
-            <dd><span class="eng-ref">INC-058 · INC-063</span></dd>
-          </div>
+            <dd>Every payment is idempotent by order id: the app's confirmation and the webhook race, the first wins and the second changes nothing. A daily reconciliation checks every captured payment against the provider, failed refunds are retried with backoff, and the ledger is append-only.</dd>          </div>
         </dl>
       </div>
     </section>
@@ -400,12 +394,6 @@
               <li class="is-green">08:03 green</li>
             </ol>
           </div>
-          <ul class="eng-caught" aria-label="Bugs the red runs caught">
-            <li><span class="eng-ref">INC-023</span><span>Serial outbox drain made bursts and close slow</span></li>
-            <li><span class="eng-ref">INC-025</span><span>Far fan-out flag made the alarm spin</span></li>
-            <li><span class="eng-ref">INC-029</span><span>A skip put a regular token inside the triage range</span></li>
-            <li><span class="eng-ref">INC-030</span><span>A join took 20&nbsp;s after the DO made the token</span></li>
-          </ul>
         </div>
       </div>
     </section>
@@ -422,7 +410,7 @@
             <tr><th scope="col">Limit</th><th scope="col">Design response</th></tr>
           </thead>
           <tbody>
-            <tr><td>50 subrequests per cron run</td><td>One shared call budget of 40 per run. A job stops before a call it can't pay for, and the next run picks it up. <span class="eng-ref">INC-064</span></td></tr>
+            <tr><td>50 subrequests per cron run</td><td>One shared call budget of 40 per run. A job stops before a call it can't pay for, and the next run picks it up.</td></tr>
             <tr><td>CPU time per request</td><td>No heavy work in requests: keys cached, analytics computed in SQL.</td></tr>
             <tr><td>D1 rows written per day</td><td>Snapshots at most every 30&nbsp;s, analytics flushed hourly, never per event.</td></tr>
             <tr><td>Durable Object duration</td><td>Hibernating WebSockets and one alarm per queue.</td></tr>
