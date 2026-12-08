@@ -295,6 +295,11 @@ Admin sign-in (branch `feat/admin-google`, owner 2026-12-08: no Cloudflare Acces
 
 - [ ] **PILOT-11** Admin page behind Google sign-in through the app's Firebase project (Web SDK popup, redirect if blocked); the page is a data-free shell, data only from `/admin/api/*` with the Firebase ID token; the Worker requires provider `google.com`, `email_verified` and an email in `ADMIN_EMAILS`; demo, load-test, anonymous and phone tokens are 403 in every env; failed sign-ins limited per IP *(code + tests done; owner adds the Firebase web app, its vars and the authorized domain, then deploys)*
 
+Pilot polish (branch `fix/pilot-polish-1`, owner 2026-12-08). Architecture §12 and §23 "Decided 2026-12-08: changed since approval".
+
+- [ ] **PILOT-12** Changed since approval: an approved business that changes its name, category, address or pin stays listed; each change is recorded (migration `0012_pilot_business_changes`) and shown on the admin page with old → new (pin as two map links) until an admin presses "Looks fine" or "Back to pending"; hours, phone and queues are not tracked *(code + tests done; migration to apply on dev/demo/production before deploying)*
+- [ ] **PILOT-13** Admin page redesign: branded top bar, overview tiles, filters and search, table → stacked rows on phones, detail drawer with map and history, inline reject reason and back-to-pending confirm (no `alert`/`prompt`/`confirm`), toast, list re-fetched after every action *(built, rendered from a fixture at 1440 and 390 px; real sign-in check pending)*
+
 ---
 
 ## Non-functional checklist
