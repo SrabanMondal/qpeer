@@ -9,7 +9,8 @@
 - Admin sign-in (2026-12-08, branch `feat/admin-google`, not merged): `/admin` now signs in with Google through the Firebase project instead of Cloudflare Access (Decisions). Until the owner adds the Firebase web app + vars and deploys, the page says "not configured" and new businesses cannot be approved.
 - Not done: phone check of the production APK.
 - Lesson: never put Markdown with backticks inside a double-quoted shell string (2026-12-07 it ran the quoted commands, incl. a stray Pages preview deploy). Edit NOTES with the Edit tool.
-Next step: install production APK (`.orch/apk/qpeer-production-1.0.0.apk`) when the phone is connected, phone-check (Google sign-in, no money UI, new business pending, QR join); merge `feat/admin-google`, then the owner's admin sign-in steps (Environments) and a production deploy.
+- Admin page live 2026-12-08: https://qpeer-api-production.qpeer-api.workers.dev/admin behind Google sign-in (Firebase web app "QPeer admin" in project qpeer-f6dbe; vars `ADMIN_FIREBASE_*` set for production only; authorized domain added). Owner signed in successfully as srabanmondal1@gmail.com. Google's popup shows the plain layout in the in-app browser and "continue to qpeer-f6dbe.firebaseapp.com" — fix by filling the Google sign-in branding (app name QPeer, logo, support email) in Google Cloud console (owner step, optional).
+Next step: install production APK (`.orch/apk/qpeer-production-1.0.0.apk`) when the phone is connected, phone-check (Google sign-in, no money UI, new business pending → approve on /admin → shows on map, QR join).
 
 **Step 6 polish found on the phone (not fixed):**
 1. Claim: the keyboard stays open after the claim succeeds and the ticket opens.
