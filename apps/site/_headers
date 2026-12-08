@@ -11,5 +11,8 @@
 /pilot
   X-Robots-Tag: noindex, nofollow
 
+/engineering
+  X-Robots-Tag: noindex, nofollow
+
 /assets/*
   Cache-Control: public, max-age=86400
