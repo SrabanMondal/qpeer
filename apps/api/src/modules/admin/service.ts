@@ -68,14 +68,20 @@ function toAdminBusiness(r: BusinessRow): AdminBusiness {
 
 /**
  * Pending first, then rejected, then verified; newest first in each.
- * `status` keeps one state only.
+ * `status` keeps one state only; `decided` keeps approved and rejected.
  */
 export async function listBusinesses(
   d1: D1Database,
   page: number,
-  status?: BusinessVerification,
+  status?: BusinessVerification | "decided",
 ): Promise<AdminBusinessesResponse> {
-  const where = status ? "WHERE b.verification = ?3" : "";
+  const one = status !== undefined && status !== "decided";
+  const where =
+    status === "decided"
+      ? "WHERE b.verification IN ('verified', 'rejected')"
+      : one
+        ? "WHERE b.verification = ?3"
+        : "";
   const [list, counts] = await d1.batch([
     d1
       .prepare(
@@ -87,7 +93,7 @@ export async function listBusinesses(
       .bind(
         ADMIN_PAGE_SIZE + 1,
         page * ADMIN_PAGE_SIZE,
-        ...(status ? [status] : []),
+        ...(one ? [status] : []),
       ),
     d1.prepare(
       "SELECT verification, COUNT(*) AS n FROM businesses GROUP BY verification",

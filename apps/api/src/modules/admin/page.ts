@@ -1,21 +1,23 @@
 /**
  * The admin page (pilot, owner 2026-12-07; Google sign-in 2026-12-08;
- * redesign 2026-12-08): a static HTML shell with no data and one small
+ * redesign 2 2026-12-08): a static HTML shell with no data and one small
  * vanilla JS module. It signs in with Google through the Firebase Web SDK
  * (ES modules from www.gstatic.com, pinned below), then reads and writes
  * `/admin/api/*` with the ID token as `Authorization: Bearer`. The Firebase
  * web config comes in a `<script type="application/json">` block.
  *
- * Look: QPeer's own tool, restrained like a Linear/Stripe dashboard. Mukta
- * for UI text, Fraunces only for page titles (both from Google Fonts, as on
- * the product site), an 8 px grid, subtle borders, green #0A7D4F for
- * approve/positive, amber for pending, red for reject. Overview tiles, a
- * filterable list, a detail drawer with the actions. No alert/prompt/
- * confirm (in-app browsers block them, phone check 2026-12-08): reject asks
- * for its reason inline, Back to pending asks "are you sure" inline, and
- * every action re-fetches the list. Every value from the server goes in
- * with `textContent`, never as HTML. Script and style carry the per-request
- * CSP nonce.
+ * Look (owner's references: Linear, HEY Screener, Wikipedia diff): one quiet
+ * page, near-monochrome, hairline rows, Inter. Three sections with counts:
+ * "New businesses" (Screener rows: Approve / Reject on each row, keys j/k,
+ * 1, 2), "Changed since approval" (rows open into an old | new diff with two
+ * pin maps), "Waitlist"; approved and rejected businesses sit in a folded,
+ * searchable "All businesses" section. Details open in place under the row.
+ * Light and dark follow `prefers-color-scheme`. No alert/prompt/confirm
+ * (in-app browsers block them, phone check 2026-12-08): reject asks for its
+ * reason inline, Back to pending asks "are you sure" inline, and every
+ * action re-fetches the lists. Every value from the server goes in with
+ * `textContent`, never as HTML. Script and style carry the per-request CSP
+ * nonce.
  */
 
 import { VERIFICATION_NOTE_MAX } from "@qpeer/shared";
@@ -27,10 +29,10 @@ export const FIREBASE_SDK_VERSION = "13.4.0";
 /** Google Fonts stylesheet origin (fonts themselves: fonts.gstatic.com). */
 export const FONT_CSS_ORIGIN = "https://fonts.googleapis.com";
 
-/** OpenStreetMap's embeddable map (no key), framed in the detail drawer. */
+/** OpenStreetMap's embeddable map (no key), framed in a business's details. */
 export const MAP_EMBED_ORIGIN = "https://www.openstreetmap.org";
 
-const FONTS_HREF = `${FONT_CSS_ORIGIN}/css2?family=Fraunces:opsz,wght@9..144,600&amp;family=Mukta:wght@400;500;600;700&amp;display=swap`;
+const FONTS_HREF = `${FONT_CSS_ORIGIN}/css2?family=Inter:wght@400;500;600&amp;display=swap`;
 
 /** Public Firebase web config for the page (from Worker vars). */
 export interface AdminWebConfig {
@@ -42,202 +44,204 @@ export interface AdminWebConfig {
 
 const STYLE = `
 :root {
-  --bg:#F7F8F9; --surface:#FFFFFF; --hover:#F3F4F5; --line:#E6E8EB; --line2:#D5D8DC;
-  --ink:#111315; --muted:#5C6166;
-  --green:#0A7D4F; --greenSoft:#E3F3EB; --amber:#8A5300; --amberSoft:#FFF1DA;
-  --red:#B3261E; --redSoft:#FCE8E6;
-  --r:8px; --shadow:0 1px 2px rgba(17,19,21,.06);
-  --ui: Mukta, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --title: Fraunces, Georgia, "Times New Roman", serif;
+  color-scheme: light dark;
+  --bg:#FFFFFF; --band:#FAFAFA; --hover:#F6F6F6; --sel:#F0F0F1;
+  --line:#EBEBEB; --line2:#DCDCDE;
+  --ink:#171717; --ink2:#3D3D3F; --muted:#67676C;
+  --btn:#171717; --btnHover:#3A3A3C; --on:#FFFFFF;
+  --green:#1A7F45; --red:#C62828;
+  --delBg:#FDE7E7; --delInk:#9B1C1C; --delLine:#EFB3B3;
+  --addBg:#E2F4E7; --addInk:#145F2D; --addLine:#A3D9B3;
+  --shadow:0 8px 24px rgba(0,0,0,.12);
+  --sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:#0E0F10; --band:#141517; --hover:#17181A; --sel:#1C1D20;
+    --line:#222326; --line2:#303236;
+    --ink:#EDEEF0; --ink2:#C9CACE; --muted:#8E929B;
+    --btn:#EDEEF0; --btnHover:#FFFFFF; --on:#0E0F10;
+    --green:#4CB782; --red:#F07070;
+    --delBg:rgba(240,112,112,.16); --delInk:#FFAAAA; --delLine:rgba(240,112,112,.42);
+    --addBg:rgba(76,183,130,.16); --addInk:#8BE2B1; --addLine:rgba(76,183,130,.42);
+    --shadow:0 8px 24px rgba(0,0,0,.55);
+  }
 }
 * { box-sizing:border-box; }
 html, body { margin:0; }
-body { background:var(--bg); color:var(--ink); font:15px/1.5 var(--ui); -webkit-font-smoothing:antialiased; }
+body { background:var(--bg); color:var(--ink); font:14px/20px var(--sans); -webkit-font-smoothing:antialiased;
+  font-feature-settings:"cv11"; }
 button, input, textarea { font:inherit; color:inherit; }
-a { color:var(--ink); }
+a { color:var(--ink); text-underline-offset:2px; text-decoration-color:var(--line2); }
+a:hover { text-decoration-color:var(--ink); }
 :focus-visible { outline:2px solid var(--ink); outline-offset:2px; border-radius:4px; }
 [hidden] { display:none !important; }
 .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+.num { font-variant-numeric:tabular-nums; }
+kbd { font:500 11px/16px var(--sans); color:var(--muted); border:1px solid var(--line2); border-radius:4px;
+  padding:0 4px; min-width:16px; display:inline-block; text-align:center; }
 
 /* Top bar */
-.top { position:sticky; top:0; z-index:20; background:var(--surface); border-bottom:1px solid var(--line); }
-.top-in { max-width:1280px; margin:0 auto; height:56px; padding:0 24px; display:flex; align-items:center; gap:24px; }
-.brand { display:flex; align-items:center; gap:8px; font-weight:700; font-size:16px; letter-spacing:-.01em; }
-.brand img { width:28px; height:28px; border-radius:6px; }
-.views { display:flex; gap:4px; height:100%; }
-.views button { border:0; background:none; padding:0 12px; height:100%; cursor:pointer; color:var(--muted);
-  font-weight:500; border-bottom:2px solid transparent; }
-.views button:hover { color:var(--ink); }
-.views button[aria-current="page"] { color:var(--ink); border-bottom-color:var(--ink); }
-.account { margin-left:auto; position:relative; }
-.avatar { width:32px; height:32px; border-radius:50%; border:1px solid var(--line2); background:var(--ink); color:#fff;
-  font-weight:600; font-size:14px; cursor:pointer; display:grid; place-items:center; padding:0; }
-.menu { position:absolute; right:0; top:40px; min-width:240px; background:var(--surface); border:1px solid var(--line);
-  border-radius:var(--r); box-shadow:0 8px 24px rgba(17,19,21,.12); padding:8px; }
+.top { position:sticky; top:0; z-index:20; background:var(--bg); border-bottom:1px solid var(--line); }
+.top-in { max-width:1040px; margin:0 auto; height:48px; padding:0 24px; display:flex; align-items:center; gap:16px; }
+.brand { display:flex; align-items:center; gap:8px; font-weight:600; font-size:14px; }
+.brand img { width:20px; height:20px; border-radius:5px; }
+.keys { margin-left:auto; color:var(--muted); font-size:12px; display:flex; align-items:center; gap:6px; }
+.keys span + kbd { margin-left:8px; }
+.account { position:relative; }
+.keys[hidden] + .account { margin-left:auto; }
+.avatar { width:28px; height:28px; border-radius:50%; border:1px solid var(--line2); background:var(--band); color:var(--ink);
+  font-weight:500; font-size:12px; cursor:pointer; display:grid; place-items:center; padding:0; }
+.menu { position:absolute; right:0; top:36px; min-width:240px; background:var(--bg); border:1px solid var(--line2);
+  border-radius:8px; box-shadow:var(--shadow); padding:4px; }
 .menu .email { padding:8px; color:var(--muted); font-size:13px; border-bottom:1px solid var(--line); margin-bottom:4px;
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.menu button { width:100%; text-align:left; border:0; background:none; padding:8px; border-radius:6px; cursor:pointer; }
+.menu button { width:100%; text-align:left; border:0; background:none; padding:6px 8px; border-radius:6px; cursor:pointer; }
 .menu button:hover { background:var(--hover); }
 
 /* Page */
-.wrap { max-width:1280px; margin:0 auto; padding:32px 24px 64px; }
-.head { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:24px; }
-h1 { font-family:var(--title); font-weight:600; font-size:28px; line-height:1.15; letter-spacing:-.01em; margin:0; }
-.head p { margin:4px 0 0; color:var(--muted); }
+.wrap { max-width:1040px; margin:0 auto; padding:40px 24px 96px; }
+h1 { font-size:22px; line-height:28px; font-weight:600; letter-spacing:-.015em; margin:0; }
+.lead { color:var(--muted); margin:4px 0 32px; }
+.sec { margin-bottom:40px; }
+.sec-h { display:flex; align-items:baseline; gap:12px; padding:8px 12px; background:var(--band);
+  border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+.sec-h h2 { margin:0; font-size:14px; font-weight:600; display:flex; align-items:baseline; gap:8px; }
+.sec-h .n { color:var(--muted); font-weight:500; }
+.sec-h .q { margin-left:auto; color:var(--muted); font-size:13px; }
+.sec-h .tool { margin-left:auto; }
+.quiet { padding:12px 12px; color:var(--muted); border-bottom:1px solid var(--line); }
+.err-line { padding:12px; color:var(--red); border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; }
 
-/* Tiles */
-.tiles { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:16px; margin-bottom:24px; }
-.tile { text-align:left; background:var(--surface); border:1px solid var(--line); border-radius:var(--r); padding:16px;
-  cursor:pointer; box-shadow:var(--shadow); display:flex; flex-direction:column; gap:4px; min-height:104px; }
-.tile:hover { border-color:var(--line2); }
-.tile[aria-pressed="true"] { border-color:var(--ink); box-shadow:inset 0 0 0 1px var(--ink); }
-.tile .k { color:var(--muted); font-size:13px; font-weight:500; display:flex; align-items:center; gap:8px; }
-.tile .v { font-size:28px; font-weight:600; line-height:1.1; font-variant-numeric:tabular-nums; }
-.tile .s { color:var(--muted); font-size:13px; }
-.dot { width:8px; height:8px; border-radius:50%; background:var(--line2); flex:none; }
-.dot.pending { background:#D28A00; } .dot.verified { background:var(--green); } .dot.rejected { background:var(--red); }
-.dot.changed { background:var(--ink); }
+/* Rows */
+ul.rows { list-style:none; margin:0; padding:0; }
+.item { border-bottom:1px solid var(--line); }
+.item:focus { outline:none; }
+.item:focus-visible > .line { box-shadow:inset 2px 0 0 var(--ink); }
+.line { display:grid; grid-template-columns:20px minmax(0,1fr) auto; align-items:center; gap:4px 8px; padding:10px 12px 10px 4px; }
+.item:hover > .line { background:var(--hover); }
+.item.cur > .line { background:var(--sel); }
+.mark { color:var(--ink); font-size:14px; text-align:center; visibility:hidden; }
+.item.cur .mark { visibility:visible; }
+.main { min-width:0; }
+.name { border:0; background:none; padding:0; font-weight:500; font-size:14px; line-height:20px; cursor:pointer;
+  text-align:left; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:block; }
+.name:hover { text-decoration:underline; text-decoration-color:var(--line2); text-underline-offset:3px; }
+.meta { color:var(--muted); font-size:13px; line-height:18px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.meta .reason { color:var(--ink2); }
+.acts { display:flex; gap:8px; align-items:center; }
+.right { color:var(--muted); font-size:13px; white-space:nowrap; }
+.glyph { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:6px; vertical-align:1px; background:var(--muted); }
+.glyph.verified { background:var(--green); } .glyph.rejected { background:var(--red); }
 
-/* Toolbar */
-.toolbar { display:flex; align-items:center; gap:16px; margin-bottom:16px; flex-wrap:wrap; }
-.seg { display:inline-flex; background:var(--surface); border:1px solid var(--line); border-radius:var(--r); padding:2px; }
-.seg button { border:0; background:none; padding:4px 12px; border-radius:6px; cursor:pointer; color:var(--muted);
-  font-weight:500; font-size:14px; white-space:nowrap; }
-.seg button:hover { color:var(--ink); }
-.seg button[aria-pressed="true"] { background:var(--ink); color:#fff; }
-.seg .n { font-variant-numeric:tabular-nums; opacity:.75; margin-left:4px; }
-.search { margin-left:auto; position:relative; width:280px; max-width:100%; }
-.search input { width:100%; height:36px; border:1px solid var(--line2); border-radius:var(--r); background:var(--surface);
-  padding:0 12px 0 32px; font-size:14px; }
-.search svg { position:absolute; left:10px; top:10px; color:var(--muted); }
-.btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; height:36px; padding:0 16px;
-  border-radius:var(--r); border:1px solid var(--line2); background:var(--surface); cursor:pointer; font-weight:600;
-  font-size:14px; white-space:nowrap; text-decoration:none; }
-.btn:hover { background:var(--hover); }
-.btn.go { background:var(--green); border-color:var(--green); color:#fff; }
-.btn.go:hover { background:#086A43; }
-.btn.ink { background:var(--ink); border-color:var(--ink); color:#fff; }
-.btn.ink:hover { background:#2A2D30; }
-.btn.bad { color:var(--red); }
-.btn.bad-solid { background:var(--red); border-color:var(--red); color:#fff; }
-.btn:disabled { opacity:.5; cursor:default; }
+/* Buttons */
+.btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; height:28px; padding:0 10px;
+  border-radius:6px; border:1px solid var(--line2); background:var(--bg); cursor:pointer; font-weight:500;
+  font-size:13px; white-space:nowrap; text-decoration:none; color:var(--ink); }
+.btn:hover { background:var(--hover); border-color:var(--muted); }
+.btn.pri { background:var(--btn); border-color:var(--btn); color:var(--on); }
+.btn.pri:hover { background:var(--btnHover); border-color:var(--btnHover); }
+.btn.pri kbd { color:var(--on); border-color:currentColor; opacity:.6; }
+.btn.danger { color:var(--red); }
+.btn.danger:hover { border-color:var(--red); }
+.btn:disabled { opacity:.45; cursor:default; }
+.link { border:0; background:none; padding:0; cursor:pointer; color:var(--muted); font-size:13px; text-decoration:underline;
+  text-decoration-color:var(--line2); text-underline-offset:2px; }
+.link:hover { color:var(--ink); }
 
-/* Table */
-.card { background:var(--surface); border:1px solid var(--line); border-radius:var(--r); box-shadow:var(--shadow); overflow:hidden; }
-table { border-collapse:collapse; width:100%; font-size:14px; }
-th { text-align:left; font-weight:500; color:var(--muted); font-size:13px; padding:8px 16px; background:var(--bg);
-  border-bottom:1px solid var(--line); white-space:nowrap; }
-td { padding:12px 16px; border-bottom:1px solid var(--line); vertical-align:middle; }
-tbody tr:last-child td { border-bottom:0; }
-tr.click { cursor:pointer; }
-tr.click:hover td { background:var(--hover); }
-tr.open td { background:var(--hover); }
-.name { border:0; background:none; padding:0; font-weight:600; font-size:15px; cursor:pointer; text-align:left; }
-.cell2 { color:var(--muted); font-size:13px; }
-.chip { display:inline-block; font-size:12px; color:var(--muted); border:1px solid var(--line); border-radius:999px;
-  padding:0 8px; margin-top:2px; }
-.num { text-align:right; font-variant-numeric:tabular-nums; }
-.pill { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; border-radius:999px; padding:2px 10px; white-space:nowrap; }
-.pill.pending { background:var(--amberSoft); color:var(--amber); }
-.pill.verified { background:var(--greenSoft); color:var(--green); }
-.pill.rejected { background:var(--redSoft); color:var(--red); }
-.pill.changed, .pill.person { background:var(--hover); color:var(--ink); border:1px solid var(--line); }
-.pill.business { background:var(--greenSoft); color:var(--green); }
-.narrow { display:none; }
-.ell { max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* In-place details */
+.more { padding:4px 12px 20px 36px; }
+.detail { display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:24px; }
+dl.props { display:grid; grid-template-columns:120px minmax(0,1fr); gap:6px 16px; margin:0; font-size:13px; line-height:18px; }
+dl.props dt { color:var(--muted); }
+dl.props dd { margin:0; overflow-wrap:anywhere; }
+.map { width:100%; height:180px; border:1px solid var(--line); border-radius:6px; display:block; background:var(--band); }
+.map.small { height:150px; }
+.maplink { font-size:12px; color:var(--muted); display:inline-block; margin-top:4px; }
+.do { display:flex; gap:8px; flex-wrap:wrap; margin-top:16px; }
 
-/* States */
-.empty { padding:48px 24px; text-align:center; }
-.empty h2 { font-size:16px; margin:0 0 4px; font-weight:600; }
-.empty p { margin:0; color:var(--muted); }
-.banner { display:flex; align-items:center; gap:16px; background:var(--redSoft); color:var(--red); border-radius:var(--r);
-  padding:12px 16px; margin-bottom:16px; }
-.banner .btn { margin-left:auto; }
-.sk { height:12px; border-radius:6px; background:linear-gradient(90deg, #EEF0F2 25%, #F6F7F8 50%, #EEF0F2 75%);
-  background-size:200% 100%; animation:sk 1.2s linear infinite; }
-.sk.w20 { width:20%; } .sk.w30 { width:30%; } .sk.w40 { width:40%; } .sk.w50 { width:50%; } .sk.w60 { width:60%; }
-.strong { font-weight:600; }
-@keyframes sk { from { background-position:200% 0; } to { background-position:-200% 0; } }
-@media (prefers-reduced-motion: reduce) { .sk { animation:none; } .drawer { transition:none !important; } }
-.pager { display:flex; align-items:center; justify-content:space-between; padding:12px 16px; border-top:1px solid var(--line);
-  color:var(--muted); font-size:13px; }
-.pager div { display:flex; gap:8px; }
-
-/* Drawer */
-.scrim { position:fixed; inset:0; background:rgba(17,19,21,.32); z-index:30; }
-.drawer { position:fixed; top:0; right:0; bottom:0; width:min(520px, 100vw); background:var(--surface); z-index:31;
-  display:flex; flex-direction:column; box-shadow:-8px 0 32px rgba(17,19,21,.16); }
-.d-head { display:flex; align-items:flex-start; gap:16px; padding:24px 24px 16px; border-bottom:1px solid var(--line); }
-.d-head h2 { font-family:var(--title); font-weight:600; font-size:22px; line-height:1.2; margin:0 0 8px; }
-.x { margin-left:auto; width:32px; height:32px; border-radius:6px; border:1px solid var(--line); background:none;
-  cursor:pointer; flex:none; display:grid; place-items:center; }
-.x:hover { background:var(--hover); }
-.d-body { flex:1; overflow:auto; padding:8px 24px 24px; }
-.d-sec { padding:16px 0; border-bottom:1px solid var(--line); }
-.d-sec:last-child { border-bottom:0; }
-.d-sec h3 { font-size:13px; font-weight:600; color:var(--muted); margin:0 0 8px; text-transform:uppercase; letter-spacing:.06em; }
-dl { display:grid; grid-template-columns:120px 1fr; gap:8px 16px; margin:0; font-size:14px; }
-dt { color:var(--muted); }
-dd { margin:0; overflow-wrap:anywhere; }
-.map { width:100%; height:200px; border:1px solid var(--line); border-radius:var(--r); display:block; margin-bottom:8px; background:var(--bg); }
-.change { padding:8px 0; font-size:14px; }
-.change + .change { border-top:1px dashed var(--line); }
-.change .f { font-weight:600; }
-.change .t { color:var(--muted); font-size:12px; margin-left:8px; }
-.ov { display:grid; grid-template-columns:48px 1fr; gap:2px 8px; margin-top:4px; }
-.ov span:nth-child(odd) { color:var(--muted); font-size:12px; padding-top:2px; }
-.ov .old { text-decoration:line-through; color:var(--muted); }
-.note { background:var(--bg); border-radius:var(--r); padding:8px 12px; font-size:14px; margin-top:8px; }
-.d-foot { border-top:1px solid var(--line); padding:16px 24px; background:var(--surface); }
-.d-foot .row { display:flex; gap:8px; flex-wrap:wrap; }
-.ask label, .ask p { display:block; font-size:14px; margin:0 0 8px; }
-.ask textarea { width:100%; min-height:72px; border:1px solid var(--line2); border-radius:var(--r); padding:8px 12px;
-  font-size:14px; resize:vertical; }
-.ask .meta { display:flex; justify-content:space-between; font-size:12px; color:var(--muted); margin:4px 0 12px; }
+/* Ask (reject reason, back to pending) */
+.ask { flex:1; max-width:560px; }
+.ask label, .ask p { display:block; font-size:13px; margin:0 0 6px; color:var(--ink2); }
+.ask textarea { width:100%; min-height:60px; border:1px solid var(--line2); border-radius:6px; padding:8px 10px;
+  font-size:13px; line-height:18px; resize:vertical; background:var(--bg); }
+.ask textarea:focus { outline:none; border-color:var(--ink); }
+.ask .m { display:flex; justify-content:space-between; gap:12px; font-size:12px; color:var(--muted); margin:4px 0 10px; }
 .ask .err { color:var(--red); }
 
+/* Diff (changed since approval) */
+.dhead { display:grid; grid-template-columns:1fr 1fr; gap:24px; font-size:12px; color:var(--muted); margin-bottom:8px; }
+.dhead b { color:var(--ink); font-weight:600; }
+.diff { display:grid; grid-template-columns:1fr 1fr; gap:6px 24px; }
+.cell { position:relative; border:1px solid var(--line); border-radius:6px; padding:6px 10px 7px; min-width:0; }
+.cell .lab { display:block; font-size:12px; line-height:16px; color:var(--muted); }
+.cell .val { font-size:13px; line-height:18px; overflow-wrap:anywhere; }
+.cell.same .val { color:var(--muted); }
+.cell.old.chg { border-color:var(--delLine); border-left-width:3px; }
+.cell.new.chg { border-color:var(--addLine); border-left-width:3px; }
+.cell.chg::before { position:absolute; left:-18px; top:14px; font-weight:600; color:var(--ink2); }
+.cell.old.chg::before { content:"\\2212"; }
+.cell.new.chg::before { content:"+"; }
+.del { background:var(--delBg); color:var(--delInk); border-radius:3px; padding:0 2px; }
+.add { background:var(--addBg); color:var(--addInk); border-radius:3px; padding:0 2px; }
+.pinpair { grid-column:1 / -1; display:grid; grid-template-columns:1fr 1fr; gap:6px 24px; }
+.cell.pin { padding:6px 6px 7px; }
+.cell.pin .lab { margin:0 4px 6px; }
+.cell.pin .val { margin:0 4px; }
+.cap { font-size:12px; line-height:16px; color:var(--muted); margin:6px 4px 0; display:flex; justify-content:space-between; gap:8px;
+  font-variant-numeric:tabular-nums; }
+.cap a { color:var(--muted); }
+.moved { grid-column:1 / -1; font-size:13px; color:var(--ink2); padding:2px 0 0; }
+.diff-wrap { padding-left:18px; }
+
+/* Folded section */
+.fold { border:0; background:none; padding:0; cursor:pointer; font:inherit; display:flex; align-items:baseline; gap:8px; }
+.fold .chev { display:inline-block; width:12px; color:var(--muted); transition:transform .12s; }
+.fold[aria-expanded="true"] .chev { transform:rotate(90deg); }
+.search { padding:10px 12px; border-bottom:1px solid var(--line); }
+.search input { width:100%; max-width:360px; height:30px; border:1px solid var(--line2); border-radius:6px; background:var(--bg);
+  padding:0 10px; font-size:13px; }
+.search input:focus { outline:none; border-color:var(--ink); }
+.pager { display:flex; gap:12px; align-items:center; padding:10px 12px; color:var(--muted); font-size:12px; border-bottom:1px solid var(--line); }
+
 /* Toast */
-.toast { position:fixed; left:24px; bottom:24px; z-index:40; background:var(--ink); color:#fff; border-radius:var(--r);
-  padding:12px 16px; font-size:14px; box-shadow:0 8px 24px rgba(17,19,21,.2); display:flex; align-items:center; gap:8px; max-width:420px; }
-.toast .dot { background:#3DDC97; }
-.toast.bad .dot { background:#FF8A80; }
+.toast { position:fixed; left:50%; transform:translateX(-50%); bottom:24px; z-index:40; background:var(--btn); color:var(--on);
+  border-radius:8px; padding:8px 14px; font-size:13px; box-shadow:var(--shadow); max-width:min(480px, calc(100vw - 32px)); }
+.toast.bad { background:var(--red); color:#fff; }
 
 /* Sign-in gate */
-.gate { max-width:400px; margin:96px auto; padding:32px; background:var(--surface); border:1px solid var(--line);
-  border-radius:12px; text-align:center; box-shadow:var(--shadow); }
-.gate img { width:48px; height:48px; border-radius:10px; }
-.gate h1 { margin:16px 0 8px; }
+.gate { max-width:360px; margin:120px auto; padding:0 24px; text-align:center; }
+.gate img { width:40px; height:40px; border-radius:9px; }
+.gate h1 { margin:16px 0 6px; }
 .gate p { color:var(--muted); margin:0 0 24px; }
-.gate .err { color:var(--red); margin:16px 0 0; min-height:1.5em; }
-.google { width:100%; height:44px; }
+.gate .err { color:var(--red); margin:16px 0 0; min-height:20px; }
+.google { width:100%; height:36px; font-size:14px; }
 
-@media (max-width: 960px) {
-  .tiles { grid-template-columns:repeat(3, minmax(0,1fr)); }
-  .c-area, .c-queues { display:none; }
-}
+@media (prefers-reduced-motion: reduce) { .fold .chev { transition:none; } }
+@media (hover: none), (max-width: 720px) { .keys, .btn kbd { display:none; } .keys + .account { margin-left:auto; } }
 @media (max-width: 720px) {
-  .top-in { padding:0 16px; gap:12px; }
-  .brand span { display:none; }
-  .wrap { padding:24px 16px 48px; }
-  h1 { font-size:24px; }
-  .tiles { grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; }
-  .tiles .tile:last-child { grid-column:span 2; }
-  .tile { min-height:0; padding:12px; }
-  .tile .v { font-size:22px; }
-  .seg { width:100%; overflow-x:auto; }
-  .search { width:100%; margin-left:0; }
-  thead { display:none; }
-  tbody tr { display:flex; align-items:flex-start; gap:8px; padding:12px 16px; border-bottom:1px solid var(--line); }
-  tbody tr:last-child { border-bottom:0; }
-  td { display:none; padding:0; border:0; }
-  td.keep { display:block; }
-  td.keep:first-child { flex:1; min-width:0; }
-  .narrow { display:block; }
-  .ell { max-width:none; white-space:normal; }
-  .toast { left:16px; right:16px; bottom:16px; }
-  .d-head, .d-body, .d-foot { padding-left:16px; padding-right:16px; }
-  dl { grid-template-columns:96px 1fr; }
-  .gate { margin:48px 16px; }
+  .top-in { padding:0 16px; }
+  .wrap { padding:24px 0 64px; }
+  h1, .lead { padding:0 16px; }
+  .lead { margin-bottom:24px; }
+  .sec-h { padding:8px 16px; flex-wrap:wrap; }
+  .line { grid-template-columns:minmax(0,1fr) auto; padding:12px 16px; align-items:start; }
+  .mark { display:none; }
+  .acts { grid-column:1 / -1; margin-top:6px; }
+  .acts .btn { height:32px; padding:0 14px; }
+  .right { font-size:12px; }
+  .quiet, .err-line, .search, .pager { padding-left:16px; padding-right:16px; }
+  .more { padding:0 16px 20px; }
+  .detail { grid-template-columns:minmax(0,1fr); gap:16px; }
+  dl.props { grid-template-columns:100px minmax(0,1fr); }
+  .dhead, .diff { grid-template-columns:minmax(0,1fr); gap:6px; }
+  .dhead { gap:2px; }
+  .cell.same.old { display:none; }
+  /* Side by side, OSM's attribution would cover half of each map at this width. */
+  .pinpair { grid-template-columns:minmax(0,1fr); gap:6px; }
+  .map.small { height:150px; }
+  .diff-wrap { padding-left:18px; }
+  .gate { margin:72px auto; }
 }
 `;
 
@@ -256,7 +260,7 @@ const el = (tag, props, ...kids) => {
     if (k === "class") n.className = v; else if (k === "text") n.textContent = v;
     else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v === true ? "" : v);
   }
-  for (const k of kids) if (k) n.append(k);
+  for (const k of kids) if (k !== null && k !== undefined && k !== false) n.append(k);
   return n;
 };
 const NOTE_MAX = ${VERIFICATION_NOTE_MAX};
@@ -264,27 +268,36 @@ const CATEGORY = { clinic:"Clinic", lab:"Lab", service_centre:"Service centre", 
   bank:"Bank", government:"Government office", other:"Other" };
 const STATE = { pending:"Pending", verified:"Approved", rejected:"Rejected" };
 const FIELD = { name:"Name", category:"Type", address:"Address", pin:"Map pin" };
-const FILTERS = [["pending", "Needs review"], ["changed", "Changed"], ["verified", "Approved"], ["rejected", "Rejected"], ["all", "All"]];
+const FIELDS = ["name", "category", "address", "pin"];
 const exact = (ms) => new Date(ms).toLocaleString("en-IN", { dateStyle:"medium", timeStyle:"short" });
+const day = (ms) => new Date(ms).toLocaleDateString("en-IN", { day:"numeric", month:"short", year:"numeric" });
 function ago(ms) {
   const s = Math.max(0, (Date.now() - ms) / 1000);
   if (s < 60) return "just now";
   if (s < 3600) return Math.floor(s / 60) + " min ago";
   if (s < 86400) return Math.floor(s / 3600) + " h ago";
   if (s < 86400 * 30) return Math.floor(s / 86400) + " d ago";
-  return new Date(ms).toLocaleDateString("en-IN", { dateStyle:"medium" });
+  return day(ms);
 }
-const when = (ms) => el("span", { title:exact(ms), text:ago(ms) });
+const when = (ms) => el("span", { class:"num", title:exact(ms), text:ago(ms) });
 const mapsUrl = (lat, lng) => "https://www.google.com/maps/search/?api=1&query=" + lat + "," + lng;
 const pinOf = (s) => { const p = (s || "").split(","); return p.length === 2 ? { lat:Number(p[0]), lng:Number(p[1]) } : null; };
-const pill = (cls, text) => el("span", { class:"pill " + cls }, el("span", { class:"dot " + cls }), el("span", { text }));
+const pinText = (p) => p ? p.lat.toFixed(5) + ", " + p.lng.toFixed(5) : "No pin";
 const area = (b) => b.address || "No address";
+const ownerOf = (b) => b.ownerName || b.ownerEmail || b.ownerPhone || "Unknown owner";
+const dot = (cls) => el("span", { class:"glyph " + cls, "aria-hidden":"true" });
+/** append / replaceChildren would print null as text: drop empty parts. */
+const parts = (list) => list.filter((k) => k !== null && k !== undefined && k !== false);
 
 const S = {
-  view:"businesses", filter:"pending", page:0, q:"", kind:"all",
-  biz:null, signups:null, loading:true, error:"",
-  open:null,      // the business in the drawer
-  ask:null,       // { kind:"reject"|"pending", note, err }
+  pend:null, pPage:0,          // pending list (+ changed + counts) from /businesses?status=pending
+  done:null, dPage:0,          // approved and rejected, loaded when "All businesses" unfolds
+  wait:null, wPage:0,          // waitlist
+  allOpen:false, q:"",
+  loading:true, error:"",
+  cur:0,                       // focused row in "New businesses" (j/k)
+  open:null,                   // id of the business whose details are open
+  ask:null,                    // { id, kind:"reject"|"pending", note, err, focus }
   busy:false,
 };
 
@@ -321,39 +334,41 @@ let toastTimer = 0;
 function toast(text, ok) {
   const t = $("#toast");
   t.className = "toast" + (ok ? "" : " bad");
-  t.replaceChildren(el("span", { class:"dot" }), el("span", { text }));
+  t.textContent = text;
   t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.hidden = true; }, 4000);
 }
 
 // ---------- Loading ----------
-async function loadBusinesses() {
-  S.loading = true; S.error = ""; render();
+async function loadQueue() {
+  S.pend = await api("/businesses?status=pending&page=" + S.pPage);
+}
+async function loadDone() {
+  S.done = await api("/businesses?status=decided&page=" + S.dPage);
+}
+async function loadWait() {
+  S.wait = await api("/signups?page=" + S.wPage);
+}
+/** Re-fetch everything shown (after sign-in and after every action). */
+async function reload(what = ["queue", "done", "wait"]) {
+  S.error = "";
   try {
-    const status = S.filter === "all" || S.filter === "changed" ? "" : "&status=" + S.filter;
-    S.biz = await api("/businesses?page=" + (S.filter === "changed" ? 0 : S.page) + status);
-    if (S.open) S.open = findBiz(S.open.id) || S.open;
+    if (what.includes("queue")) await loadQueue();
+    if (what.includes("done") && S.allOpen) await loadDone();
+    if (what.includes("wait")) await loadWait();
   } catch (e) {
     if (e instanceof NotAdmin) return notAdmin();
-    S.error = "Could not load businesses: " + e.message;
+    S.error = "Could not load the lists: " + e.message;
   }
-  S.loading = false; render(); renderDrawer();
+  S.loading = false;
+  if (S.open && !findBiz(S.open)) S.open = null;
+  paint();
 }
-async function loadSignups() {
-  if (S.view === "signups") { S.loading = true; S.error = ""; render(); }
-  try { S.signups = await api("/signups?page=" + (S.view === "signups" ? S.page : 0)); }
-  catch (e) {
-    if (e instanceof NotAdmin) return notAdmin();
-    if (S.view === "signups") S.error = "Could not load sign-ups: " + e.message;
-  }
-  if (S.view === "signups") S.loading = false;
-  render();
-}
-const reload = () => (S.view === "businesses" ? loadBusinesses() : loadSignups());
 function findBiz(id) {
-  if (!S.biz) return null;
-  return S.biz.changed.find((b) => b.id === id) || S.biz.items.find((b) => b.id === id) || null;
+  const lists = [S.pend && S.pend.items, S.pend && S.pend.changed, S.done && S.done.items];
+  for (const l of lists) { const b = l && l.find((x) => x.id === id); if (b) return b; }
+  return null;
 }
 
 async function downloadCsv() {
@@ -371,279 +386,352 @@ async function downloadCsv() {
   }
 }
 
-// ---------- Navigation ----------
-function go(view, filter) {
-  S.view = view; S.page = 0; S.q = ""; S.error = "";
-  if (filter) { if (view === "businesses") S.filter = filter; else S.kind = filter; }
-  for (const b of document.querySelectorAll(".views button")) {
-    if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
-  }
-  closeDrawer(false);
-  reload();
+// ---------- Building blocks ----------
+function secHead(title, count, extra, id) {
+  return el("div", { class:"sec-h" },
+    el("h2", { id }, el("span", { text:title }), count === null ? null : el("span", { class:"n num", text:String(count) })),
+    extra);
+}
+const quiet = (text) => el("div", { class:"quiet", text });
+function btn(text, cls, onclick, key) {
+  return el("button", { class:"btn" + (cls ? " " + cls : ""), disabled:S.busy, onclick },
+    el("span", { text }), key ? el("kbd", { "aria-hidden":"true", text:key }) : null);
+}
+function pager(page, hasMore, go) {
+  if (page === 0 && !hasMore) return null;
+  return el("div", { class:"pager" },
+    el("span", { class:"num", text:"Page " + (page + 1) }),
+    page > 0 ? el("button", { class:"link", text:"Newer", onclick:() => go(page - 1) }) : null,
+    hasMore ? el("button", { class:"link", text:"Older", onclick:() => go(page + 1) }) : null);
 }
 
-// ---------- Rendering ----------
-function tiles() {
-  const c = S.biz ? S.biz.counts : null;
-  const t = S.signups ? S.signups.totals : null;
-  const tile = (key, label, value, sub, onclick, dot) => el("button", { class:"tile", onclick,
-      "aria-pressed":String(key === (S.view === "businesses" ? S.filter : "signups")) },
-    el("span", { class:"k" }, dot ? el("span", { class:"dot " + dot }) : null, el("span", { text:label })),
-    el("span", { class:"v", text:value === null ? "–" : String(value) }),
-    el("span", { class:"s", text:sub }));
-  return el("section", { class:"tiles", "aria-label":"Overview" },
-    tile("pending", "Pending review", c && c.pending, "New, not on the map yet", () => go("businesses", "pending"), "pending"),
-    tile("changed", "Changed since approval", c && c.changed, "Name, type, address or pin", () => go("businesses", "changed"), "changed"),
-    tile("verified", "Approved", c && c.verified, "On the map", () => go("businesses", "verified"), "verified"),
-    tile("rejected", "Rejected", c && c.rejected, "Owner sees the reason", () => go("businesses", "rejected"), "rejected"),
-    tile("signups", "Waitlist sign-ups", t && t.all,
-      t ? t.businesses + " businesses · " + (t.all - t.businesses) + " people" : "Businesses and people",
-      () => go("signups", "all")));
-}
-
-function searchBox(placeholder) {
-  const input = el("input", { type:"search", placeholder, "aria-label":placeholder, value:S.q,
-    oninput:(e) => { S.q = e.target.value; renderList(); } });
-  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  icon.setAttribute("width", "16"); icon.setAttribute("height", "16"); icon.setAttribute("viewBox", "0 0 24 24");
-  icon.setAttribute("aria-hidden", "true");
-  const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  p.setAttribute("d", "M10.5 3a7.5 7.5 0 0 1 5.9 12.1l4.8 4.8-1.4 1.4-4.8-4.8A7.5 7.5 0 1 1 10.5 3zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z");
-  p.setAttribute("fill", "currentColor");
-  icon.append(p);
-  return el("div", { class:"search" }, icon, input);
-}
-
-function seg(options, current, onpick, label) {
-  return el("div", { class:"seg", role:"group", "aria-label":label },
-    ...options.map(([key, text, n]) => el("button", { "aria-pressed":String(key === current), onclick:() => onpick(key) },
-      el("span", { text }), n === undefined || n === null ? null : el("span", { class:"n", text:String(n) }))));
-}
-
-function render() {
-  const out = $("#content");
-  const signups = S.view === "signups";
-  const head = el("div", { class:"head" },
-    el("div", null, el("h1", { text:signups ? "Sign-ups" : "Businesses" }),
-      el("p", { text:signups ? "People and businesses on the waitlist from the product page."
-        : "Approve new businesses and check changes to approved ones." })),
-    signups ? el("button", { class:"btn", onclick:downloadCsv, text:"Download CSV" }) : null);
-  const c = S.biz ? S.biz.counts : {};
-  const toolbar = signups
-    ? el("div", { class:"toolbar" },
-        seg([["all", "All"], ["people", "People"], ["businesses", "Businesses"]], S.kind,
-          (k) => { S.kind = k; render(); }, "Show"),
-        searchBox("Search email, business or city"))
-    : el("div", { class:"toolbar" },
-        seg(FILTERS.map(([k, t]) => [k, t, k === "all" ? (c.pending ?? 0) + (c.verified ?? 0) + (c.rejected ?? 0) : c[k]]),
-          S.filter, (k) => go("businesses", k), "Filter"),
-        searchBox("Search name, owner or area"));
-  const banner = S.error ? el("div", { class:"banner", role:"alert" }, el("span", { text:S.error }),
-    el("button", { class:"btn", text:"Retry", onclick:reload })) : null;
-  out.replaceChildren(...[head, tiles(), banner, toolbar, el("div", { id:"list" })].filter(Boolean));
-  renderList();
-}
-
-// Widths by class: the CSP allows no inline style attributes.
-function skeleton(cols) {
-  const row = () => el("tr", null, ...cols.map((w, i) => el("td", { class:i === 0 ? "keep" : "" },
-    el("div", { class:"sk w" + w }))));
-  return el("div", { class:"card", "aria-busy":"true" }, el("span", { class:"sr", text:"Loading" }),
-    el("table", null, el("tbody", null, row(), row(), row(), row(), row(), row())));
-}
-const empty = (title, text) => el("div", { class:"card" }, el("div", { class:"empty" },
-  el("h2", { text:title }), el("p", { text })));
-
-function renderList() {
-  const box = $("#list");
-  if (!box) return;
-  if (S.loading) { box.replaceChildren(skeleton([60, 40, 50, 20, 30, 40])); return; }
-  if (S.view === "signups") return box.replaceChildren(signupList());
-  if (!S.biz) return box.replaceChildren();
-  box.replaceChildren(businessList());
-}
-
-function matches(text) {
-  const q = S.q.trim().toLowerCase();
-  return !q || text.toLowerCase().includes(q);
-}
-
-const EMPTY = {
-  pending:["Nothing to review", "New businesses show up here when owners create them."],
-  changed:["No changes to check", "When an approved business changes its name, type, address or pin, it shows up here."],
-  verified:["No approved businesses yet", "Approved businesses show on the map."],
-  rejected:["No rejected businesses", "Businesses you reject show here with the reason you gave."],
-  all:["No businesses yet", "Businesses show up here when owners create them."],
-};
-
-function businessList() {
-  const changed = S.filter === "changed";
-  const all = changed ? S.biz.changed : S.biz.items;
-  const rows = all.filter((b) => matches([b.name, b.address, b.ownerName, b.ownerEmail, b.ownerPhone, CATEGORY[b.category]].join(" ")));
-  if (all.length === 0) return empty(...EMPTY[S.filter]);
-  if (rows.length === 0) return empty("No matches", "Nothing on this page matches “" + S.q.trim() + "”.");
-  const head = el("tr", null, el("th", { text:"Business" }), el("th", { class:"c-area", text:"Area" }), el("th", { text:"Owner" }),
-    el("th", { class:"c-queues num", text:"Queues" }), el("th", { text:changed ? "Changed" : "Created" }), el("th", { text:"Status" }));
-  const body = rows.map((b) => {
-    const open = () => openDrawer(b);
-    const status = changed ? pill("changed", b.changes.length + (b.changes.length === 1 ? " change" : " changes")) : pill(b.verification, STATE[b.verification]);
-    const time = changed ? b.changes[b.changes.length - 1].changedAt : b.createdAt;
-    return el("tr", { class:"click" + (S.open && S.open.id === b.id ? " open" : ""), onclick:open, "data-id":b.id },
-      el("td", { class:"keep" },
-        el("button", { class:"name", text:b.name, onclick:(e) => { e.stopPropagation(); open(); } }),
-        el("div", null, el("span", { class:"chip", text:CATEGORY[b.category] || b.category })),
-        el("div", { class:"cell2 narrow", text:area(b) + " · " + ago(time) })),
-      el("td", { class:"c-area" }, el("div", { class:"ell", title:area(b), text:area(b) })),
-      el("td", null, el("div", { class:"ell", text:b.ownerName || "—" }),
-        el("div", { class:"cell2 ell", text:b.ownerEmail || b.ownerPhone || "" })),
-      el("td", { class:"c-queues num", text:String(b.queues) }),
-      el("td", { class:"cell2" }, when(time)),
-      el("td", { class:"keep" }, status));
-  });
-  const pager = changed || (S.page === 0 && !S.biz.hasMore) ? null : el("div", { class:"pager" },
-    el("span", { text:"Page " + (S.page + 1) + (S.q ? " · search covers this page" : "") }),
-    el("div", null,
-      el("button", { class:"btn", text:"Newer", disabled:S.page === 0, onclick:() => { S.page--; loadBusinesses(); } }),
-      el("button", { class:"btn", text:"Older", disabled:!S.biz.hasMore, onclick:() => { S.page++; loadBusinesses(); } })));
-  return el("div", { class:"card" }, el("table", null, el("thead", null, head), el("tbody", null, ...body)), pager);
-}
-
-function signupList() {
-  if (!S.signups) return el("div");
-  const all = S.signups.items.filter((s) => S.kind === "all" || (S.kind === "businesses") === s.isBusiness);
-  const rows = all.filter((s) => matches([s.email, s.businessName, s.businessType, s.city, s.whatsapp].join(" ")));
-  if (S.signups.items.length === 0) return empty("No sign-ups yet", "People who join the waitlist on the product page show up here.");
-  if (rows.length === 0) return empty("No matches", S.q.trim() ? "Nothing on this page matches “" + S.q.trim() + "”." : "No sign-ups of this kind on this page.");
-  const head = el("tr", null, ...["Email", "Kind", "Business", "City", "WhatsApp", "Signed up"].map((t) => el("th", { text:t })));
-  const body = rows.map((s) => el("tr", null,
-    el("td", { class:"keep" }, el("div", { class:"ell strong", text:s.email }),
-      el("div", { class:"cell2 narrow", text:[s.businessName, s.city, ago(s.createdAt)].filter(Boolean).join(" · ") })),
-    el("td", { class:"keep" }, pill(s.isBusiness ? "business" : "person", s.isBusiness ? "Business" : "Person")),
-    el("td", null, el("div", { class:"ell", text:s.businessName || "—" }), s.businessType ? el("div", { class:"cell2", text:s.businessType }) : null),
-    el("td", { text:s.city || "—" }),
-    el("td", { text:s.whatsapp || "—" }),
-    el("td", { class:"cell2" }, when(s.createdAt))));
-  const d = S.signups;
-  const pager = d.page === 0 && !d.hasMore ? null : el("div", { class:"pager" },
-    el("span", { text:"Page " + (d.page + 1) }),
-    el("div", null,
-      el("button", { class:"btn", text:"Newer", disabled:d.page === 0, onclick:() => { S.page--; loadSignups(); } }),
-      el("button", { class:"btn", text:"Older", disabled:!d.hasMore, onclick:() => { S.page++; loadSignups(); } })));
-  return el("div", { class:"card" }, el("table", null, el("thead", null, head), el("tbody", null, ...body)), pager);
-}
-
-// ---------- Drawer ----------
-let lastFocus = null;
-function openDrawer(b) {
-  lastFocus = document.activeElement;
-  S.open = b; S.ask = null;
-  renderDrawer(); renderList();
-  $("#drawer .x").focus();
-}
-function closeDrawer(rerender = true) {
-  if (!S.open) return;
-  S.open = null; S.ask = null;
-  $("#drawer").hidden = true; $("#scrim").hidden = true;
-  if (rerender) renderList();
-  if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
-}
-
-function mapPreview(loc) {
+function mapPreview(loc, small) {
   const d = 0.004;
   const src = "${MAP_EMBED_ORIGIN}/export/embed.html?bbox=" + [loc.lng - d, loc.lat - d * 0.6, loc.lng + d, loc.lat + d * 0.6].join(",")
     + "&layer=mapnik&marker=" + loc.lat + "," + loc.lng;
-  return el("div", null,
-    el("iframe", { class:"map", src, title:"Map of the business pin", referrerpolicy:"no-referrer",
-      sandbox:"allow-scripts allow-same-origin" }),
-    el("a", { href:mapsUrl(loc.lat, loc.lng), target:"_blank", rel:"noopener noreferrer", text:"Open in Google Maps" }));
+  return el("iframe", { class:"map" + (small ? " small" : ""), src, title:"Map of the pin at " + pinText(loc),
+    referrerpolicy:"no-referrer", sandbox:"allow-scripts allow-same-origin" });
+}
+const mapLink = (loc) => el("a", { class:"maplink", href:mapsUrl(loc.lat, loc.lng), target:"_blank",
+  rel:"noopener noreferrer", text:"Open in Google Maps" });
+
+function toggle(id) {
+  S.open = S.open === id ? null : id;
+  if (S.ask && S.ask.id !== id) S.ask = null;
+  paint();
 }
 
-function changeRow(c) {
-  const value = (v, old) => {
-    if (c.field === "pin") {
-      const p = pinOf(v);
-      return p ? el("a", { href:mapsUrl(p.lat, p.lng), target:"_blank", rel:"noopener noreferrer", class:old ? "old" : "",
-        text:(old ? "Old" : "New") + " pin" }) : el("span", { class:old ? "old" : "", text:"No pin" });
-    }
-    const text = c.field === "category" ? (CATEGORY[v] || v) : v;
-    return el("span", { class:old ? "old" : "", text:text || "(empty)" });
-  };
-  return el("div", { class:"change" },
-    el("span", { class:"f", text:FIELD[c.field] || c.field }), el("span", { class:"t", title:exact(c.changedAt), text:ago(c.changedAt) }),
-    el("div", { class:"ov" }, el("span", { text:"Before" }), value(c.oldValue, true), el("span", { text:"Now" }), value(c.newValue, false)));
-}
-
-function renderDrawer() {
-  const box = $("#drawer");
-  const b = S.open;
-  if (!b) { box.hidden = true; $("#scrim").hidden = true; return; }
-  const changes = b.changes || [];
-  const owner = [b.ownerName, b.ownerEmail, b.ownerPhone].filter(Boolean);
-  const details = el("dl", null,
-    el("dt", { text:"Type" }), el("dd", { text:CATEGORY[b.category] || b.category }),
-    el("dt", { text:"Address" }), el("dd", { text:area(b) }),
-    el("dt", { text:"Business phone" }), el("dd", { text:b.phone || "—" }),
-    el("dt", { text:"Owner" }), el("dd", null, ...(owner.length ? owner.map((o) => el("div", { text:o })) : [el("span", { text:"Unknown" })])),
-    el("dt", { text:"Queues" }), el("dd", { text:String(b.queues) }),
-    el("dt", { text:"Created" }), el("dd", { text:exact(b.createdAt) }));
+/** Owner, contact, type, address, queues, dates, last decision. */
+function props(b) {
+  const row = (k, v) => [el("dt", { text:k }), el("dd", null, v)];
   const decision = b.verifiedAt
-    ? el("div", null,
-        el("div", { text:STATE[b.verification] + " · " + exact(b.verifiedAt) }),
-        el("div", { class:"cell2", text:"by " + (b.verifiedBy || "unknown") }),
-        b.verificationNote ? el("div", { class:"note", text:"Reason: " + b.verificationNote }) : null)
-    : el("div", { class:"cell2", text:"No decision yet." });
-  box.replaceChildren(
-    el("div", { class:"d-head" },
-      el("div", null, el("h2", { id:"d-title", text:b.name }),
-        pill(b.verification, STATE[b.verification]), changes.length ? el("span", { text:" " }) : null,
-        changes.length ? pill("changed", "Changed since approval") : null),
-      el("button", { class:"x", "aria-label":"Close", onclick:() => closeDrawer(), text:"✕" })),
-    el("div", { class:"d-body" },
-      changes.length ? el("section", { class:"d-sec" }, el("h3", { text:"Changes since approval" }), ...changes.map(changeRow)) : null,
-      el("section", { class:"d-sec" }, el("h3", { text:"Details" }), details),
-      el("section", { class:"d-sec" }, el("h3", { text:"Location" }),
-        b.location ? mapPreview(b.location) : el("div", { class:"cell2", text:"No pin yet." })),
-      el("section", { class:"d-sec" }, el("h3", { text:"Last decision" }), decision)),
-    el("div", { class:"d-foot" }, actions(b, changes)));
-  box.hidden = false; $("#scrim").hidden = false;
+    ? el("span", null, STATE[b.verification] + " " + exact(b.verifiedAt) + " by " + (b.verifiedBy || "unknown"),
+        b.verificationNote ? el("div", { class:"reason", text:"Reason: " + b.verificationNote }) : null)
+    : "No decision yet";
+  return el("dl", { class:"props" },
+    ...row("Owner", b.ownerName || "Unknown"),
+    ...row("Email", b.ownerEmail || "None"),
+    ...row("Phone", b.ownerPhone || "None"),
+    ...row("Business phone", b.phone || "None"),
+    ...row("Type", CATEGORY[b.category] || b.category),
+    ...row("Address", area(b)),
+    ...row("Queues", el("span", { class:"num", text:String(b.queues) })),
+    ...row("Registered", el("span", { class:"num", text:exact(b.createdAt) })),
+    ...row("Last decision", decision));
 }
 
-function actions(b, changes) {
-  if (S.ask && S.ask.kind === "reject") {
-    const field = el("textarea", { id:"reason", maxlength:String(NOTE_MAX), required:true,
-      "aria-describedby":"reason-meta", oninput:(e) => { S.ask.note = e.target.value; count.textContent = e.target.value.length + " / " + NOTE_MAX; } });
-    field.value = S.ask.note;
-    const count = el("span", { text:S.ask.note.length + " / " + NOTE_MAX });
-    const send = () => {
-      const note = field.value.trim();
-      if (note.length < 3) { S.ask.err = "Write a short reason (3 letters or more)."; renderDrawer(); $("#reason").focus(); return; }
-      act(b, "reject", { note });
-    };
-    setTimeout(() => field.focus(), 0);
-    return el("div", { class:"ask" },
-      el("label", { for:"reason", text:"Why is it not approved? The owner sees this." }), field,
-      el("div", { class:"meta", id:"reason-meta" }, el("span", { class:"err", role:"alert", text:S.ask.err || "" }), count),
-      el("div", { class:"row" },
-        el("button", { class:"btn bad-solid", text:"Reject", disabled:S.busy, onclick:send }),
-        el("button", { class:"btn", text:"Cancel", disabled:S.busy, onclick:() => { S.ask = null; renderDrawer(); } })));
+function detail(b, actions) {
+  const map = b.location ? el("div", null, mapPreview(b.location), mapLink(b.location)) : el("div", { class:"meta", text:"No pin yet." });
+  return el("div", null, el("div", { class:"detail" }, props(b), map), actions);
+}
+
+// ---------- Asking inline ----------
+function askReject(b) {
+  const a = S.ask;
+  const count = el("span", { class:"num", text:a.note.length + " / " + NOTE_MAX });
+  const field = el("textarea", { id:"reason", maxlength:String(NOTE_MAX), required:true, rows:"2",
+    "aria-describedby":"reason-meta",
+    oninput:(e) => { a.note = e.target.value; count.textContent = e.target.value.length + " / " + NOTE_MAX; },
+    onkeydown:(e) => {
+      if (e.key === "Escape") { e.preventDefault(); cancelAsk(); }
+      else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); }
+    } });
+  field.value = a.note;
+  function send() {
+    const note = field.value.trim();
+    if (note.length < 3) { a.err = "Write a short reason (3 letters or more)."; a.focus = true; paint(); return; }
+    act(b, "reject", { note });
   }
-  if (S.ask && S.ask.kind === "pending") {
-    setTimeout(() => { const y = $("#yes"); if (y) y.focus(); }, 0);
-    return el("div", { class:"ask" },
-      el("p", { text:"Move it back to pending?" + (b.verification === "verified" ? " It leaves the map until you approve it again." : "") }),
-      el("div", { class:"row" },
-        el("button", { id:"yes", class:"btn ink", text:"Yes, back to pending", disabled:S.busy, onclick:() => act(b, "pending") }),
-        el("button", { class:"btn", text:"Cancel", disabled:S.busy, onclick:() => { S.ask = null; renderDrawer(); } })));
+  return el("div", { class:"ask" },
+    el("label", { for:"reason", text:"Why not? " + b.name + "'s owner sees this." }), field,
+    el("div", { class:"m", id:"reason-meta" }, el("span", { class:"err", role:"alert", text:a.err || "" }), count),
+    el("div", { class:"acts" },
+      btn("Reject", "danger", send),
+      btn("Cancel", "", cancelAsk)));
+}
+function askPending(b) {
+  return el("div", { class:"ask" },
+    el("p", { text:"Move " + b.name + " back to pending?" + (b.verification === "verified" ? " It leaves the map until you approve it again." : "") }),
+    el("div", { class:"acts" },
+      el("button", { id:"yes", class:"btn pri", disabled:S.busy, onclick:() => act(b, "pending"), text:"Yes, back to pending" }),
+      btn("Cancel", "", cancelAsk)));
+}
+function startAsk(b, kind) {
+  S.ask = { id:b.id, kind, note:"", err:"", focus:true };
+  paint();
+}
+function cancelAsk() {
+  S.ask = null; paint();
+  const row = document.querySelector('[data-id="' + CSS.escape(S.lastAskId || "") + '"]');
+  if (row) row.focus();
+}
+const asking = (b) => S.ask && S.ask.id === b.id ? (S.lastAskId = b.id, S.ask.kind === "reject" ? askReject(b) : askPending(b)) : null;
+
+/** Approve / Reject / Back to pending for a business in its details. */
+function decisions(b, changed) {
+  const ask = asking(b);
+  if (ask) return el("div", { class:"do" }, ask);
+  return el("div", { class:"do" },
+    changed ? btn("Looks fine", "pri", () => act(b, "changes/reviewed", { until:changed[changed.length - 1].changedAt })) : null,
+    b.verification !== "verified" ? btn("Approve", changed ? "" : "pri", () => act(b, "approve")) : null,
+    b.verification !== "rejected" ? btn("Reject", "danger", () => startAsk(b, "reject")) : null,
+    b.verification !== "pending" ? btn("Back to pending", "", () => startAsk(b, "pending")) : null);
+}
+
+// ---------- New businesses (Screener) ----------
+function newSection() {
+  const c = S.pend ? S.pend.counts.pending : null;
+  const box = el("section", { class:"sec", "aria-labelledby":"h-new" },
+    secHead("New businesses", c, el("span", { class:"q", text:"Put these on the map?" }), "h-new"));
+  if (S.loading) return box.append(quiet("Loading…")), box;
+  if (!S.pend) return box;
+  const items = S.pend.items;
+  if (items.length === 0) return box.append(quiet("Nothing to review.")), box;
+  S.cur = Math.min(S.cur, items.length - 1);
+  box.append(...parts([el("ul", { class:"rows" }, ...items.map((b, i) => newRow(b, i))),
+    pager(S.pPage, S.pend.hasMore, (p) => { S.pPage = p; S.cur = 0; reload(["queue"]); })]));
+  return box;
+}
+function newRow(b, i) {
+  const open = S.open === b.id;
+  const ask = asking(b);
+  const meta = el("div", { class:"meta" }, ownerOf(b) + " · " + (CATEGORY[b.category] || b.category) + " · " + area(b) + " · ", when(b.createdAt));
+  const acts = ask ? el("div", { class:"acts" }) : el("div", { class:"acts" },
+    btn("Approve", "pri", (e) => { e.stopPropagation(); S.cur = i; act(b, "approve"); }, "1"),
+    btn("Reject", "", (e) => { e.stopPropagation(); S.cur = i; startAsk(b, "reject"); }, "2"));
+  return el("li", { class:"item" + (i === S.cur ? " cur" : "") + (open ? " open" : ""), "data-id":b.id, "data-i":String(i),
+      tabindex:i === S.cur ? "0" : "-1", onfocus:() => { if (S.cur !== i) { S.cur = i; markCur(); } } },
+    el("div", { class:"line" },
+      el("span", { class:"mark", "aria-hidden":"true", text:"→" }),
+      el("div", { class:"main" },
+        el("button", { class:"name", "aria-expanded":String(open), text:b.name, onclick:() => { S.cur = i; toggle(b.id); } }),
+        meta),
+      acts),
+    ask || open ? el("div", { class:"more" }, ask ? el("div", { class:"do" }, ask) : null, open ? detail(b, null) : null) : null);
+}
+/** Move the arrow without rebuilding the list (keeps focus and iframes). */
+function markCur() {
+  for (const li of document.querySelectorAll("#s-new .item")) {
+    const on = Number(li.dataset.i) === S.cur;
+    li.classList.toggle("cur", on); li.tabIndex = on ? 0 : -1;
   }
-  const row = el("div", { class:"row" });
-  if (changes.length) row.append(el("button", { class:"btn go", text:"Looks fine", disabled:S.busy,
-    onclick:() => act(b, "changes/reviewed", { until:changes[changes.length - 1].changedAt }) }));
-  if (b.verification !== "verified") row.append(el("button", { class:"btn go", text:"Approve", disabled:S.busy, onclick:() => act(b, "approve") }));
-  if (b.verification !== "rejected") row.append(el("button", { class:"btn bad", text:"Reject", disabled:S.busy,
-    onclick:() => { S.ask = { kind:"reject", note:"", err:"" }; renderDrawer(); } }));
-  if (b.verification !== "pending") row.append(el("button", { class:"btn", text:"Back to pending", disabled:S.busy,
-    onclick:() => { S.ask = { kind:"pending" }; renderDrawer(); } }));
-  return row;
+}
+
+// ---------- Changed since approval (diff) ----------
+function changedSection() {
+  const c = S.pend ? S.pend.counts.changed : null;
+  const box = el("section", { class:"sec", "aria-labelledby":"h-chg" },
+    secHead("Changed since approval", c, el("span", { class:"q", text:"Still right?" }), "h-chg"));
+  if (S.loading) return box.append(quiet("Loading…")), box;
+  if (!S.pend) return box;
+  const items = S.pend.changed;
+  if (items.length === 0) return box.append(quiet("No changes to check.")), box;
+  box.append(el("ul", { class:"rows" }, ...items.map(changedRow)));
+  return box;
+}
+function changedRow(b) {
+  const open = S.open === b.id;
+  const fields = [...new Set(b.changes.map((c) => FIELD[c.field] || c.field))].map((f) => f.toLowerCase());
+  const last = b.changes[b.changes.length - 1].changedAt;
+  return el("li", { class:"item" + (open ? " open" : ""), "data-id":b.id, tabindex:"-1" },
+    el("div", { class:"line" },
+      el("span", { class:"mark", "aria-hidden":"true", text:"→" }),
+      el("div", { class:"main" },
+        el("button", { class:"name", "aria-expanded":String(open), text:b.name, onclick:() => toggle(b.id) }),
+        el("div", { class:"meta" }, "Changed " + fields.join(", ") + " · " + ownerOf(b) + " · ", when(last))),
+      el("span", { class:"right num", text:b.changes.length + (b.changes.length === 1 ? " change" : " changes") })),
+    open ? el("div", { class:"more" }, diffView(b), decisions(b, b.changes)) : null);
+}
+
+/** Word-level diff: [[token, changed]] for each side; whitespace joins changed runs. */
+function wordDiff(a, b) {
+  const A = a.split(/(\\s+)/).filter((t) => t !== ""), B = b.split(/(\\s+)/).filter((t) => t !== "");
+  const n = A.length, m = B.length;
+  const L = Array.from({ length:n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+    L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const keepA = new Array(n).fill(false), keepB = new Array(m).fill(false);
+  for (let i = 0, j = 0; i < n && j < m;) {
+    if (A[i] === B[j]) { keepA[i] = true; keepB[j] = true; i++; j++; }
+    else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++;
+  }
+  const mark = (T, keep) => T.map((t, i) => {
+    if (/^\\s+$/.test(t)) return [t, !keep[i] && i > 0 && i < T.length - 1 && !keep[i - 1] && !keep[i + 1]];
+    return [t, !keep[i]];
+  });
+  return [mark(A, keepA), mark(B, keepB)];
+}
+function marked(tokens, cls) {
+  const out = el("span", { class:"val" });
+  let run = null;
+  for (const [t, on] of tokens) {
+    if (on) { if (!run) { run = el("span", { class:cls }); out.append(run); } run.append(t); }
+    else { run = null; out.append(t); }
+  }
+  return out;
+}
+function meters(a, b) {
+  const r = Math.PI / 180, R = 6371000;
+  const x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lng - a.lng) * r / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+const distance = (m) => m < 1000 ? Math.round(m) + " m" : (m / 1000).toFixed(m < 10000 ? 1 : 0) + " km";
+
+function diffView(b) {
+  const first = {}, last = {};
+  for (const c of b.changes) { if (!(c.field in first)) first[c.field] = c; last[c.field] = c; }
+  const now = { name:b.name, category:b.category, address:b.address, pin:b.location ? b.location.lat + "," + b.location.lng : null };
+  const show = (f, v) => f === "category" ? (CATEGORY[v] || v || "") : f === "pin" ? pinText(pinOf(v)) : (v || "");
+  const lastAt = b.changes[b.changes.length - 1].changedAt;
+  const head = el("div", { class:"dhead" },
+    el("div", null, el("b", { text:"Approved" }), " " + (b.verifiedAt ? exact(b.verifiedAt) : "") + " by " + (b.verifiedBy || "unknown")),
+    el("div", null, el("b", { text:"Now" }), " changed by " + ownerOf(b) + ", ", el("span", { class:"num", title:exact(lastAt), text:ago(lastAt) })));
+  const grid = el("div", { class:"diff" });
+  for (const f of FIELDS) {
+    const changed = f in first;
+    const oldV = changed ? first[f].oldValue : now[f];
+    const newV = changed ? last[f].newValue : now[f];
+    const lab = (side) => el("span", { class:"lab", text:FIELD[f] + (changed ? " · " + side : "") });
+    if (!changed) {
+      grid.append(el("div", { class:"cell old same" }, lab(), el("span", { class:"val", text:show(f, oldV) || "(empty)" })),
+        el("div", { class:"cell new same" }, lab(), el("span", { class:"val", text:show(f, newV) || "(empty)" })));
+      continue;
+    }
+    if (f === "pin") {
+      // The moved pin: two small maps, old and new, and how far it moved.
+      const a = pinOf(oldV), z = pinOf(newV);
+      const fig = (p, side, cls) => el("div", { class:"cell pin chg " + cls, "aria-label":"Map pin " + side },
+        lab(side),
+        p ? mapPreview(p, true) : el("div", { class:"val", text:"No pin" }),
+        p ? el("div", { class:"cap" }, el("span", { class:cls === "old" ? "del" : "add", text:pinText(p) }),
+          el("a", { href:mapsUrl(p.lat, p.lng), target:"_blank", rel:"noopener noreferrer", text:"Google Maps" })) : null);
+      grid.append(el("div", { class:"pinpair" }, fig(a, "before", "old"), fig(z, "now", "new"),
+        a && z ? el("div", { class:"moved num", text:"Moved " + distance(meters(a, z)) }) : null));
+      continue;
+    }
+    let oldEl, newEl;
+    if (f === "address" || f === "name") {
+      const [o, n] = wordDiff(oldV || "", newV || "");
+      oldEl = oldV ? marked(o, "del") : el("span", { class:"val", text:"(empty)" });
+      newEl = newV ? marked(n, "add") : el("span", { class:"val", text:"(empty)" });
+    } else {
+      oldEl = el("span", { class:"val" }, el("span", { class:"del", text:show(f, oldV) || "(empty)" }));
+      newEl = el("span", { class:"val" }, el("span", { class:"add", text:show(f, newV) || "(empty)" }));
+    }
+    grid.append(el("div", { class:"cell old chg", "aria-label":FIELD[f] + " before" }, lab("before"), oldEl),
+      el("div", { class:"cell new chg", "aria-label":FIELD[f] + " now" }, lab("now"), newEl));
+  }
+  return el("div", { class:"diff-wrap" }, head, grid);
+}
+
+// ---------- Waitlist ----------
+function waitSection() {
+  const t = S.wait ? S.wait.totals.all : null;
+  const box = el("section", { class:"sec", id:"s-wait-sec", "aria-labelledby":"h-wait" },
+    secHead("Waitlist", t, S.wait && S.wait.totals.all ? el("button", { class:"link tool", text:"Download CSV", onclick:downloadCsv }) : null, "h-wait"));
+  if (S.loading) return box.append(quiet("Loading…")), box;
+  if (!S.wait) return box;
+  if (S.wait.items.length === 0) return box.append(quiet("No one on the waitlist yet.")), box;
+  box.append(el("ul", { class:"rows" }, ...S.wait.items.map((s) => el("li", { class:"item" },
+    el("div", { class:"line" },
+      el("span", { class:"mark" }),
+      el("div", { class:"main" },
+        el("div", { class:"name", text:s.email }),
+        el("div", { class:"meta", text:(s.isBusiness ? "Business" + (s.businessName ? " · " + s.businessName : "") + (s.businessType ? " · " + s.businessType : "") : "Person")
+          + (s.city ? " · " + s.city : "") + (s.whatsapp ? " · WhatsApp " + s.whatsapp : "") })),
+      el("span", { class:"right num", title:exact(s.createdAt), text:day(s.createdAt) }))))));
+  const more = pager(S.wPage, S.wait.hasMore, (p) => { S.wPage = p; reload(["wait"]); });
+  if (more) box.append(more);
+  return box;
+}
+
+// ---------- All businesses (folded) ----------
+function allSection() {
+  const c = S.pend ? S.pend.counts.verified + S.pend.counts.rejected : null;
+  const fold = el("button", { class:"fold", "aria-expanded":String(S.allOpen), "aria-controls":"all-body", onclick:toggleAll },
+    el("span", { class:"chev", "aria-hidden":"true", text:"›" }),
+    el("h2", { id:"h-all" }, el("span", { text:"All businesses" }), c === null ? null : el("span", { class:"n num", text:String(c) })));
+  const box = el("section", { class:"sec", "aria-labelledby":"h-all" },
+    el("div", { class:"sec-h" }, fold, el("span", { class:"q", text:"Approved and rejected" })));
+  if (!S.allOpen) return box;
+  const body = el("div", { id:"all-body" });
+  box.append(body);
+  if (!S.done) { body.append(quiet("Loading…")); return box; }
+  if (S.done.items.length === 0) { body.append(quiet("No decisions yet.")); return box; }
+  body.append(el("div", { class:"search" }, el("input", { type:"search", placeholder:"Search name, owner or area",
+    "aria-label":"Search all businesses", value:S.q, oninput:(e) => { S.q = e.target.value; paintAllRows(); } })),
+    el("div", { id:"all-rows" }));
+  return box;
+}
+function paintAllRows() {
+  const box = $("#all-rows");
+  if (!box || !S.done) return;
+  const q = S.q.trim().toLowerCase();
+  const rows = S.done.items.filter((b) => !q || [b.name, b.address, b.ownerName, b.ownerEmail, b.ownerPhone,
+    CATEGORY[b.category]].join(" ").toLowerCase().includes(q));
+  box.replaceChildren(...parts([rows.length === 0 ? quiet("Nothing on this page matches “" + S.q.trim() + "”.")
+    : el("ul", { class:"rows" }, ...rows.map(doneRow)),
+    pager(S.dPage, S.done.hasMore, (p) => { S.dPage = p; reload(["done"]); })]));
+}
+function doneRow(b) {
+  const open = S.open === b.id;
+  const meta = el("div", { class:"meta" }, dot(b.verification), STATE[b.verification],
+    b.verification === "rejected" && b.verificationNote ? el("span", { class:"reason", text:": " + b.verificationNote }) : null,
+    " · " + ownerOf(b) + " · " + (CATEGORY[b.category] || b.category) + " · " + area(b));
+  return el("li", { class:"item" + (open ? " open" : ""), "data-id":b.id, tabindex:"-1" },
+    el("div", { class:"line" },
+      el("span", { class:"mark", "aria-hidden":"true", text:"→" }),
+      el("div", { class:"main" },
+        el("button", { class:"name", "aria-expanded":String(open), text:b.name, onclick:() => toggle(b.id) }), meta),
+      el("span", { class:"right num", title:b.verifiedAt ? exact(b.verifiedAt) : "", text:b.verifiedAt ? ago(b.verifiedAt) : "" })),
+    open ? el("div", { class:"more" }, detail(b, decisions(b, null))) : null);
+}
+async function toggleAll() {
+  S.allOpen = !S.allOpen;
+  if (!S.allOpen) { S.q = ""; paint(); return; }
+  paint();
+  await reload(["done"]);
+}
+
+// ---------- Painting ----------
+function paint() {
+  const out = $("#content");
+  const focusId = document.activeElement && document.activeElement.closest ? (document.activeElement.closest(".item") || {}).dataset : null;
+  const err = S.error ? el("div", { class:"err-line", role:"alert" }, el("span", { text:S.error }),
+    el("button", { class:"link", text:"Retry", onclick:() => reload() })) : null;
+  out.replaceChildren(...parts([
+    el("h1", { text:"Review" }),
+    el("p", { class:"lead", text:"New businesses stay off the map until you approve them." }),
+    err, el("div", { id:"s-new" }, newSection()), changedSection(), waitSection(), allSection()]));
+  paintAllRows();
+  if (S.ask && S.ask.focus) {
+    S.ask.focus = false;
+    const t = S.ask.kind === "reject" ? $("#reason") : $("#yes");
+    if (t) t.focus();
+  } else if (focusId && focusId.id) {
+    const row = document.querySelector('[data-id="' + CSS.escape(focusId.id) + '"]');
+    if (row) row.focus({ preventScroll:true });
+  }
 }
 
 const DONE = { approve:"Approved", reject:"Rejected", pending:"Moved back to pending", "changes/reviewed":"Changes checked" };
@@ -651,45 +739,58 @@ const VERB = { approve:"approve", reject:"reject", pending:"move back to pending
 
 async function act(b, action, body) {
   if (S.busy) return;
-  S.busy = true; renderDrawer();
+  S.busy = true; paint();
   try {
-    const fresh = await api("/businesses/" + encodeURIComponent(b.id) + "/" + action, body || {});
+    await api("/businesses/" + encodeURIComponent(b.id) + "/" + action, body || {});
     S.ask = null;
-    S.open = { ...fresh, changes:[] };
+    if (action === "changes/reviewed" || (S.pend && S.pend.items.some((x) => x.id === b.id))) S.open = null;
     toast(DONE[action] + ": " + b.name, true);
   } catch (e) {
     S.busy = false;
     if (e instanceof NotAdmin) return notAdmin();
-    if (S.ask) S.ask.err = e.message;
+    if (S.ask) { S.ask.err = e.message; S.ask.focus = true; }
     toast("Could not " + VERB[action] + " " + b.name + ": " + e.message, false);
-    renderDrawer();
+    paint();
     return;
   }
   S.busy = false;
-  await loadBusinesses();
+  await reload(["queue", "done"]);
+  const row = document.querySelector('#s-new .item[data-i="' + S.cur + '"]');
+  if (row && !S.ask) row.focus({ preventScroll:true });
 }
+
+// ---------- Keys (Screener: j/k move, 1 approve, 2 reject, Enter/o details) ----------
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    if (!menu.hidden) { setMenu(false); avatar.focus(); return; }
+    if (S.ask) { cancelAsk(); return; }
+    if (S.open) { const id = S.open; S.open = null; paint(); const r = document.querySelector('[data-id="' + CSS.escape(id) + '"]'); if (r) r.focus(); }
+    return;
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey || !$("#app") || $("#app").hidden) return;
+  const t = e.target;
+  if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+  const items = S.pend ? S.pend.items : [];
+  if (!items.length || S.busy) return;
+  const b = items[S.cur];
+  const move = (d) => {
+    S.cur = Math.max(0, Math.min(items.length - 1, S.cur + d));
+    markCur();
+    const row = document.querySelector('#s-new .item[data-i="' + S.cur + '"]');
+    if (row) { row.focus(); row.scrollIntoView({ block:"nearest" }); }
+  };
+  if (e.key === "j" || e.key === "ArrowDown" && t && t.closest && t.closest("#s-new")) { e.preventDefault(); move(1); }
+  else if (e.key === "k" || e.key === "ArrowUp" && t && t.closest && t.closest("#s-new")) { e.preventDefault(); move(-1); }
+  else if (e.key === "1" && !S.ask) { e.preventDefault(); act(b, "approve"); }
+  else if (e.key === "2" && !S.ask) { e.preventDefault(); startAsk(b, "reject"); }
+  else if ((e.key === "o" || (e.key === "Enter" && t && t.classList && t.classList.contains("item"))) && !S.ask) { e.preventDefault(); toggle(b.id); }
+});
 
 // ---------- Account menu ----------
 const menu = $("#menu"), avatar = $("#avatar");
 function setMenu(open) { menu.hidden = !open; avatar.setAttribute("aria-expanded", String(open)); if (open) $("#signout").focus(); }
 avatar.addEventListener("click", (e) => { e.stopPropagation(); setMenu(menu.hidden); });
 document.addEventListener("click", (e) => { if (!menu.hidden && !menu.contains(e.target)) setMenu(false); });
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Tab" && S.open) {
-    // Keep keyboard focus inside the open drawer (it is a modal dialog).
-    const f = [...$("#drawer").querySelectorAll("button, a[href], textarea, iframe")].filter((n) => !n.disabled);
-    if (!f.length) return;
-    const first = f[0], last = f[f.length - 1];
-    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    else if (!$("#drawer").contains(document.activeElement)) { e.preventDefault(); first.focus(); }
-    return;
-  }
-  if (e.key !== "Escape") return;
-  if (!menu.hidden) { setMenu(false); avatar.focus(); } else if (S.open) closeDrawer();
-});
-$("#scrim").addEventListener("click", () => closeDrawer());
-for (const b of document.querySelectorAll(".views button")) b.addEventListener("click", () => go(b.dataset.view, b.dataset.view === "businesses" ? S.filter : "all"));
 
 // ---------- Sign-in ----------
 const QUIET = new Set(["auth/popup-closed-by-user", "auth/cancelled-popup-request", "auth/user-cancelled"]);
@@ -713,13 +814,15 @@ onAuthStateChanged(auth, (user) => {
   $("#gate").hidden = !!user;
   $("#app").hidden = !user;
   $("#account").hidden = !user;
-  $("#views").hidden = !user;
+  $("#keys").hidden = !user;
   const email = user ? (user.email || "") : "";
   $("#who").textContent = email;
   avatar.textContent = (email[0] || "?").toUpperCase();
   avatar.setAttribute("aria-label", "Account " + email);
-  if (user) { S.biz = null; S.signups = null; go("businesses", "pending"); loadSignups(); }
-  else { $("#content").replaceChildren(); closeDrawer(false); $("#signin-error").textContent = notice; }
+  if (user) {
+    Object.assign(S, { pend:null, done:null, wait:null, pPage:0, dPage:0, wPage:0, loading:true, open:null, ask:null, cur:0 });
+    paint(); reload();
+  } else { $("#content").replaceChildren(); $("#signin-error").textContent = notice; }
 });
 `;
 
@@ -738,6 +841,7 @@ function head(nonce: string): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
 <title>QPeer admin</title>
 <link rel="icon" href="${ADMIN_ICON}">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -765,10 +869,7 @@ export function adminPage(nonce: string, cfg: AdminWebConfig | null): string {
 <body>
 <header class="top"><div class="top-in">
 ${BRAND}
-<nav id="views" class="views" aria-label="Views" hidden>
-<button data-view="businesses" aria-current="page">Businesses</button>
-<button data-view="signups">Sign-ups</button>
-</nav>
+<div id="keys" class="keys" aria-hidden="true" hidden><kbd>j</kbd><kbd>k</kbd><span>move</span><kbd>1</kbd><span>approve</span><kbd>2</kbd><span>reject</span></div>
 <div id="account" class="account" hidden>
 <button id="avatar" class="avatar" aria-haspopup="menu" aria-expanded="false" aria-controls="menu"></button>
 <div id="menu" class="menu" role="menu" hidden><div id="who" class="email"></div><button id="signout" role="menuitem">Sign out</button></div>
@@ -778,13 +879,11 @@ ${BRAND}
 <img src="${ADMIN_ICON}" alt="">
 <h1>QPeer admin</h1>
 <p>Sign in with an admin Google account.</p>
-<button id="signin" class="btn ink google">Sign in with Google</button>
+<button id="signin" class="btn pri google">Sign in with Google</button>
 <p id="signin-error" class="err" role="alert"></p>
 </section>
 <div id="app" hidden>
 <main class="wrap" id="content"></main>
-<div id="scrim" class="scrim" hidden></div>
-<aside id="drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="d-title" hidden></aside>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </div>
 <script type="application/json" id="cfg">${scriptJson(cfg)}</script>

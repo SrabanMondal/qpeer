@@ -624,6 +624,15 @@ describe("Admin page (/admin, Google sign-in through Firebase)", () => {
     );
     expect(rejectedOnly.items.map((i) => i.id)).toContain(b.biz.id);
     expect(rejectedOnly.counts).toEqual(list.counts);
+    const decided = await expectOk(
+      await asAdmin("GET", "/admin/api/businesses?status=decided", jwt),
+      200,
+      AdminBusinessesResponse,
+    );
+    const decidedIds = decided.items.map((i) => i.id);
+    expect(decidedIds).toEqual(expect.arrayContaining([a.biz.id, b.biz.id]));
+    expect(decidedIds).not.toContain(c.biz.id);
+    expect(decided.items.every((i) => i.verification !== "pending")).toBe(true);
     await expectError(
       await asAdmin("GET", "/admin/api/businesses?status=nope", jwt),
       400,

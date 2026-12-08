@@ -19,9 +19,12 @@ const PageQuery = z.object({
   page: z.coerce.number().int().min(0).max(10_000).default(0),
 });
 
-/** The businesses list may keep one approval state (`status`). */
+/**
+ * The businesses list may keep one approval state (`status`), or `decided`
+ * (approved and rejected: the page's folded "All businesses" section).
+ */
 const BusinessesQuery = PageQuery.extend({
-  status: z.enum(["pending", "verified", "rejected"]).optional(),
+  status: z.enum(["pending", "verified", "rejected", "decided"]).optional(),
 });
 
 /** A bare host name (optionally with a port), safe to put in the CSP. */
