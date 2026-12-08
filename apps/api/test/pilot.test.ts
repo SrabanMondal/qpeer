@@ -399,8 +399,14 @@ describe("Admin page (/admin, Google sign-in through Firebase)", () => {
       `script-src 'self' 'nonce-${nonce}' https://www.gstatic.com https://apis.google.com;`,
     );
     expect(csp).toContain(
-      `frame-src https://${TEST_PROJECT_ID}.firebaseapp.com;`,
+      `frame-src https://${TEST_PROJECT_ID}.firebaseapp.com https://www.openstreetmap.org;`,
     );
+    expect(csp).toContain(
+      `style-src 'nonce-${nonce}' https://fonts.googleapis.com; font-src https://fonts.gstatic.com;`,
+    );
+    expect(csp).toContain("img-src 'self' data:;");
+    // No inline style attributes (the CSP would block them).
+    expect(html).not.toMatch(/style="|style:"/);
     expect(csp).toContain(
       "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com;",
     );
@@ -608,6 +614,21 @@ describe("Admin page (/admin, Google sign-in through Firebase)", () => {
     });
     expect(list.counts.rejected).toBeGreaterThanOrEqual(1);
     expect(list.page).toBe(0);
+    const rejectedOnly = await expectOk(
+      await asAdmin("GET", "/admin/api/businesses?status=rejected", jwt),
+      200,
+      AdminBusinessesResponse,
+    );
+    expect(rejectedOnly.items.map((i) => i.verification)).toEqual(
+      rejectedOnly.items.map(() => "rejected"),
+    );
+    expect(rejectedOnly.items.map((i) => i.id)).toContain(b.biz.id);
+    expect(rejectedOnly.counts).toEqual(list.counts);
+    await expectError(
+      await asAdmin("GET", "/admin/api/businesses?status=nope", jwt),
+      400,
+      "invalid_input",
+    );
   });
 
   it("approve, reject (reason required) and back to pending record the admin; owner sees it", async () => {

@@ -66,20 +66,29 @@ function toAdminBusiness(r: BusinessRow): AdminBusiness {
   };
 }
 
-/** Pending first, then rejected, then verified; newest first in each. */
+/**
+ * Pending first, then rejected, then verified; newest first in each.
+ * `status` keeps one state only.
+ */
 export async function listBusinesses(
   d1: D1Database,
   page: number,
+  status?: BusinessVerification,
 ): Promise<AdminBusinessesResponse> {
+  const where = status ? "WHERE b.verification = ?3" : "";
   const [list, counts] = await d1.batch([
     d1
       .prepare(
-        `${BUSINESS_SELECT}
+        `${BUSINESS_SELECT} ${where}
          ORDER BY CASE b.verification WHEN 'pending' THEN 0 WHEN 'rejected' THEN 1 ELSE 2 END,
                   b.created_at DESC, b.id
          LIMIT ?1 OFFSET ?2`,
       )
-      .bind(ADMIN_PAGE_SIZE + 1, page * ADMIN_PAGE_SIZE),
+      .bind(
+        ADMIN_PAGE_SIZE + 1,
+        page * ADMIN_PAGE_SIZE,
+        ...(status ? [status] : []),
+      ),
     d1.prepare(
       "SELECT verification, COUNT(*) AS n FROM businesses GROUP BY verification",
     ),

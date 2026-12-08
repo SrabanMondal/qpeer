@@ -7,11 +7,21 @@ import { AppError } from "../../lib/errors";
 import { parseBody, parseQuery } from "../../lib/validate";
 import { requireAdmin } from "../../middleware/admin-auth";
 import type { KeySource } from "../../middleware/auth";
-import { type AdminWebConfig, adminPage } from "./page";
+import {
+  type AdminWebConfig,
+  adminPage,
+  FONT_CSS_ORIGIN,
+  MAP_EMBED_ORIGIN,
+} from "./page";
 import * as service from "./service";
 
 const PageQuery = z.object({
   page: z.coerce.number().int().min(0).max(10_000).default(0),
+});
+
+/** The businesses list may keep one approval state (`status`). */
+const BusinessesQuery = PageQuery.extend({
+  status: z.enum(["pending", "verified", "rejected"]).optional(),
 });
 
 /** A bare host name (optionally with a port), safe to put in the CSP. */
@@ -53,18 +63,21 @@ export function adminWebConfig(
  * frames `https://<authDomain>/__/auth/iframe`. The sign-in window itself is
  * a popup (or a redirect), so accounts.google.com is never framed. Token
  * calls go to identitytoolkit, securetoken and www.googleapis.com.
+ * Fonts (Mukta, Fraunces) come from Google Fonts; the app icon is a data
+ * URI; a business's pin shows in an OpenStreetMap embed (no key needed).
  */
 function pageCsp(nonce: string, cfg: AdminWebConfig | null): string {
+  const fonts = `style-src 'nonce-${nonce}' ${FONT_CSS_ORIGIN}; font-src https://fonts.gstatic.com`;
   if (!cfg) {
-    return `default-src 'none'; style-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+    return `default-src 'none'; ${fonts}; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
   }
   return [
     "default-src 'none'",
     `script-src 'self' 'nonce-${nonce}' https://www.gstatic.com https://apis.google.com`,
-    `style-src 'nonce-${nonce}'`,
+    fonts,
     "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com",
-    `frame-src https://${cfg.authDomain}`,
-    "img-src 'self'",
+    `frame-src https://${cfg.authDomain} ${MAP_EMBED_ORIGIN}`,
+    "img-src 'self' data:",
     "base-uri 'none'",
     "form-action 'none'",
     "frame-ancestors 'none'",
@@ -114,8 +127,8 @@ export function adminRoutes(opts: { firebaseKeys?: KeySource } = {}) {
     .get("/", servePage)
     .use("/api/*", requireAdmin({ firebaseKeys: opts.firebaseKeys }))
     .get("/api/businesses", async (c) => {
-      const q = parseQuery(c, PageQuery);
-      return c.json(await service.listBusinesses(c.env.DB, q.page));
+      const q = parseQuery(c, BusinessesQuery);
+      return c.json(await service.listBusinesses(c.env.DB, q.page, q.status));
     })
     .post("/api/businesses/:id/approve", sameOriginJson, async (c) =>
       c.json(
