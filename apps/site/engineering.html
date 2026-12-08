@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>How QPeer is built</title>
+  <meta name="description" content="QPeer's architecture: a real-time queue system on Cloudflare's edge, with one single-threaded owner per queue.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="/favicon.png" type="image/png">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&amp;family=Mukta:wght@400;600;800&amp;display=swap">
+  <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/eng.css">
+</head>
+<body class="eng">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/" aria-label="QPeer home">
+        <img src="/assets/icon-192.png" alt="" width="36" height="36">
+        QPeer
+      </a>
+      <nav class="eng-nav" aria-label="Site">
+        <a href="/">The product</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- 1. Hero -->
+    <section class="eng-hero" aria-labelledby="eng-title">
+      <div class="wrap">
+        <p class="overline">How it's built</p>
+        <h1 id="eng-title">A real-time queue system on Cloudflare's edge, <span class="dim">with one single&#8209;threaded owner per queue.</span></h1>
+        <ul class="eng-facts">
+          <li><b>1</b> Durable Object per queue</li>
+          <li><b>0</b> locks</li>
+          <li><b>300</b> simulated customers, every invariant held</li>
+          <li><b>0</b> customer locations stored</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 2. Architecture -->
+    <section class="eng-sec" id="architecture" aria-labelledby="arch-title">
+      <div class="wrap">
+        <p class="overline"><span class="eng-num">01</span>Architecture</p>
+        <h2 id="arch-title">Stateless at the edge. One writer per queue.</h2>
+
+        <figure class="dg-fig">
+          <svg class="dg dg--wide" viewBox="0 0 1040 560" role="img" aria-labelledby="arch-w-t">
+            <title id="arch-w-t">The Android app and the admin page call the Worker over HTTPS and WebSockets. Inside Cloudflare's edge, the Worker (Hono: auth, validation, routing, cron) talks to Firebase Auth and Razorpay, calls one QueueDO per queue, and reads D1. Each QueueDO holds order, timers, sockets and an outbox; the outbox writes to D1 and sends alerts through Expo push and FCM to phones.</title>
+            <defs>
+              <marker id="ah-aw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="head" d="M0 1 L10 5 L0 9 z"/></marker>
+              <marker id="ah-aw-s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="head head--soft" d="M0 1 L10 5 L0 9 z"/></marker>
+            </defs>
+
+            <!-- Cloudflare edge -->
+            <rect class="edge" x="250" y="90" width="620" height="450" rx="18"/>
+            <text class="l end" x="850" y="118">Cloudflare edge</text>
+
+            <!-- Outside services, above -->
+            <rect class="box box--ext" x="270" y="1" width="126" height="52" rx="10"/>
+            <text class="t t--ext mid" x="333" y="32">Firebase Auth</text>
+            <rect class="box box--ext" x="414" y="1" width="106" height="52" rx="10"/>
+            <text class="t t--ext mid" x="467" y="32">Razorpay</text>
+            <line class="ln ln--soft" x1="333" y1="55" x2="333" y2="204" marker-start="url(#ah-aw-s)" marker-end="url(#ah-aw-s)"/>
+            <line class="ln ln--soft" x1="467" y1="55" x2="467" y2="204" marker-start="url(#ah-aw-s)" marker-end="url(#ah-aw-s)"/>
+
+            <!-- Clients -->
+            <rect class="box" x="1" y="214" width="149" height="60" rx="10"/>
+            <text class="t" x="20" y="240">Android app</text>
+            <text class="s" x="20" y="261">Expo</text>
+            <rect class="box" x="1" y="298" width="149" height="60" rx="10"/>
+            <text class="t" x="20" y="324">Admin page</text>
+            <text class="s" x="20" y="345">browser</text>
+            <line class="ln" x1="150" y1="244" x2="278" y2="244" marker-end="url(#ah-aw)"/>
+            <text class="s mid" x="200" y="234">HTTPS · WSS</text>
+            <line class="ln" x1="150" y1="328" x2="278" y2="328" marker-end="url(#ah-aw)"/>
+            <text class="s mid" x="200" y="318">HTTPS</text>
+
+            <!-- Worker -->
+            <rect class="box" x="280" y="206" width="230" height="160" rx="12"/>
+            <text class="t" x="300" y="240">Worker</text>
+            <text class="s" x="300" y="262">Hono</text>
+            <line class="rule" x1="300" y1="282" x2="490" y2="282"/>
+            <text class="d" x="300" y="312">auth · validation</text>
+            <text class="d" x="300" y="336">routing · cron</text>
+
+            <!-- QueueDO, one per queue -->
+            <rect class="box box--back" x="616" y="190" width="230" height="160" rx="12"/>
+            <rect class="box box--back" x="608" y="198" width="230" height="160" rx="12"/>
+            <rect class="box" x="600" y="206" width="230" height="160" rx="12"/>
+            <text class="t" x="620" y="240">QueueDO</text>
+            <text class="s" x="620" y="262">one per queue</text>
+            <line class="rule" x1="620" y1="282" x2="810" y2="282"/>
+            <text class="d" x="620" y="312">order · timers</text>
+            <text class="d" x="620" y="336">sockets · outbox</text>
+            <line class="ln" x1="510" y1="286" x2="598" y2="286" marker-end="url(#ah-aw)"/>
+            <text class="s mid" x="555" y="276">RPC · WS</text>
+
+            <!-- D1 -->
+            <rect class="box" x="280" y="426" width="230" height="84" rx="12"/>
+            <text class="t" x="300" y="458">D1</text>
+            <text class="s end" x="490" y="458">SQLite · Drizzle</text>
+            <line class="rule" x1="300" y1="472" x2="490" y2="472"/>
+            <text class="d" x="300" y="496">records · map · ledger</text>
+            <line class="ln" x1="395" y1="366" x2="395" y2="424" marker-end="url(#ah-aw)"/>
+            <path class="ln" d="M715 366 V468 H512" marker-end="url(#ah-aw)"/>
+            <text class="s mid" x="613" y="458">outbox</text>
+
+            <!-- Alerts, out of the edge -->
+            <line class="ln" x1="846" y1="286" x2="908" y2="286" marker-end="url(#ah-aw)"/>
+            <rect class="box box--ext" x="910" y="256" width="129" height="60" rx="10"/>
+            <text class="t t--ext" x="928" y="292">Expo push</text>
+            <line class="ln ln--soft" x1="975" y1="316" x2="975" y2="374" marker-end="url(#ah-aw-s)"/>
+            <rect class="box box--ext" x="910" y="376" width="129" height="60" rx="10"/>
+            <text class="t t--ext" x="928" y="412">FCM</text>
+            <line class="ln ln--soft" x1="975" y1="436" x2="975" y2="470" marker-end="url(#ah-aw-s)"/>
+            <text class="s mid" x="975" y="492">phones</text>
+          </svg>
+
+          <svg class="dg dg--narrow" viewBox="0 0 360 584" role="img" aria-labelledby="arch-n-t">
+            <title id="arch-n-t">The Android app and the admin page call the Worker. Inside Cloudflare's edge, the Worker (Hono: auth, validation, routing, cron; talks to Firebase Auth and Razorpay) calls one QueueDO per queue and reads D1. Each QueueDO holds order, timers, sockets and an outbox, which writes to D1 and sends alerts through Expo push and FCM.</title>
+            <defs>
+              <marker id="ah-an" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="head" d="M0 1 L10 5 L0 9 z"/></marker>
+            </defs>
+
+            <rect class="box" x="34" y="1" width="138" height="52" rx="10"/>
+            <text class="t mid" x="103" y="33">Android app</text>
+            <rect class="box" x="188" y="1" width="138" height="52" rx="10"/>
+            <text class="t mid" x="257" y="33">Admin page</text>
+            <line class="ln" x1="103" y1="53" x2="103" y2="128" marker-end="url(#ah-an)"/>
+            <line class="ln" x1="257" y1="53" x2="257" y2="128" marker-end="url(#ah-an)"/>
+            <text class="s mid" x="180" y="86">HTTPS · WSS</text>
+
+            <rect class="edge" x="6" y="108" width="348" height="470" rx="16"/>
+            <text class="l end" x="342" y="566">Cloudflare edge</text>
+
+            <rect class="box" x="34" y="130" width="292" height="108" rx="12"/>
+            <text class="t" x="52" y="158">Worker</text>
+            <text class="s end" x="308" y="158">Hono</text>
+            <line class="rule" x1="52" y1="172" x2="308" y2="172"/>
+            <text class="d" x="52" y="196">auth · validation · routing · cron</text>
+            <text class="s" x="52" y="220">↔ Firebase Auth · Razorpay</text>
+
+            <line class="ln" x1="180" y1="238" x2="180" y2="286" marker-end="url(#ah-an)"/>
+            <text class="s" x="192" y="268">RPC · WS</text>
+
+            <rect class="box box--back" x="46" y="300" width="292" height="108" rx="12"/>
+            <rect class="box box--back" x="40" y="294" width="292" height="108" rx="12"/>
+            <rect class="box" x="34" y="288" width="292" height="108" rx="12"/>
+            <text class="t" x="52" y="316">QueueDO</text>
+            <text class="s end" x="308" y="316">one per queue</text>
+            <line class="rule" x1="52" y1="330" x2="308" y2="330"/>
+            <text class="d" x="52" y="354">order · timers · sockets · outbox</text>
+            <text class="s" x="52" y="378">→ Expo push → FCM → phones</text>
+
+            <line class="ln" x1="180" y1="408" x2="180" y2="456" marker-end="url(#ah-an)"/>
+            <text class="s" x="192" y="438">outbox</text>
+
+            <rect class="box" x="34" y="458" width="292" height="84" rx="12"/>
+            <text class="t" x="52" y="486">D1</text>
+            <text class="s end" x="308" y="486">SQLite · Drizzle</text>
+            <line class="rule" x1="52" y1="500" x2="308" y2="500"/>
+            <text class="d" x="52" y="524">records · map · ledger</text>
+            <path class="ln" d="M34 184 H20 V500 H32" marker-end="url(#ah-an)"/>
+          </svg>
+        </figure>
+
+        <p class="eng-p">The <b>Worker</b> is stateless: it checks who is calling and what they sent, then routes. Each queue's live state has <b>one owner</b>, its Durable Object, which handles one request at a time, so numbering and order need no locks. <b>D1</b> keeps the durable copy, written through the outbox.</p>
+        <p class="eng-p">Adding queues adds Durable Objects, not contention.</p>
+      </div>
+    </section>
+
+    <!-- 3. One write, end to end -->
+    <section class="eng-sec" id="write" aria-labelledby="write-title">
+      <div class="wrap">
+        <p class="overline"><span class="eng-num">02</span>One write, end to end</p>
+        <h2 id="write-title">Staff tap Next. Here is everything that happens.</h2>
+
+        <figure class="dg-fig">
+          <svg class="dg dg--wide" viewBox="0 0 1040 372" role="img" aria-labelledby="write-w-t">
+            <title id="write-w-t">The staff app sends Next to the Worker, which verifies the token and checks the staff role. The QueueDO makes the state change and writes its outbox row in one transaction. Then it fans out: a WebSocket broadcast where every view carries its rev, a D1 batch write of upserts guarded by rev, and a push alert sent once per ticket and kind. Failures are retried on the alarm after 5 seconds, 30 seconds, 2 minutes and 10 minutes.</title>
+            <defs>
+              <marker id="ah-ww" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="head" d="M0 1 L10 5 L0 9 z"/></marker>
+              <marker id="ah-ww-s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="head head--soft" d="M0 1 L10 5 L0 9 z"/></marker>
+            </defs>
+
+            <rect class="box" x="1" y="100" width="149" height="100" rx="12"/>
+            <text class="t" x="20" y="140">Staff app</text>
+            <text class="s" x="20" y="164">taps Next</text>
+            <line class="ln" x1="150" y1="150" x2="198" y2="150" marker-end="url(#ah-ww)"/>
+
+            <rect class="box" x="200" y="100" width="200" height="100" rx="12"/>
+            <text class="t" x="220" y="140">Worker</text>
+            <text class="s" x="220" y="164">verifies the token</text>
+            <text class="s" x="220" y="184">checks the staff role</text>
+            <line class="ln" x1="400" y1="150" x2="448" y2="150" marker-end="url(#ah-ww)"/>
+
+            <rect class="box" x="450" y="40" width="240" height="220" rx="12"/>
+            <text class="t" x="470" y="74">QueueDO</text>
+            <text class="s end" x="670" y="74">single writer</text>
+            <rect class="tx" x="470" y="96" width="200" height="140" rx="8"/>
+            <text class="l l--go" x="486" y="122">One transaction</text>
+            <text class="d" x="486" y="160">state change</text>
+            <line class="rule" x1="486" y1="180" x2="654" y2="180"/>
+            <text class="d" x="486" y="210">+ outbox row</text>
+
+            <line class="ln" x1="690" y1="60" x2="768" y2="60" marker-end="url(#ah-ww)"/>
+            <line class="ln" x1="690" y1="150" x2="768" y2="150" marker-end="url(#ah-ww)"/>
+            <line class="ln" x1="690" y1="240" x2="768" y2="240" marker-end="url(#ah-ww)"/>
+
+            <rect class="box" x="770" y="28" width="269" height="64" rx="10"/>
+            <text class="t" x="790" y="56">WebSocket broadcast</text>
+            <text class="s" x="790" y="78">every view carries its rev</text>
+            <rect class="box" x="770" y="118" width="269" height="64" rx="10"/>
+            <text class="t" x="790" y="146">D1 batch write</text>
+            <text class="s" x="790" y="168">upserts guarded by rev</text>
+            <rect class="box" x="770" y="208" width="269" height="64" rx="10"/>
+            <text class="t" x="790" y="236">Push alert</text>
+            <text class="s" x="790" y="258">once per ticket and kind</text>
+
+            <!-- Retries on the alarm -->
+            <path class="ln ln--dash" d="M790 330 H570 V264" marker-end="url(#ah-ww-s)"/>
+            <text class="s mid" x="680" y="320">retried on the alarm</text>
+            <line class="ln ln--soft" x1="800" y1="330" x2="1020" y2="330"/>
+            <circle class="dot" cx="800" cy="330" r="3.5"/>
+            <circle class="dot" cx="870" cy="330" r="3.5"/>
+            <circle class="dot" cx="945" cy="330" r="3.5"/>
+            <circle class="dot" cx="1020" cy="330" r="3.5"/>
+            <text class="m mid" x="800" y="356">5 s</text>
+            <text class="m mid" x="870" y="356">30 s</text>
+            <text class="m mid" x="945" y="356">2 min</text>
+            <text class="m mid" x="1020" y="356">10 min</text>
+          </svg>
+
+          <svg class="dg dg--narrow" viewBox="0 0 360 652" role="img" aria-labelledby="write-n-t">
+            <title id="write-n-t">The staff app sends Next to the Worker, which checks the token and the staff role. The QueueDO makes the state change and writes its outbox row in one transaction, then fans out to a WebSocket broadcast, a D1 batch write and a push alert. Failures are retried on the alarm after 5 seconds, 30 seconds, 2 minutes and 10 minutes.</title>
+            <defs>
+              <marker id="ah-wn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="head" d="M0 1 L10 5 L0 9 z"/></marker>
+            </defs>
+
+            <rect class="box" x="34" y="1" width="292" height="52" rx="10"/>
+            <text class="t" x="52" y="33">Staff app</text>
+            <text class="s end" x="308" y="33">taps Next</text>
+            <line class="ln" x1="180" y1="53" x2="180" y2="82" marker-end="url(#ah-wn)"/>
+
+            <rect class="box" x="34" y="84" width="292" height="52" rx="10"/>
+            <text class="t" x="52" y="116">Worker</text>
+            <text class="s end" x="308" y="116">token · staff role</text>
+            <line class="ln" x1="180" y1="136" x2="180" y2="166" marker-end="url(#ah-wn)"/>
+
+            <rect class="box" x="34" y="168" width="292" height="150" rx="12"/>
+            <text class="t" x="52" y="196">QueueDO</text>
+            <text class="s end" x="308" y="196">single writer</text>
+            <rect class="tx" x="52" y="212" width="256" height="88" rx="8"/>
+            <text class="l l--go" x="68" y="234">One transaction</text>
+            <text class="d" x="68" y="260">state change</text>
+            <text class="d" x="68" y="284">+ outbox row</text>
+
+            <path class="ln" d="M34 300 H20 V540"/>
+            <line class="ln" x1="20" y1="372" x2="32" y2="372" marker-end="url(#ah-wn)"/>
+            <line class="ln" x1="20" y1="456" x2="32" y2="456" marker-end="url(#ah-wn)"/>
+            <line class="ln" x1="20" y1="540" x2="32" y2="540" marker-end="url(#ah-wn)"/>
+
+            <rect class="box" x="34" y="344" width="292" height="56" rx="10"/>
+            <text class="t" x="52" y="368">WebSocket broadcast</text>
+            <text class="s" x="52" y="388">every view carries its rev</text>
+            <rect class="box" x="34" y="428" width="292" height="56" rx="10"/>
+            <text class="t" x="52" y="452">D1 batch write</text>
+            <text class="s" x="52" y="472">upserts guarded by rev</text>
+            <rect class="box" x="34" y="512" width="292" height="56" rx="10"/>
+            <text class="t" x="52" y="536">Push alert</text>
+            <text class="s" x="52" y="556">once per ticket and kind</text>
+
+            <text class="l" x="34" y="604">Retried on the alarm</text>
+            <line class="ln ln--soft" x1="50" y1="620" x2="300" y2="620"/>
+            <circle class="dot" cx="50" cy="620" r="3.5"/>
+            <circle class="dot" cx="133" cy="620" r="3.5"/>
+            <circle class="dot" cx="216" cy="620" r="3.5"/>
+            <circle class="dot" cx="300" cy="620" r="3.5"/>
+            <text class="m mid" x="50" y="644">5 s</text>
+            <text class="m mid" x="133" y="644">30 s</text>
+            <text class="m mid" x="216" y="644">2 min</text>
+            <text class="m mid" x="300" y="644">10 min</text>
+          </svg>
+        </figure>
+
+        <p class="eng-claim">The state change and its outbox row are one write, and every effect is idempotent. A crash at any point loses nothing and sends nothing twice.</p>
+      </div>
+    </section>
+
+    <!-- 4. Hard problems -->
+    <section class="eng-sec" id="problems" aria-labelledby="problems-title">
+      <div class="wrap">
+        <p class="overline"><span class="eng-num">03</span>Hard problems</p>
+        <h2 id="problems-title">Five things that had to be exactly right.</h2>
+
+        <dl class="eng-rows">
+          <div class="eng-row">
+            <dt>Ordering<span>people ahead, exactly</span></dt>
+            <dd>Sort keys leave gaps of 1024, so a skip takes a key between two neighbours instead of renumbering the line. People ahead is an indexed count of waiting tickets with a smaller key: exact after every leave, cancel and skip.</dd>
+            <dd>Why not a Fenwick tree: SQLite with an index is exact and fast enough, with less code to get wrong.</dd>
+          </div>
+          <div class="eng-row">
+            <dt>Out-of-order messages<span>the newest view wins</span></dt>
+            <dd>Sockets, HTTP answers and refetches can arrive in any order. Every ticket carries a <code>rev</code> that only rises: the app keeps the highest, and D1 refuses an older one. A ticket that left never flips back to waiting.</dd>          </div>
+          <div class="eng-row">
+            <dt>One alarm, many timers<span>a Durable Object has one alarm</span></dt>
+            <dd>The scheduler sets it to the earliest of grace expiry, outbox retry, head-back alert, analytics flush and auto-close, handles everything due, then sets it again. Alarms survive restarts.</dd>          </div>
+          <div class="eng-row">
+            <dt>Wait estimate<span>a range, not a guess</span></dt>
+            <dd>An EWMA of the time between calls, blended with the queue's own 4-week average as a prior. Outliers are capped at 5× the median, and time with nobody at the counter is not counted as service.</dd>
+            <dd>The range for the k-th person in line is <code>k·mean ± 1.28σ√k</code>.</dd>
+          </div>
+          <div class="eng-row">
+            <dt>Money<span>built, switched off for the pilot</span></dt>
+            <dd>Every payment is idempotent by order id: the app's confirmation and the webhook race, the first wins and the second changes nothing. A daily reconciliation checks every captured payment against the provider, failed refunds are retried with backoff, and the ledger is append-only.</dd>          </div>
+        </dl>
+      </div>
+    </section>
+
+    <!-- 5. Load test -->
+    <section class="eng-sec" id="proof" aria-labelledby="proof-title">
+      <div class="wrap">
+        <p class="overline"><span class="eng-num">04</span>Load test</p>
+        <h2 id="proof-title">Proved, not hoped.</h2>
+        <p class="eng-p">Tested at <b>300 simulated customers</b> for 300 seconds: 5 businesses with 2 queues each, 40&nbsp;% of customers on WebSockets, 1,576 requests. A checker then compares every store, after the load and again after every queue is closed.</p>
+
+        <figure class="dg-fig">
+          <svg class="dg dg--wide" viewBox="0 0 1040 84" role="img" aria-labelledby="proof-w-t">
+            <title id="proof-w-t">A simulator with 300 customers, staff and map clients drives an isolated test Worker with its own database and no real pushes. An invariant checker then runs after the load and again after close.</title>
+            <defs>
+              <marker id="ah-pw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="head" d="M0 1 L10 5 L0 9 z"/></marker>
+            </defs>
+            <rect class="box" x="1" y="1" width="299" height="80" rx="12"/>
+            <text class="t" x="20" y="35">Simulator</text>
+            <text class="s" x="20" y="59">300 customers · staff · map clients</text>
+            <line class="ln" x1="300" y1="41" x2="368" y2="41" marker-end="url(#ah-pw)"/>
+            <rect class="box" x="370" y="1" width="300" height="80" rx="12"/>
+            <text class="t" x="390" y="35">Isolated test Worker</text>
+            <text class="s" x="390" y="59">own database · no real pushes</text>
+            <line class="ln" x1="670" y1="41" x2="738" y2="41" marker-end="url(#ah-pw)"/>
+            <rect class="box" x="740" y="1" width="299" height="80" rx="12"/>
+            <circle class="dot dot--go" cx="764" cy="29" r="4.5"/>
+            <text class="t" x="778" y="35">Invariant checker</text>
+            <text class="s" x="760" y="59">after the load, again after close</text>
+          </svg>
+
+          <svg class="dg dg--narrow" viewBox="0 0 360 262" role="img" aria-labelledby="proof-n-t">
+            <title id="proof-n-t">A simulator drives an isolated test Worker; an invariant checker runs after the load and again after close.</title>
+            <defs>
+              <marker id="ah-pn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="head" d="M0 1 L10 5 L0 9 z"/></marker>
+            </defs>
+            <rect class="box" x="34" y="1" width="292" height="64" rx="12"/>
+            <text class="t" x="52" y="29">Simulator</text>
+            <text class="s" x="52" y="51">300 customers · staff · map clients</text>
+            <line class="ln" x1="180" y1="65" x2="180" y2="96" marker-end="url(#ah-pn)"/>
+            <rect class="box" x="34" y="98" width="292" height="64" rx="12"/>
+            <text class="t" x="52" y="126">Isolated test Worker</text>
+            <text class="s" x="52" y="148">own database · no real pushes</text>
+            <line class="ln" x1="180" y1="162" x2="180" y2="193" marker-end="url(#ah-pn)"/>
+            <rect class="box" x="34" y="195" width="292" height="64" rx="12"/>
+            <circle class="dot dot--go" cx="56" cy="218" r="4.5"/>
+            <text class="t" x="70" y="224">Invariant checker</text>
+            <text class="s" x="52" y="246">after the load, again after close</text>
+          </svg>
+        </figure>
+
+        <ul class="eng-checks" aria-label="Invariants checked">
+          <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>D1 matches the Durable Objects, under load and after close</span></li>
+          <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Ticket numbers unique and gap-free in every session</span></li>
+          <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>People ahead exact, in the queue and on customers' screens</span></li>
+          <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>All 117 WebSocket clients end on the queue's state</span></li>
+          <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>A finished ticket never moves back</span></li>
+          <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Every called ticket alerted once, no duplicate pushes</span></li>
+          <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Hourly analytics equal the simulator's event log</span></li>
+          <li><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>No join location anywhere in the Worker logs</span></li>
+        </ul>
+
+        <div class="eng-runs">
+          <div>
+            <p class="eng-p">It was <b>red four times</b> on the day it first ran at full size, then green. 20 of 20 invariants held on the green run.</p>
+            <ol class="eng-runline" aria-label="Full-size runs on 16 October 2026, UTC">
+              <li>06:26<span class="visually-hidden"> red</span></li>
+              <li>06:59<span class="visually-hidden"> red</span></li>
+              <li>07:32<span class="visually-hidden"> red</span></li>
+              <li>07:39<span class="visually-hidden"> red</span></li>
+              <li class="is-green">08:03 green</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Free plan -->
+    <section class="eng-sec" id="limits" aria-labelledby="limits-title">
+      <div class="wrap">
+        <p class="overline"><span class="eng-num">05</span>Constraints</p>
+        <h2 id="limits-title">Built inside the free plan.</h2>
+        <p class="eng-p">Each limit of Cloudflare's free plan became a design rule.</p>
+
+        <table class="eng-table">
+          <thead>
+            <tr><th scope="col">Limit</th><th scope="col">Design response</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>50 subrequests per cron run</td><td>One shared call budget of 40 per run. A job stops before a call it can't pay for, and the next run picks it up.</td></tr>
+            <tr><td>CPU time per request</td><td>No heavy work in requests: keys cached, analytics computed in SQL.</td></tr>
+            <tr><td>D1 rows written per day</td><td>Snapshots at most every 30&nbsp;s, analytics flushed hourly, never per event.</td></tr>
+            <tr><td>Durable Object duration</td><td>Hibernating WebSockets and one alarm per queue.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 7. Privacy -->
+    <section class="eng-sec" id="privacy" aria-labelledby="privacy-title">
+      <div class="wrap">
+        <p class="overline"><span class="eng-num">06</span>Privacy</p>
+        <h2 id="privacy-title">Location is checked, never kept.</h2>
+        <p class="eng-p">GPS is checked at join, then dropped: it is never stored and never logged. Mocked locations are refused. The load test proves it: it searched 7.8&nbsp;MB of Worker logs for all 300 join points and found none.</p>
+      </div>
+    </section>
+
+    <!-- 8. Close -->
+    <section class="eng-sec eng-close" aria-labelledby="close-title">
+      <div class="wrap">
+        <h2 id="close-title">That's the machine behind a shorter wait.</h2>
+        <p class="eng-stack"><b class="eng-stack-k">Stack</b>Expo / React Native · TypeScript everywhere · Hono · Durable Objects · D1 + Drizzle · Firebase Auth · EAS Update</p>
+        <a class="pill pill--line eng-back" href="/">See the product story</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <a class="brand" href="/" aria-label="QPeer home">
+        <img src="/assets/icon-192.png" alt="" width="28" height="28">
+        QPeer
+      </a>
+      <div class="footer-links">
+        <span>Made in Jammu</span>
+        <a href="/">The product</a>
+        <a href="/privacy">Privacy</a>
+        <span>© 2026 QPeer</span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
