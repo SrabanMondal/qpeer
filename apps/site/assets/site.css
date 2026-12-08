@@ -30,6 +30,8 @@
   --amber: #f2b544;
 
   --font: "Mukta", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* Headlines only (owner, 2026-12-08): Fraunces, a soft serif with optical sizes. */
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
   --fs-display: clamp(3rem, 0.9rem + 7vw, 7.5rem);
   --fs-display-2: clamp(2.375rem, 1.1rem + 5vw, 6rem);
   --fs-h2: clamp(2rem, 1.3rem + 2.8vw, 3.75rem);
@@ -149,17 +151,18 @@ a {
 }
 
 .display {
+  font-family: var(--font-display);
   font-size: var(--fs-display);
-  line-height: 0.92;
-  font-weight: 800;
-  letter-spacing: -0.045em;
+  line-height: 0.98;
+  font-weight: 600;
+  letter-spacing: -0.02em;
   text-wrap: balance;
 }
 
 .display--2 {
   font-size: var(--fs-display-2);
-  line-height: 0.96;
-  letter-spacing: -0.04em;
+  line-height: 1;
+  letter-spacing: -0.018em;
 }
 
 .display .dim {
@@ -167,10 +170,11 @@ a {
 }
 
 .h2 {
+  font-family: var(--font-display);
   font-size: var(--fs-h2);
-  line-height: 1.02;
-  font-weight: 800;
-  letter-spacing: -0.03em;
+  line-height: 1.06;
+  font-weight: 600;
+  letter-spacing: -0.012em;
   text-wrap: balance;
 }
 
@@ -1490,10 +1494,11 @@ a {
 }
 
 .page h1 {
+  font-family: var(--font-display);
   font-size: clamp(2.5rem, 1.6rem + 3.6vw, 4.25rem);
-  line-height: 0.98;
-  font-weight: 800;
-  letter-spacing: -0.035em;
+  line-height: 1.02;
+  font-weight: 600;
+  letter-spacing: -0.015em;
   text-wrap: balance;
 }
 
