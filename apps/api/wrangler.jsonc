@@ -196,9 +196,9 @@
         "FIREBASE_PROJECT_ID": "qpeer-f6dbe",
         "ENVIRONMENT": "production",
         "PAYMENTS_ENABLED": "false",
-        "ADMIN_FIREBASE_API_KEY": "",
-        "ADMIN_FIREBASE_AUTH_DOMAIN": "",
-        "ADMIN_FIREBASE_APP_ID": "",
+        "ADMIN_FIREBASE_API_KEY": "AIzaSyDKXmomeTnrJFE3jNuH67zPP8l2ZCOgWtk",
+        "ADMIN_FIREBASE_AUTH_DOMAIN": "qpeer-f6dbe.firebaseapp.com",
+        "ADMIN_FIREBASE_APP_ID": "1:982917678800:web:905daf555d735be1ba40d5",
         "WAITLIST_ORIGINS": "https://qpeer.pages.dev,https://*.qpeer.pages.dev"
       },
       "triggers": {
