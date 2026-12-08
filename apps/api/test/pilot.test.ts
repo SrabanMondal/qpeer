@@ -13,17 +13,30 @@ import {
   TokenView,
   WaitlistResponse,
 } from "@qpeer/shared";
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { beforeAll, describe, expect, it } from "vitest";
 import { RATE_LIMITS } from "../src/lib/rate-limit";
+import { DEMO_AUDIENCE, DEMO_ISSUER } from "../src/middleware/demo-auth";
+import {
+  LOADTEST_AUDIENCE,
+  LOADTEST_ISSUER,
+} from "../src/middleware/loadtest-auth";
+import { FIREBASE_SDK_VERSION } from "../src/modules/admin/page";
+import { adminWebConfig } from "../src/modules/admin/routes";
 import { pushOverride } from "../src/modules/notifications/expo-push";
 import { originAllowed } from "../src/modules/waitlist/routes";
-import { approveBusiness, expectError, expectOk, makeTestApi } from "./helpers";
+import {
+  approveBusiness,
+  expectError,
+  expectOk,
+  makeTestApi,
+  TEST_PROJECT_ID,
+} from "./helpers";
 import { fakePush, JAMMU, MIN } from "./queue-helpers";
 
 /*
  * Pilot release (owner decisions 2026-12-07): payments switch, business
- * verification + admin page (Cloudflare Access), waitlist, rate limits.
+ * verification + admin page (Google sign-in), waitlist, rate limits.
  */
 
 type Api = Awaited<ReturnType<typeof makeTestApi>>;
@@ -32,12 +45,11 @@ const NEAR = { lat: JAMMU.lat, lng: JAMMU.lng, accuracyM: 20, mocked: false };
 const DEVICE = "a".repeat(64);
 const BOX = `/v1/map?minLat=${JAMMU.lat - 0.05}&minLng=${JAMMU.lng - 0.05}&maxLat=${JAMMU.lat + 0.05}&maxLng=${JAMMU.lng + 0.05}`;
 
-const TEAM = "qpeer-test.cloudflareaccess.com";
-const AUD = "test-aud-tag";
 const ADMIN = "boss@example.com";
-const ACCESS_ENV = {
-  ACCESS_TEAM_DOMAIN: `https://${TEAM}/`,
-  ACCESS_AUD: AUD,
+const ADMIN_ENV = {
+  ADMIN_FIREBASE_API_KEY: "test-web-api-key",
+  ADMIN_FIREBASE_AUTH_DOMAIN: "",
+  ADMIN_FIREBASE_APP_ID: "1:123:web:abc",
   ADMIN_EMAILS: ` ${ADMIN.toUpperCase()} , other-admin@example.com`,
   WAITLIST_ORIGINS:
     "https://qpeer.in, https://*.qpeer-site.pages.dev, https://*.pages.dev, *",
@@ -272,42 +284,71 @@ describe("Business verification (VER-05/06)", () => {
 
 // ---------------------------------------------------------------------------
 
-describe("Admin page (/admin, Cloudflare Access)", () => {
+/** A Firebase-shaped RS256 token with any issuer, audience and key. */
+async function rawToken(
+  key: CryptoKey,
+  kid: string,
+  iss: string,
+  aud: string,
+  claims: Record<string, unknown> = {},
+): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  return new SignJWT({
+    auth_time: now - 60,
+    firebase: { sign_in_provider: "google.com" },
+    email: ADMIN,
+    email_verified: true,
+    ...claims,
+  })
+    .setProtectedHeader({ alg: "RS256", kid })
+    .setSubject("admin-user")
+    .setIssuer(iss)
+    .setAudience(aud)
+    .setIssuedAt(now - 60)
+    .setExpirationTime(now + 3600)
+    .sign(key);
+}
+
+/** A key pair and its public JWK set (JSON), as the demo/load-test secrets hold. */
+async function signingKey(kid: string) {
+  const pair = await generateKeyPair("RS256");
+  const jwk = { ...(await exportJWK(pair.publicKey)), kid, alg: "RS256" };
+  return { pair, jwks: JSON.stringify({ keys: [jwk] }) };
+}
+
+describe("Admin page (/admin, Google sign-in through Firebase)", () => {
   let api: Api;
   let owner: string;
   let customer: string;
-  let sign: (claims: {
-    email?: string;
-    aud?: string;
-    iss?: string;
-    key?: CryptoKey;
-  }) => Promise<string>;
+  let demoKey: Awaited<ReturnType<typeof signingKey>>;
+
+  /** A Google-signed-in user's Firebase token (default: the admin, verified). */
+  const sign = (
+    o: {
+      email?: string;
+      provider?: string;
+      emailVerified?: boolean;
+      anonymous?: boolean;
+    } = {},
+  ) =>
+    api.token({
+      sub: "admin-user",
+      email: o.email ?? ADMIN,
+      provider: o.provider,
+      emailVerified: o.emailVerified ?? true,
+      anonymous: o.anonymous,
+    });
 
   beforeAll(async () => {
-    const good = await generateKeyPair("RS256");
-    const bad = await generateKeyPair("RS256");
-    const jwk = await exportJWK(good.publicKey);
-    Object.assign(jwk, { kid: "access-key", alg: "RS256", use: "sig" });
+    demoKey = await signingKey("demo-1");
+    // The `demo` environment with its key set: the app API accepts demo
+    // tokens here, so the admin gate is shown to refuse them on its own.
     api = await makeTestApi({
-      env: ACCESS_ENV,
-      deps: { accessKeys: createLocalJWKSet({ keys: [jwk] }) },
+      firebaseKeys: true,
+      env: { ...ADMIN_ENV, ENVIRONMENT: "demo", DEMO_JWKS: demoKey.jwks },
     });
     [owner, customer] = await users(api, "adm-owner", "adm-cust");
-    sign = async (o) => {
-      const now = Math.floor(Date.now() / 1000);
-      return new SignJWT({ email: o.email ?? ADMIN, type: "app" })
-        .setProtectedHeader({ alg: "RS256", kid: "access-key" })
-        .setIssuer(o.iss ?? `https://${TEAM}`)
-        .setAudience(o.aud ?? AUD)
-        .setSubject("admin-user")
-        .setIssuedAt(now - 10)
-        .setExpirationTime(now + 600)
-        .sign(o.key ?? good.privateKey);
-    };
-    // A token signed by the wrong key, to keep `bad` used.
-    badToken = await sign({ key: bad.privateKey });
   });
-  let badToken: string;
 
   const asAdmin = async (
     method: string,
@@ -315,83 +356,218 @@ describe("Admin page (/admin, Cloudflare Access)", () => {
     jwt: string | null,
     body?: unknown,
     headers: Record<string, string> = {},
-  ) =>
-    api.call(method, path, null, body, {
-      ...(jwt ? { "Cf-Access-Jwt-Assertion": jwt } : {}),
-      ...headers,
-    });
+  ) => api.call(method, path, jwt, body, headers);
 
-  it("403 without a header, with a bad signature, wrong audience or issuer, or an email not allowed", async () => {
-    await expectError(await asAdmin("GET", "/admin", null), 403, "forbidden");
-    await expectError(
-      await asAdmin("GET", "/admin/api/businesses", null),
-      403,
-      "forbidden",
-    );
-    await expectError(
-      await asAdmin("GET", "/admin", "not-a-jwt"),
-      403,
-      "forbidden",
-    );
-    await expectError(
-      await asAdmin("GET", "/admin", badToken),
-      403,
-      "forbidden",
-    );
-    await expectError(
-      await asAdmin("GET", "/admin", await sign({ aud: "other-app" })),
-      403,
-      "forbidden",
-    );
-    await expectError(
-      await asAdmin(
-        "GET",
-        "/admin",
-        await sign({ iss: "https://evil.cloudflareaccess.com" }),
-      ),
-      403,
-      "forbidden",
-    );
-    await expectError(
-      await asAdmin(
-        "GET",
-        "/admin",
-        await sign({ email: "someone@example.com" }),
-      ),
-      403,
-      "forbidden",
-    );
-    // Unknown /admin paths are closed too, not 404.
-    await expectError(
-      await asAdmin("GET", "/admin/nope", null),
-      403,
-      "forbidden",
-    );
-  });
-
-  it("403 for everyone while Access is not configured", async () => {
-    const bare = await makeTestApi({
-      deps: { accessKeys: createLocalJWKSet({ keys: [] }) },
-    });
-    const res = await bare.call("GET", "/admin", null, undefined, {
-      "Cf-Access-Jwt-Assertion": await sign({}),
-    });
-    await expectError(res, 403, "forbidden");
-  });
-
-  it("an admin gets the page (no-store, CSP with a nonce)", async () => {
-    const res = await asAdmin("GET", "/admin", await sign({}));
+  it("the page is a shell with no data: sign-in button and the web config", async () => {
+    await openBusiness(api, owner);
+    const res = await api.call("GET", "/admin", null);
     const html = await res.text();
     expect(res.status, html).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("x-frame-options")).toBe("DENY");
+    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(html).toContain("Sign in with Google");
+    expect(html).not.toContain("Pilot Clinic");
+    expect(html).not.toContain("adm-owner");
+    const cfg = JSON.parse(
+      /<script type="application\/json" id="cfg">([^<]*)<\/script>/.exec(
+        html,
+      )?.[1] ?? "null",
+    );
+    expect(cfg).toEqual({
+      apiKey: "test-web-api-key",
+      authDomain: `${TEST_PROJECT_ID}.firebaseapp.com`,
+      projectId: TEST_PROJECT_ID,
+      appId: "1:123:web:abc",
+    });
     const csp = res.headers.get("content-security-policy") ?? "";
     const nonce = /'nonce-([a-f0-9]+)'/.exec(csp)?.[1];
     expect(nonce).toBeTruthy();
-    expect(html).toContain(`<script nonce="${nonce}">`);
-    expect(html).toContain("QPeer admin");
-    expect(html).toContain(ADMIN); // the signed-in admin, lowercased
+    expect(html).toContain(`<script type="module" nonce="${nonce}">`);
+    expect(html).toContain(
+      `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-auth.js`,
+    );
+    // Every script is the nonced module or the JSON block: no other inline JS.
+    expect(html.match(/<script/g)?.length).toBe(2);
+    expect(csp).toContain(
+      `script-src 'self' 'nonce-${nonce}' https://www.gstatic.com https://apis.google.com;`,
+    );
+    expect(csp).toContain(
+      `frame-src https://${TEST_PROJECT_ID}.firebaseapp.com;`,
+    );
+    expect(csp).toContain(
+      "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com;",
+    );
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).not.toContain("unsafe");
+  });
+
+  it("without an API key var the page only says sign-in is not configured", async () => {
+    const bare = await makeTestApi({
+      firebaseKeys: true,
+      env: { ...ADMIN_ENV, ADMIN_FIREBASE_API_KEY: " " },
+    });
+    const res = await bare.call("GET", "/admin", null);
+    const html = await res.text();
+    expect(res.status).toBe(200);
+    expect(html).toContain("Admin sign-in is not configured");
+    expect(html).not.toContain("<script");
+    expect(html).not.toContain("Sign in with Google");
+    expect(res.headers.get("content-security-policy")).not.toContain(
+      "script-src",
+    );
+  });
+
+  it("the auth domain var is used as a bare host; anything else is not configured", () => {
+    const base = {
+      FIREBASE_PROJECT_ID: "p1",
+      ADMIN_FIREBASE_API_KEY: "k",
+      ADMIN_FIREBASE_APP_ID: "",
+    };
+    expect(
+      adminWebConfig({
+        ...base,
+        ADMIN_FIREBASE_AUTH_DOMAIN: "https://Admin.Example.com/",
+      }),
+    ).toEqual({
+      apiKey: "k",
+      authDomain: "admin.example.com",
+      projectId: "p1",
+    });
+    expect(
+      adminWebConfig({
+        ...base,
+        ADMIN_FIREBASE_AUTH_DOMAIN: "x.com; script-src *",
+      }),
+    ).toBeNull();
+    expect(adminWebConfig({ ...base, ADMIN_FIREBASE_API_KEY: "" })).toBeNull();
+  });
+
+  it("unknown /admin pages are 404; unknown /admin/api paths are 403 without a token", async () => {
+    await expectError(
+      await api.call("GET", "/admin/nope", null),
+      404,
+      "not_found",
+    );
+    await expectError(
+      await api.call("GET", "/admin/api/nope", null),
+      403,
+      "forbidden",
+    );
+  });
+
+  it("403 without a header, with a bad signature, the wrong project, or a token that is not a Google admin", async () => {
+    const other = await signingKey("test-key-id");
+    const wrongKey = await rawToken(
+      other.pair.privateKey,
+      "test-key-id",
+      `https://securetoken.google.com/${TEST_PROJECT_ID}`,
+      TEST_PROJECT_ID,
+    );
+    const wrongProject = await rawToken(
+      api.privateKey,
+      "test-key-id",
+      "https://securetoken.google.com/other-project",
+      "other-project",
+    );
+    const demo = await rawToken(
+      demoKey.pair.privateKey,
+      "demo-1",
+      DEMO_ISSUER,
+      DEMO_AUDIENCE,
+    );
+    // Control: the app API takes the demo token in this environment.
+    expect((await api.call("GET", "/v1/me", demo)).status).toBe(200);
+
+    const refused: [string, string | null][] = [
+      ["no header", null],
+      ["not a JWT", "not-a-jwt"],
+      ["bad signature", wrongKey],
+      ["wrong project", wrongProject],
+      ["anonymous", await sign({ anonymous: true })],
+      ["phone provider", await sign({ provider: "phone" })],
+      ["password provider", await sign({ provider: "password" })],
+      ["unverified email", await sign({ emailVerified: false })],
+      ["no email_verified claim", await api.token({ sub: "x", email: ADMIN })],
+      ["email not allowed", await sign({ email: "someone@example.com" })],
+      ["demo token", demo],
+    ];
+    for (const [what, tok] of refused) {
+      for (const path of ["/admin/api/businesses", "/admin/api/signups.csv"]) {
+        const res = await asAdmin("GET", path, tok);
+        expect(res.status, `${what} ${path}`).toBe(403);
+        await expectError(res, 403, "forbidden");
+      }
+    }
+    // A token sent another way (not Bearer) is not looked at.
+    await expectError(
+      await api.call("GET", "/admin/api/businesses", null, undefined, {
+        Authorization: `Basic ${await sign()}`,
+      }),
+      403,
+      "forbidden",
+    );
+  });
+
+  it("a load-test token is 403 in the loadtest environment, where the app API takes it", async () => {
+    const lt = await signingKey("lt-1");
+    const ltApi = await makeTestApi({
+      firebaseKeys: true,
+      env: { ...ADMIN_ENV, ENVIRONMENT: "loadtest", LOADTEST_JWKS: lt.jwks },
+    });
+    const tok = await rawToken(
+      lt.pair.privateKey,
+      "lt-1",
+      LOADTEST_ISSUER,
+      LOADTEST_AUDIENCE,
+    );
+    expect((await ltApi.call("GET", "/v1/me", tok)).status).toBe(200);
+    await expectError(
+      await ltApi.call("GET", "/admin/api/businesses", tok),
+      403,
+      "forbidden",
+    );
+  });
+
+  it("403 for everyone while ADMIN_EMAILS is empty", async () => {
+    const bare = await makeTestApi({
+      firebaseKeys: true,
+      env: { ...ADMIN_ENV, ADMIN_EMAILS: "" },
+    });
+    const tok = await bare.token({
+      sub: "admin-user",
+      email: ADMIN,
+      emailVerified: true,
+    });
+    await expectError(
+      await bare.call("GET", "/admin/api/businesses", tok),
+      403,
+      "forbidden",
+    );
+  });
+
+  it("failed sign-ins are limited per IP; the IP then gets 429 even with a good token", async () => {
+    const limited = await makeTestApi({
+      firebaseKeys: true,
+      env: ADMIN_ENV,
+      rateLimits: { adminAuthIp: { max: 2, windowMs: 10 * MIN } },
+    });
+    const good = await limited.token({
+      sub: "admin-user",
+      email: ADMIN,
+      emailVerified: true,
+    });
+    const from = (ip: string, tok: string | null) =>
+      limited.call("GET", "/admin/api/businesses", tok, undefined, {
+        "CF-Connecting-IP": ip,
+      });
+    expect((await from("10.7.0.1", good)).status).toBe(200);
+    await expectError(await from("10.7.0.1", null), 403, "forbidden");
+    await expectError(await from("10.7.0.1", "junk"), 403, "forbidden");
+    await expectError(await from("10.7.0.1", good), 429, "rate_limited");
+    expect((await from("10.7.0.2", good)).status).toBe(200);
+    expect(RATE_LIMITS.adminAuthIp).toEqual({ max: 30, windowMs: 10 * MIN });
   });
 
   it("lists pending first, then rejected, then verified, with owner details", async () => {
@@ -580,7 +756,7 @@ describe("Waitlist (POST /v1/waitlist)", () => {
       .first<Record<string, unknown>>();
 
   beforeAll(async () => {
-    api = await makeTestApi({ env: ACCESS_ENV, rateLimits: "real" });
+    api = await makeTestApi({ env: ADMIN_ENV, rateLimits: "real" });
   });
 
   const post = (body: unknown, headers: Record<string, string> = {}) =>
@@ -677,7 +853,7 @@ describe("Waitlist (POST /v1/waitlist)", () => {
             "Access-Control-Request-Headers": "content-type",
           },
         }),
-        { ...env, ...ACCESS_ENV },
+        { ...env, ...ADMIN_ENV },
       );
     const ok = await preflight("https://qpeer.in");
     expect(ok.status).toBe(204);

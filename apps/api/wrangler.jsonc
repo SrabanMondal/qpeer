@@ -26,18 +26,22 @@
     }
   ],
   // Pilot (2026-12-07): PAYMENTS_ENABLED "true"/"false" (anything but "true"
-  // is off; production will be "false"). /admin needs ACCESS_TEAM_DOMAIN
-  // (e.g. "myteam.cloudflareaccess.com"), ACCESS_AUD (the Access app's AUD
-  // tag) and the ADMIN_EMAILS secret (comma list); empty = /admin answers
-  // 403. WAITLIST_ORIGINS: comma list of origins allowed to POST
+  // is off; production will be "false"). /admin signs in with Google through
+  // the Firebase project (2026-12-08): ADMIN_FIREBASE_API_KEY, _AUTH_DOMAIN
+  // (empty → "<FIREBASE_PROJECT_ID>.firebaseapp.com") and _APP_ID are the
+  // public web config of the "QPeer admin" Firebase web app (empty API key →
+  // the page says sign-in is not configured); the ADMIN_EMAILS secret (comma
+  // list) says who may use it (empty → /admin/api is 403 for everyone).
+  // WAITLIST_ORIGINS: comma list of origins allowed to POST
   // /v1/waitlist ("https://qpeer.pages.dev", "https://*.qpeer.pages.dev").
   // `vars` are not inherited: every env repeats them.
   "vars": {
     "FIREBASE_PROJECT_ID": "qpeer-f6dbe",
     "ENVIRONMENT": "local",
     "PAYMENTS_ENABLED": "true",
-    "ACCESS_TEAM_DOMAIN": "",
-    "ACCESS_AUD": "",
+    "ADMIN_FIREBASE_API_KEY": "",
+    "ADMIN_FIREBASE_AUTH_DOMAIN": "",
+    "ADMIN_FIREBASE_APP_ID": "",
     "WAITLIST_ORIGINS": ""
   },
   // Must match the expressions in src/cron/jobs.ts.
@@ -72,8 +76,9 @@
         "FIREBASE_PROJECT_ID": "qpeer-f6dbe",
         "ENVIRONMENT": "dev",
         "PAYMENTS_ENABLED": "true",
-        "ACCESS_TEAM_DOMAIN": "",
-        "ACCESS_AUD": "",
+        "ADMIN_FIREBASE_API_KEY": "",
+        "ADMIN_FIREBASE_AUTH_DOMAIN": "",
+        "ADMIN_FIREBASE_APP_ID": "",
         "WAITLIST_ORIGINS": ""
       },
       "triggers": {
@@ -110,8 +115,9 @@
         "FIREBASE_PROJECT_ID": "qpeer-f6dbe",
         "ENVIRONMENT": "demo",
         "PAYMENTS_ENABLED": "true",
-        "ACCESS_TEAM_DOMAIN": "",
-        "ACCESS_AUD": "",
+        "ADMIN_FIREBASE_API_KEY": "",
+        "ADMIN_FIREBASE_AUTH_DOMAIN": "",
+        "ADMIN_FIREBASE_APP_ID": "",
         "WAITLIST_ORIGINS": ""
       },
       "triggers": {
@@ -147,8 +153,9 @@
         "FIREBASE_PROJECT_ID": "qpeer-f6dbe",
         "ENVIRONMENT": "loadtest",
         "PAYMENTS_ENABLED": "true",
-        "ACCESS_TEAM_DOMAIN": "",
-        "ACCESS_AUD": "",
+        "ADMIN_FIREBASE_API_KEY": "",
+        "ADMIN_FIREBASE_AUTH_DOMAIN": "",
+        "ADMIN_FIREBASE_APP_ID": "",
         "WAITLIST_ORIGINS": ""
       },
       "triggers": {
@@ -189,8 +196,9 @@
         "FIREBASE_PROJECT_ID": "qpeer-f6dbe",
         "ENVIRONMENT": "production",
         "PAYMENTS_ENABLED": "false",
-        "ACCESS_TEAM_DOMAIN": "",
-        "ACCESS_AUD": "",
+        "ADMIN_FIREBASE_API_KEY": "",
+        "ADMIN_FIREBASE_AUTH_DOMAIN": "",
+        "ADMIN_FIREBASE_APP_ID": "",
         "WAITLIST_ORIGINS": "https://qpeer.pages.dev,https://*.qpeer.pages.dev"
       },
       "triggers": {

@@ -49,11 +49,16 @@ export interface Bindings {
    * refunds and webhooks keep working either way.
    */
   PAYMENTS_ENABLED?: string;
-  /** Cloudflare Access team domain for /admin ("myteam.cloudflareaccess.com"). */
-  ACCESS_TEAM_DOMAIN?: string;
-  /** Application Audience (AUD) tag of the /admin Access application. */
-  ACCESS_AUD?: string;
-  /** Comma list of emails allowed on /admin (secret; empty = nobody). */
+  /**
+   * /admin Google sign-in (2026-12-08): the Firebase web app's `apiKey`
+   * (var, not secret; empty → the page says sign-in is not configured).
+   */
+  ADMIN_FIREBASE_API_KEY?: string;
+  /** Firebase `authDomain` (var; empty → `<FIREBASE_PROJECT_ID>.firebaseapp.com`). */
+  ADMIN_FIREBASE_AUTH_DOMAIN?: string;
+  /** Firebase web `appId` (var, optional). */
+  ADMIN_FIREBASE_APP_ID?: string;
+  /** Comma list of Google emails allowed on /admin (secret; empty = nobody). */
   ADMIN_EMAILS?: string;
   /** Comma list of origins allowed to POST /v1/waitlist (`https://*.x.pages.dev` allowed). */
   WAITLIST_ORIGINS?: string;
@@ -80,7 +85,7 @@ export interface AppEnv {
     errorCode?: ErrorCode;
     /** NFR-11 limits for this app (tests may raise them). */
     rateLimits: RateLimits;
-    /** /admin: the Access-verified admin email. */
+    /** /admin/api: the verified admin's Google email (lowercased). */
     adminEmail?: string;
   };
 }

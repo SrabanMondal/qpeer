@@ -1,18 +1,82 @@
 import { AdminRejectBody } from "@qpeer/shared";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
-import type { AppEnv } from "../../env";
+import type { AppEnv, Bindings } from "../../env";
 import { AppError } from "../../lib/errors";
 import { parseBody, parseQuery } from "../../lib/validate";
-import { requireAdmin } from "../../middleware/access";
+import { requireAdmin } from "../../middleware/admin-auth";
 import type { KeySource } from "../../middleware/auth";
-import { adminPage } from "./page";
+import { type AdminWebConfig, adminPage } from "./page";
 import * as service from "./service";
 
 const PageQuery = z.object({
   page: z.coerce.number().int().min(0).max(10_000).default(0),
 });
+
+/** A bare host name (optionally with a port), safe to put in the CSP. */
+const HOST =
+  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::\d{1,5})?$/;
+
+/**
+ * The page's Firebase web config from the Worker vars, or null when admin
+ * sign-in is not configured (no API key, no project, or a bad auth domain).
+ * None of it is secret: Firebase web config is public by design.
+ */
+export function adminWebConfig(
+  env: Pick<
+    Bindings,
+    | "FIREBASE_PROJECT_ID"
+    | "ADMIN_FIREBASE_API_KEY"
+    | "ADMIN_FIREBASE_AUTH_DOMAIN"
+    | "ADMIN_FIREBASE_APP_ID"
+  >,
+): AdminWebConfig | null {
+  const apiKey = env.ADMIN_FIREBASE_API_KEY?.trim() ?? "";
+  const projectId = env.FIREBASE_PROJECT_ID?.trim() ?? "";
+  if (!apiKey || !projectId) return null;
+  const authDomain = (
+    env.ADMIN_FIREBASE_AUTH_DOMAIN?.trim() || `${projectId}.firebaseapp.com`
+  )
+    .replace(/^https?:\/\//i, "")
+    .replace(/\/+$/, "")
+    .toLowerCase();
+  if (!HOST.test(authDomain)) return null;
+  const appId = env.ADMIN_FIREBASE_APP_ID?.trim();
+  return { apiKey, authDomain, projectId, ...(appId ? { appId } : {}) };
+}
+
+/**
+ * CSP of the page. The page's own module script carries the nonce; the
+ * Firebase SDK modules come from www.gstatic.com, and the Auth SDK's
+ * popup/redirect flow loads Google's gapi loader from apis.google.com and
+ * frames `https://<authDomain>/__/auth/iframe`. The sign-in window itself is
+ * a popup (or a redirect), so accounts.google.com is never framed. Token
+ * calls go to identitytoolkit, securetoken and www.googleapis.com.
+ */
+function pageCsp(nonce: string, cfg: AdminWebConfig | null): string {
+  if (!cfg) {
+    return `default-src 'none'; style-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+  }
+  return [
+    "default-src 'none'",
+    `script-src 'self' 'nonce-${nonce}' https://www.gstatic.com https://apis.google.com`,
+    `style-src 'nonce-${nonce}'`,
+    "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com",
+    `frame-src https://${cfg.authDomain}`,
+    "img-src 'self'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+}
+
+function servePage(c: Context<AppEnv>) {
+  const nonce = crypto.randomUUID().replace(/-/g, "");
+  const cfg = adminWebConfig(c.env);
+  c.header("Content-Security-Policy", pageCsp(nonce, cfg));
+  return c.html(adminPage(nonce, cfg));
+}
 
 /**
  * Admin actions must come from the page itself: JSON (a cross-site form
@@ -32,13 +96,14 @@ const sameOriginJson = createMiddleware<AppEnv>(async (c, next) => {
 });
 
 /**
- * /admin (pilot, owner 2026-12-07): business approval and waitlist sign-ups.
- * Every request needs a valid Cloudflare Access JWT of an `ADMIN_EMAILS`
- * address (`requireAdmin`); actions record that email. Not rate-limited.
+ * /admin (pilot; Google sign-in since 2026-12-08): business approval and
+ * waitlist sign-ups. `GET /admin` is a static shell with no data; it signs
+ * in with Google through the Firebase Web SDK. Every `/admin/api/*` request
+ * needs the Firebase ID token of a Google-signed-in `ADMIN_EMAILS` address
+ * (`requireAdmin`); actions record that email.
  */
-export function adminRoutes(opts: { keys?: KeySource } = {}) {
+export function adminRoutes(opts: { firebaseKeys?: KeySource } = {}) {
   return new Hono<AppEnv>()
-    .use("*", requireAdmin(opts.keys))
     .use("*", async (c, next) => {
       await next();
       c.header("Cache-Control", "no-store");
@@ -46,14 +111,8 @@ export function adminRoutes(opts: { keys?: KeySource } = {}) {
       c.header("Referrer-Policy", "no-referrer");
       c.header("X-Content-Type-Options", "nosniff");
     })
-    .get("/", (c) => {
-      const nonce = crypto.randomUUID().replace(/-/g, "");
-      c.header(
-        "Content-Security-Policy",
-        `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
-      );
-      return c.html(adminPage(nonce, c.get("adminEmail") ?? ""));
-    })
+    .get("/", servePage)
+    .use("/api/*", requireAdmin({ firebaseKeys: opts.firebaseKeys }))
     .get("/api/businesses", async (c) => {
       const q = parseQuery(c, PageQuery);
       return c.json(await service.listBusinesses(c.env.DB, q.page));

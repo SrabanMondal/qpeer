@@ -40,8 +40,6 @@ export interface AppDeps {
   firebaseKeys?: KeySource;
   /** NFR-11 limit overrides (tests raise them; production uses RATE_LIMITS). */
   rateLimits?: Partial<RateLimits>;
-  /** Cloudflare Access key source for /admin (tests sign their own JWTs). */
-  accessKeys?: KeySource;
 }
 
 export function createApp(deps?: AppDeps) {
@@ -60,8 +58,9 @@ export function createApp(deps?: AppDeps) {
     await next();
   });
 
-  // Pilot: the admin page, behind Cloudflare Access (its own JWT check).
-  app.route("/admin", adminRoutes({ keys: deps?.accessKeys }));
+  // Pilot: the admin page; its API needs a Google-signed-in admin
+  // (Firebase verifier only, never the demo/load-test ones, nor `verifier`).
+  app.route("/admin", adminRoutes({ firebaseKeys: deps?.firebaseKeys }));
 
   // Public routes (no token).
   // `serverTime` lets the app measure the phone's clock offset (B9); the
