@@ -11,6 +11,8 @@
  * carry the per-request CSP nonce.
  */
 
+import { VERIFICATION_NOTE_MAX } from "@qpeer/shared";
+
 /** Firebase Web SDK version loaded from the CDN (latest on 2026-12-08). */
 export const FIREBASE_SDK_VERSION = "13.4.0";
 
@@ -53,6 +55,15 @@ main { padding:16px 24px 48px; max-width:1100px; }
 .actions button.primary { background:var(--ink); color:#FFFFFF; border-color:var(--ink); }
 .actions button.danger { color:var(--error); }
 button:disabled { opacity:.5; cursor:default; }
+.ask { margin-top:10px; padding:12px; border-radius:10px; background:var(--low); }
+.ask label, .ask p { display:block; margin:0 0 6px; font-size:14px; }
+.ask textarea { width:100%; min-height:64px; padding:8px 10px; border:1px solid var(--outline);
+  border-radius:8px; font:inherit; font-size:14px; background:var(--surface); color:var(--ink); }
+.ask .actions { margin-top:8px; }
+.ask .error { font-size:14px; margin:6px 0 0; }
+.result { margin:0 0 12px; font-size:14px; }
+.result.ok { color:var(--you); }
+.result.bad { color:var(--error); }
 .pager { display:flex; gap:8px; margin-top:16px; }
 table { border-collapse:collapse; width:100%; font-size:14px; }
 th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--outline); vertical-align:top; }
@@ -90,6 +101,7 @@ const el = (tag, props, ...kids) => {
 const CATEGORY = { clinic:"Clinic", lab:"Lab", service_centre:"Service centre", salon:"Salon",
   bank:"Bank", government:"Government office", other:"Other" };
 const STATE = { pending:"Pending", verified:"Approved", rejected:"Rejected" };
+const NOTE_MAX = ${VERIFICATION_NOTE_MAX};
 const day = (ms) => new Date(ms).toLocaleString("en-IN", { dateStyle:"medium", timeStyle:"short" });
 const state = { tab:"businesses", page:0 };
 
@@ -105,7 +117,8 @@ async function authed(path, init = {}) {
   const user = auth.currentUser;
   if (!user) throw new NotAdmin();
   const token = await user.getIdToken();
-  const res = await fetch("/admin/api" + path, { ...init,
+  // no-store: after an action the list must show the new status.
+  const res = await fetch("/admin/api" + path, { ...init, cache:"no-store",
     headers:{ ...(init.headers || {}), Authorization:"Bearer " + token } });
   if (res.status === 403) throw new NotAdmin();
   return res;
@@ -151,16 +164,63 @@ function pager(data, load) {
       onclick:() => { state.page++; load(); } }));
 }
 
-async function act(b, action) {
-  let body = {};
-  if (action === "reject") {
-    const note = (prompt("Why is " + b.name + " not approved? The owner sees this.") || "").trim();
-    if (note.length < 3) { if (note) alert("Write a short reason (3 letters or more)."); return; }
-    if (!confirm("Reject " + b.name + "?\\n\\nReason: " + note)) return;
-    body = { note };
+// No alert/prompt/confirm: some in-app browsers block them (phone check
+// 2026-12-08). Reject and Back to pending open a small panel in the row.
+let open = null;    // { id, kind:"reject"|"pending", note }
+let result = null;  // { text, ok } shown above the list after an action
+let lastBusinesses = null;
+let busy = false;
+const DONE = { approve:"approved", reject:"rejected", pending:"moved back to pending" };
+const VERB = { approve:"approve", reject:"reject", pending:"move back to pending" };
+
+function openPanel(b, kind) {
+  open = { id:b.id, kind, note:"" }; result = null;
+  renderBusinesses();
+  const f = document.querySelector(".ask textarea, .ask button");
+  if (f) f.focus();
+}
+
+async function act(b, action, body) {
+  if (busy) return;
+  busy = true;
+  for (const x of document.querySelectorAll("#content button")) x.disabled = true;
+  try {
+    await api("/businesses/" + encodeURIComponent(b.id) + "/" + action, body || {});
+    open = null;
+    result = { ok:true, text:b.name + " " + DONE[action] + "." };
+    showError("");
+  } catch (e) {
+    if (e instanceof NotAdmin) { busy = false; return failed(e); }
+    result = { ok:false, text:"Could not " + VERB[action] + " " + b.name + ": " + e.message };
   }
-  try { await api("/businesses/" + encodeURIComponent(b.id) + "/" + action, body); showError(""); loadBusinesses(); }
-  catch (e) { failed(e); }
+  busy = false;
+  await loadBusinesses();
+}
+
+function rejectPanel(b) {
+  const field = el("textarea", { id:"reject-note", maxlength:String(NOTE_MAX), required:"",
+    oninput:(e) => { open.note = e.target.value; } });
+  field.value = open.note;
+  const err = el("p", { class:"error", role:"alert" });
+  const send = () => {
+    const note = field.value.trim();
+    if (note.length < 3) { err.textContent = "Write a short reason (3 letters or more)."; field.focus(); return; }
+    act(b, "reject", { note });
+  };
+  return el("div", { class:"ask" },
+    el("label", { for:"reject-note", text:"Why is it not approved? The owner sees this." }),
+    field, err,
+    el("div", { class:"actions" },
+      el("button", { class:"danger", text:"Reject", onclick:send }),
+      el("button", { text:"Cancel", onclick:() => { open = null; renderBusinesses(); } })));
+}
+
+function pendingPanel(b) {
+  return el("div", { class:"ask" },
+    el("p", { text:"Are you sure? It goes back to pending." }),
+    el("div", { class:"actions" },
+      el("button", { class:"primary", text:"Yes", onclick:() => act(b, "pending") }),
+      el("button", { text:"Cancel", onclick:() => { open = null; renderBusinesses(); } })));
 }
 
 function businessRow(b) {
@@ -171,8 +231,9 @@ function businessRow(b) {
   const owner = [b.ownerName, b.ownerPhone, b.ownerEmail].filter(Boolean).join(" · ") || "Owner unknown";
   const actions = el("div", { class:"actions" });
   if (b.verification !== "verified") actions.append(el("button", { class:"primary", text:"Approve", onclick:() => act(b, "approve") }));
-  if (b.verification !== "rejected") actions.append(el("button", { class:"danger", text:"Reject", onclick:() => act(b, "reject") }));
-  if (b.verification !== "pending") actions.append(el("button", { text:"Back to pending", onclick:() => act(b, "pending") }));
+  if (b.verification !== "rejected") actions.append(el("button", { class:"danger", text:"Reject", onclick:() => openPanel(b, "reject") }));
+  if (b.verification !== "pending") actions.append(el("button", { text:"Back to pending", onclick:() => openPanel(b, "pending") }));
+  const panel = open && open.id === b.id ? (open.kind === "reject" ? rejectPanel(b) : pendingPanel(b)) : null;
   return el("div", { class:"row" },
     el("h2", null, el("span", { text:b.name }), el("span", { class:"state " + b.verification, text:STATE[b.verification] })),
     el("div", { class:"meta" }, el("span", { text:(CATEGORY[b.category] || b.category) + " · " + (b.address || "No address") + " · " }), where),
@@ -180,17 +241,25 @@ function businessRow(b) {
     el("div", { class:"meta", text:"Created " + day(b.createdAt) + " · " + b.queues + (b.queues === 1 ? " queue" : " queues")
       + (b.verifiedBy ? " · Last decision " + day(b.verifiedAt) + " by " + b.verifiedBy : "") }),
     b.verificationNote ? el("div", { class:"note", text:"Reason given: " + b.verificationNote }) : null,
-    actions);
+    panel ? null : actions, panel);
+}
+
+function renderBusinesses() {
+  const data = lastBusinesses;
+  if (!data) return;
+  // A panel whose business left this page (or changed) closes.
+  if (open && !data.items.some((b) => b.id === open.id)) open = null;
+  $("#content").replaceChildren(
+    el("p", { class:"summary", text:data.counts.pending + " pending · " + data.counts.rejected + " rejected · " + data.counts.verified + " approved" }),
+    result ? el("p", { class:"result " + (result.ok ? "ok" : "bad"), role:"status", text:result.text }) : null,
+    ...(data.items.length ? data.items.map(businessRow) : [el("p", { class:"empty", text:"No businesses yet." })]),
+    pager(data, () => { open = null; result = null; loadBusinesses(); }));
 }
 
 async function loadBusinesses() {
-  const out = $("#content");
   try {
-    const data = await api("/businesses?page=" + state.page);
-    out.replaceChildren(
-      el("p", { class:"summary", text:data.counts.pending + " pending · " + data.counts.rejected + " rejected · " + data.counts.verified + " approved" }),
-      ...(data.items.length ? data.items.map(businessRow) : [el("p", { class:"empty", text:"No businesses yet." })]),
-      pager(data, loadBusinesses));
+    lastBusinesses = await api("/businesses?page=" + state.page);
+    renderBusinesses();
   } catch (e) { failed(e); }
 }
 
@@ -212,7 +281,7 @@ async function loadSignups() {
 }
 
 function select(tab) {
-  state.tab = tab; state.page = 0; showError("");
+  state.tab = tab; state.page = 0; open = null; result = null; showError("");
   for (const b of document.querySelectorAll("nav button")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
   (tab === "businesses" ? loadBusinesses : loadSignups)();
 }

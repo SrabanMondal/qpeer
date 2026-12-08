@@ -11,6 +11,7 @@ import {
   QueueView,
   RateLimitDetails,
   TokenView,
+  VERIFICATION_NOTE_MAX,
   WaitlistResponse,
 } from "@qpeer/shared";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
@@ -390,6 +391,10 @@ describe("Admin page (/admin, Google sign-in through Firebase)", () => {
     );
     // Every script is the nonced module or the JSON block: no other inline JS.
     expect(html.match(/<script/g)?.length).toBe(2);
+    // In-app browsers block these dialogs: the page asks inline instead.
+    expect(html).not.toMatch(/\b(alert|prompt|confirm)\(/);
+    expect(html).toContain(`maxlength:String(NOTE_MAX)`);
+    expect(html).toContain(`const NOTE_MAX = ${VERIFICATION_NOTE_MAX};`);
     expect(csp).toContain(
       `script-src 'self' 'nonce-${nonce}' https://www.gstatic.com https://apis.google.com;`,
     );
