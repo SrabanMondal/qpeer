@@ -1,4 +1,73 @@
-// QPeer site: the waitlist form. No libraries, no tracking.
+// QPeer site: scroll story and the waitlist form. No libraries, no tracking.
+
+document.documentElement.classList.add("js");
+
+const reduceMotion = window.matchMedia(
+  "(prefers-reduced-motion: reduce)",
+).matches;
+
+/* ---------- Scroll reveals ---------- */
+const revealables = document.querySelectorAll("[data-reveal]");
+if (reduceMotion || !("IntersectionObserver" in window)) {
+  for (const el of revealables) el.classList.add("is-in");
+} else {
+  const revealer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add("is-in");
+        revealer.unobserve(entry.target);
+      }
+    },
+    { rootMargin: "0px 0px -8% 0px", threshold: 0.12 },
+  );
+  for (const el of revealables) revealer.observe(el);
+}
+
+/* ---------- Hero tickers: a wait that shrinks, a counter that calls ---------- */
+const waitTick = document.querySelector('[data-tick="wait"]');
+const callTick = document.querySelector('[data-tick="call"]');
+if (waitTick && callTick && !reduceMotion) {
+  let wait = 14;
+  let call = 8;
+  const swap = (el, text) => {
+    el.classList.add("is-ticking");
+    setTimeout(() => {
+      el.textContent = text;
+      el.classList.remove("is-ticking");
+    }, 260);
+  };
+  setInterval(() => {
+    if (document.hidden) return;
+    wait = wait <= 4 ? 14 : wait - 2;
+    call = call >= 14 ? 8 : call + 1;
+    swap(waitTick, `~${wait} min`);
+    setTimeout(() => swap(callTick, `#${call}`), 600);
+  }, 3200);
+}
+
+/* ---------- Running it: the sticky phone follows the step in view ---------- */
+const steps = document.querySelectorAll(".run-step");
+const screens = document.querySelectorAll(".screens img");
+if (steps.length && screens.length && "IntersectionObserver" in window) {
+  const show = (index) => {
+    steps.forEach((s, i) => {
+      s.classList.toggle("is-on", i === index);
+    });
+    screens.forEach((img, i) => {
+      img.classList.toggle("is-on", i === index);
+    });
+  };
+  const stepper = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) show(Number(entry.target.dataset.screen));
+      }
+    },
+    { rootMargin: "-45% 0px -45% 0px" },
+  );
+  for (const s of steps) stepper.observe(s);
+}
 
 /** API origin. Also listed in connect-src in /_headers: change both together. */
 const API_BASE = "https://qpeer-api-production.qpeer-api.workers.dev";
@@ -18,11 +87,31 @@ if (form) {
   const email = document.getElementById("email");
   const whatsapp = document.getElementById("whatsapp");
 
+  const doors = document.querySelectorAll(".door");
+  if (doors.length) form.classList.add("doors-on");
+
+  /** Shows the business fields and marks the matching door. */
+  function setBusiness(on) {
+    isBusiness.checked = on;
+    businessFields.hidden = !on;
+    isBusiness.setAttribute("aria-expanded", String(on));
+    for (const door of doors) {
+      const pressed = (door.dataset.door === "business") === on;
+      door.setAttribute("aria-pressed", String(pressed));
+    }
+  }
+
   isBusiness.addEventListener("change", () => {
-    businessFields.hidden = !isBusiness.checked;
-    isBusiness.setAttribute("aria-expanded", String(isBusiness.checked));
+    setBusiness(isBusiness.checked);
     if (isBusiness.checked) document.getElementById("business-name").focus();
   });
+
+  // The two doors (and the hero buttons that lead to them) pick a side.
+  for (const el of document.querySelectorAll("[data-door]")) {
+    el.addEventListener("click", () => {
+      setBusiness(el.dataset.door === "business");
+    });
+  }
 
   function fieldError(input, message) {
     const el = document.getElementById(`${input.id}-error`);

@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>QPeer: join the line, skip the waiting room</title>
-  <meta name="description" content="QPeer shows live waits at clinics, labs, salons and offices near you. Scan the QR at the counter, wait wherever you like, and get an alert when it's almost your turn. Pilot in Jammu.">
+  <title>QPeer: the wait, finally worth something</title>
+  <meta name="description" content="QPeer shows live waits at clinics, labs, salons and offices. Customers see how long before they go and wait wherever they like. Businesses get a calm counter, a new source of income and a reputation earned in the line. Pilot live in Jammu.">
   <meta name="theme-color" content="#ffffff">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="QPeer">
-  <meta property="og:title" content="QPeer: join the line, skip the waiting room">
-  <meta property="og:description" content="Live waits at clinics, labs, salons and offices near you. Join from the counter's QR, wait anywhere, get called on your phone. Pilot in Jammu.">
+  <meta property="og:title" content="QPeer: the wait, finally worth something">
+  <meta property="og:description" content="Shorter waits for customers. A calm counter, new income and a better name for the places they wait at. Pilot live in Jammu.">
   <meta property="og:url" content="https://qpeer.pages.dev/">
   <meta property="og:image" content="https://qpeer.pages.dev/assets/og.jpg">
   <meta property="og:image:width" content="1200">
@@ -19,7 +19,7 @@
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;600;800&amp;display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&amp;family=Mukta:wght@400;600;800&amp;display=swap">
   <link rel="stylesheet" href="/assets/site.css">
   <script src="/assets/site.js" defer></script>
 </head>
@@ -32,144 +32,316 @@
         <img src="/assets/icon-192.png" alt="" width="36" height="36">
         QPeer
       </a>
-      <a class="pill pill--outline" href="#waitlist">Join the waitlist</a>
+      <nav class="site-nav" aria-label="On this page">
+        <a href="#idea">How it works</a>
+        <a href="#engine">For businesses</a>
+        <a class="pill pill--small" href="#waitlist">Join the waitlist</a>
+      </nav>
     </div>
   </header>
 
   <main id="main">
-    <!-- Hero -->
+    <!-- 1. Hero: both sides at once -->
     <section class="hero" aria-labelledby="hero-title">
       <div class="wrap">
-        <div>
-          <p class="overline rise"><span class="dot" aria-hidden="true"></span>Pilot running in Jammu</p>
-          <h1 id="hero-title" class="rise rise-2">Join the line. Skip the waiting room.</h1>
-          <p class="lead rise rise-3">QPeer shows live waits at clinics, labs, salons and offices near you. Scan the QR at the counter, wait wherever you like, and your phone tells you when it's almost your turn.</p>
-          <div class="hero-actions rise rise-4">
-            <a class="pill" href="#waitlist">Join the waitlist</a>
-            <a class="text-link" href="#how">How it works</a>
+        <p class="overline rise"><span class="live-dot" aria-hidden="true"></span>Pilot live in Jammu</p>
+        <h1 id="hero-title" class="display rise rise-2">The wait, finally worth something.</h1>
+
+        <div class="duo hero-duo">
+          <div class="side side--you rise rise-3">
+            <p class="side-label">For you</p>
+            <p class="side-line">See how long before you leave. Join from anywhere. Pay a little to skip it.</p>
+            <a class="pill" href="#waitlist" data-door="customer">I want shorter waits</a>
+          </div>
+          <div class="side side--biz rise rise-4">
+            <p class="side-label">For your business</p>
+            <p class="side-line">A calm counter, new income from people who value their time, and a reputation earned in the line.</p>
+            <a class="pill pill--line" href="#waitlist" data-door="business">I run a place</a>
           </div>
         </div>
-        <div class="hero-visual rise rise-3">
-          <div class="phone">
-            <img src="/assets/screen-w14.webp" width="600" height="1133" alt="QPeer on a phone: It's your turn. Counter 1. Show #10 and code PUUF at the counter." fetchpriority="high">
-          </div>
+
+        <div class="duo stage rise rise-4">
+          <figure class="stage-half stage-half--you">
+            <img class="stage-art" src="/assets/art-hero-you-960.webp" srcset="/assets/art-hero-you-480.webp 480w, /assets/art-hero-you-960.webp 960w" sizes="(min-width: 960px) 580px, 50vw" width="960" height="1200" alt="" fetchpriority="high">
+            <div class="phone phone--stage">
+              <img src="/assets/screen-x2.webp" width="600" height="1133" alt="QPeer on a customer's phone: Where do you want to go? The shortest waits near you now: No wait, about 53 minutes, about 1 hour 22 minutes.">
+            </div>
+            <p class="chip chip--pin" aria-hidden="true"><span class="chip-k">Lab · 0.8 km</span><b data-tick="wait">~14 min</b></p>
+          </figure>
+          <figure class="stage-half stage-half--biz">
+            <img class="stage-art" src="/assets/art-hero-desk-960.webp" srcset="/assets/art-hero-desk-480.webp 480w, /assets/art-hero-desk-960.webp 960w" sizes="(min-width: 960px) 580px, 50vw" width="960" height="1200" alt="">
+            <div class="phone phone--stage">
+              <img src="/assets/screen-w5.webp" width="600" height="1133" alt="The QPeer staff console for Eye OPD: next up #8 and #9, two waiting, and one big button, Call #8.">
+            </div>
+            <p class="chip chip--pin" aria-hidden="true"><span class="chip-k">Now calling</span><b data-tick="call">#8</b></p>
+          </figure>
         </div>
       </div>
     </section>
 
-    <!-- Problem -->
+    <!-- 2. The problem, from both sides of the counter -->
     <section class="problem" aria-labelledby="problem-title">
       <div class="wrap">
-        <p class="overline">The problem</p>
-        <h2 id="problem-title" class="h2">You find out how long the wait is only after you get there.</h2>
-        <ul class="problem-list">
-          <li>Then you stand for two hours, or go home and come back another day.</li>
-          <li>You can't step out, in case they call your number while you're gone.</li>
-          <li>The clinic down the road may have no wait at all. There's no way to know.</li>
-        </ul>
-      </div>
-    </section>
+        <p class="overline" data-reveal>The problem</p>
+        <h2 id="problem-title" class="h2" data-reveal>Today the wait costs both sides of the counter, and nobody can see it.</h2>
 
-    <!-- How it works: customers -->
-    <section class="steps" id="how" aria-labelledby="how-title">
-      <div class="wrap">
-        <p class="overline">For customers</p>
-        <h2 id="how-title" class="h2">Three steps. No crowd at the counter.</h2>
-        <ol class="step-list">
-          <li>
-            <div class="step-visual">
-              <div class="phone">
-                <img src="/assets/screen-x2.webp" width="600" height="1133" loading="lazy" alt="QPeer home screen: Where do you want to go? A search box, then the shortest waits near you now.">
-              </div>
+        <div class="duo mirror">
+          <article class="mirror-side side--you" data-reveal>
+            <div class="art-frame">
+              <img src="/assets/art-problem-outside-1280.webp" srcset="/assets/art-problem-outside-640.webp 640w, /assets/art-problem-outside-1280.webp 1280w" sizes="(min-width: 960px) 560px, 100vw" width="1280" height="720" loading="lazy" alt="">
             </div>
-            <span class="step-num" aria-hidden="true">1</span>
-            <h3>See the wait before you go</h3>
-            <p>Places near you, how many people are waiting, and about how long it will take.</p>
-          </li>
-          <li>
-            <div class="step-visual step-visual--art">
-              <img src="/assets/art-waiting.webp" width="1000" height="725" loading="lazy" alt="">
+            <h3 class="side-label">Waiting outside</h3>
+            <ul class="ruled">
+              <li>You learn how long it is only after you arrive.</li>
+              <li>You can't step out, in case they call you.</li>
+              <li>The place down the road may have no wait. There's no way to know.</li>
+            </ul>
+          </article>
+          <article class="mirror-side side--biz" data-reveal>
+            <div class="art-frame">
+              <img src="/assets/art-problem-desk-1280.webp" srcset="/assets/art-problem-desk-640.webp 640w, /assets/art-problem-desk-1280.webp 1280w" sizes="(min-width: 960px) 560px, 100vw" width="1280" height="720" loading="lazy" alt="">
             </div>
-            <span class="step-num" aria-hidden="true">2</span>
-            <h3>Join, then wait where you like</h3>
-            <p>Scan the QR at the counter, or join from the app when you're nearby. Have tea, sit in the car, run an errand.</p>
-          </li>
-          <li>
-            <div class="step-visual">
-              <div class="phone">
-                <img src="/assets/screen-v3j.webp" width="600" height="1133" loading="lazy" alt="QPeer ticket: Almost your turn. 2 to 3 people before you. Stay near the counter, we'll alert you the moment you're called.">
-              </div>
-            </div>
-            <span class="step-num" aria-hidden="true">3</span>
-            <h3>Get an alert when you're almost up</h3>
-            <p>And another when you're called, with your counter and your ticket code.</p>
-          </li>
-        </ol>
-      </div>
-    </section>
-
-    <!-- Businesses -->
-    <section class="split split--dark" id="business" aria-labelledby="biz-title">
-      <div class="wrap">
-        <div>
-          <p class="overline">For businesses</p>
-          <h2 id="biz-title" class="h2">A calm console for the counter.</h2>
-          <p class="lead">Nothing to buy. A printed QR code and a phone run the whole queue.</p>
-          <ul class="features">
-            <li class="feature">
-              <h3>One button calls the next person</h3>
-              <p>Their phone tells them which counter. Nobody crowds the desk asking when it's their turn.</p>
-            </li>
-            <li class="feature">
-              <h3>No phone? Add them anyway</h3>
-              <p>Staff add the person and hand over a slip with a short code. Same line, same order.</p>
-            </li>
-            <li class="feature">
-              <h3>Know your busy hours</h3>
-              <p>Insights show when people come and how long they wait, so you know when to open another counter.</p>
-            </li>
-          </ul>
+            <h3 class="side-label">Behind the desk</h3>
+            <ul class="ruled">
+              <li>A crowd at the desk, all asking "how long?"</li>
+              <li>People walk out, and you never learn why.</li>
+              <li>Packed at 11, empty at 3. Nothing fills the gap.</li>
+            </ul>
+          </article>
         </div>
-        <div class="split-visual">
-          <div class="phone">
-            <img src="/assets/screen-w5.webp" width="600" height="1133" loading="lazy" alt="QPeer staff console for Eye OPD: next up #8 and #9, two waiting, and a big Call #8 button.">
+      </div>
+    </section>
+
+    <!-- 3. The idea -->
+    <section class="idea" id="idea" aria-labelledby="idea-title">
+      <div class="wrap">
+        <p class="overline" data-reveal>The idea</p>
+        <h2 id="idea-title" class="display display--2" data-reveal><span class="dim">Maps tells you where.</span> QPeer tells you how long.</h2>
+        <p class="lead" data-reveal>Live waits on the places people already look for. Not last month's average: today's line, as it moves.</p>
+
+        <figure class="street" data-reveal>
+          <img src="/assets/art-street-1280.webp" srcset="/assets/art-street-640.webp 640w, /assets/art-street-1280.webp 1280w" sizes="(min-width: 1240px) 1180px, 100vw" width="1280" height="720" loading="lazy" alt="A small town street from above, each shop with its wait right now: about 50 minutes, no wait, about 15 minutes. The one with no wait is picked.">
+
+          <span class="map-pin map-pin--a" aria-hidden="true">~50 min</span>
+          <span class="map-pin map-pin--b map-pin--on" aria-hidden="true">No wait</span>
+          <span class="map-pin map-pin--c" aria-hidden="true">~15 min</span>
+          <span class="map-card" aria-hidden="true">
+            <span class="map-card-name">Eye clinic</span>
+            <span class="map-card-sub">0.6 km · Open · no wait</span>
+            <span class="map-card-join">Join</span>
+          </span>
+        </figure>
+
+        <div class="duo duo--text">
+          <div class="side side--you" data-reveal>
+            <p class="side-label">For you</p>
+            <p class="side-line">Pick the shortest wait, not the nearest door.</p>
+          </div>
+          <div class="side side--biz" data-reveal>
+            <p class="side-label">For your business</p>
+            <p class="side-line">Your short wait is your advertisement. People nearby find you because of it.</p>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Ratings -->
-    <section class="split split--flip" id="ratings" aria-labelledby="ratings-title">
+    <!-- 4. The engine -->
+    <section class="engine" id="engine" aria-labelledby="engine-title">
       <div class="wrap">
-        <div>
-          <p class="overline">Verified ratings</p>
-          <h2 id="ratings-title" class="h2">Ratings only from people who were actually served.</h2>
-          <p class="lead">A ticket that was served can rate once: one rating for the visit, one for the service. Regular and priority customers are shown apart, so anyone can see if a place is fair to both.</p>
-          <ul class="rating-facts">
+        <div class="engine-head">
+          <p class="overline" data-reveal>How the wait becomes worth something</p>
+          <p class="soon" data-reveal>Paid features open after the pilot</p>
+        </div>
+        <h2 id="engine-title" class="display display--2" data-reveal>The convenience customers pay for is income owners earn.</h2>
+
+        <div class="duo engine-art">
+          <figure class="engine-fig side--you" data-reveal>
+            <div class="art-frame">
+              <img src="/assets/art-arrive-960.webp" srcset="/assets/art-arrive-480.webp 480w, /assets/art-arrive-960.webp 960w" sizes="(min-width: 960px) 580px, 100vw" width="960" height="1200" loading="lazy" alt="">
+            </div>
+            <figcaption><span class="side-label">For you</span>Arrive just in time and walk straight in.</figcaption>
+          </figure>
+          <figure class="engine-fig side--biz" data-reveal>
+            <div class="art-frame">
+              <img src="/assets/art-owner-960.webp" srcset="/assets/art-owner-480.webp 480w, /assets/art-owner-960.webp 960w" sizes="(min-width: 960px) 580px, 100vw" width="960" height="1200" loading="lazy" alt="">
+            </div>
+            <figcaption><span class="side-label">For your business</span>The same counter and the same staff, a new line of income.</figcaption>
+          </figure>
+        </div>
+
+        <ol class="rows">
+          <li class="row" data-reveal>
+            <h3>Reserve from home</h3>
+            <p>Pay a small fee, leave when your turn is near and walk straight in. No sitting in the waiting room.</p>
+          </li>
+          <li class="row" data-reveal>
+            <h3>Priority Pass</h3>
+            <p>On the days time matters more than money, skip ahead. A pass holder is called before the next regular turn.</p>
+          </li>
+          <li class="row" data-reveal>
+            <h3>Most of every fee stays with the business</h3>
+            <p>New income from the counter and staff you already have, paid by the people who value their time most.</p>
+          </li>
+          <li class="row" data-reveal>
+            <h3>Fair by design</h3>
+            <p>The owner sets how often a pass holder is called, say 1 in 3. Regulars are never pushed out, and their ratings are shown apart, so unfairness can't hide.</p>
+          </li>
+        </ol>
+
+        <figure class="queue-line" data-reveal>
+          <div class="line-track" aria-hidden="true">
+            <div class="line-door"></div>
+            <div class="line-clip">
+              <div class="line-people">
+                <span class="fig"></span><span class="fig"></span><span class="fig fig--pass"></span>
+                <span class="fig"></span><span class="fig"></span><span class="fig fig--pass"></span>
+                <span class="fig"></span><span class="fig"></span><span class="fig fig--pass"></span>
+                <span class="fig"></span><span class="fig"></span><span class="fig fig--pass"></span>
+                <span class="fig"></span><span class="fig"></span><span class="fig fig--pass"></span>
+                <span class="fig"></span><span class="fig"></span><span class="fig fig--pass"></span>
+                <span class="fig"></span><span class="fig"></span><span class="fig fig--pass"></span>
+              </div>
+            </div>
+          </div>
+          <figcaption>
+            <span class="key key--pass">Pass holder</span>
+            <span class="key">Regular</span>
+            <span class="key-note">At <b>1 in 3</b>: two regular turns, then one pass holder. The owner picks the number.</span>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- 5. Experience becomes the edge -->
+    <section class="trust" id="ratings" aria-labelledby="trust-title">
+      <div class="wrap">
+        <div class="trust-copy">
+          <p class="overline" data-reveal>Verified ratings</p>
+          <h2 id="trust-title" class="h2" data-reveal>Ratings only from people who were actually served.</h2>
+          <div class="duo duo--stack">
+            <div class="side side--you" data-reveal>
+              <p class="side-label">For you</p>
+              <p class="side-line">Trust real visits, not strangers online.</p>
+            </div>
+            <div class="side side--biz" data-reveal>
+              <p class="side-label">For your business</p>
+              <p class="side-line">Proof that you treat people well. Places without QPeer can't show this.</p>
+            </div>
+          </div>
+          <ul class="facts" data-reveal>
             <li>Real visits only</li>
             <li>Once per visit</li>
             <li>Can't be deleted</li>
-            <li>Shown from 5 ratings</li>
+            <li>Regular and priority shown apart</li>
           </ul>
         </div>
-        <div class="split-visual">
-          <div class="phone">
+        <div class="trust-visual" data-reveal>
+          <div class="phone phone--back">
+            <img src="/assets/screen-s8.webp" width="600" height="1133" loading="lazy" alt="After the visit, QPeer asks: How was your visit? And the service? One to five stars each.">
+          </div>
+          <div class="phone phone--front">
             <img src="/assets/screen-s19.webp" width="600" height="1133" loading="lazy" alt="A business page in QPeer: ratings from the last 90 days. Regular customers 4.1 for the visit and 4.3 for the service, from 7 visits. Priority customers 4.6 and 4.6, from 5 visits.">
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Waitlist -->
+    <!-- 6. Running it takes minutes -->
+    <section class="run" id="run" aria-labelledby="run-title">
+      <div class="wrap">
+        <p class="overline" data-reveal>Running it</p>
+        <h2 id="run-title" class="display display--2" data-reveal>A printed QR and a phone. That's the setup.</h2>
+        <div class="art-frame run-art" data-reveal>
+          <img src="/assets/art-counter-1280.webp" srcset="/assets/art-counter-640.webp 640w, /assets/art-counter-1280.webp 1280w" sizes="(min-width: 1240px) 1180px, 100vw" width="1280" height="720" loading="lazy" alt="">
+        </div>
+
+        <div class="run-grid">
+          <ol class="run-steps">
+            <li class="run-step is-on" data-screen="0">
+              <span class="run-num" aria-hidden="true">01</span>
+              <h3>Put your QR on the counter</h3>
+              <p>People scan it and join the line. The console shows who's next and how long someone joining now will wait.</p>
+              <div class="phone phone--inline"><img src="/assets/screen-w5.webp" width="600" height="1133" loading="lazy" alt="The console: next up #8 and #9, and a Call #8 button."></div>
+            </li>
+            <li class="run-step" data-screen="1">
+              <span class="run-num" aria-hidden="true">02</span>
+              <h3>One button calls the next person</h3>
+              <p>Their phone tells them which counter. Nobody crowds the desk asking when it's their turn.</p>
+              <div class="phone phone--inline"><img src="/assets/screen-x9.webp" width="600" height="1133" loading="lazy" alt="The console after a call: #3 Asha, called 4:28 PM, and a button to mark #3 served."></div>
+            </li>
+            <li class="run-step" data-screen="2">
+              <span class="run-num" aria-hidden="true">03</span>
+              <h3>No phone? Add them anyway</h3>
+              <p>Staff add the person and hand over a slip with a short code. Same line, same order.</p>
+              <div class="phone phone--inline"><img src="/assets/screen-add2.webp" width="600" height="1133" loading="lazy" alt="Add a person: for someone without a phone. They join at the end of the line and get a number to keep."></div>
+            </li>
+            <li class="run-step" data-screen="3">
+              <span class="run-num" aria-hidden="true">04</span>
+              <h3>See your busy hours</h3>
+              <p>Insights show who came, who gave up waiting and how you were rated. Your earnings show here too, once payments open.</p>
+              <div class="phone phone--inline"><img src="/assets/screen-s13.webp" width="600" height="1133" loading="lazy" alt="Insights: 235 joined, 18 didn't come, 7 percent gave up waiting, and ratings for regular and priority customers."></div>
+            </li>
+          </ol>
+          <div class="run-sticky" aria-hidden="true">
+            <div class="phone phone--sticky">
+              <div class="screens">
+                <img class="is-on" src="/assets/screen-w5.webp" width="600" height="1133" loading="lazy" alt="">
+                <img src="/assets/screen-x9.webp" width="600" height="1133" loading="lazy" alt="">
+                <img src="/assets/screen-add2.webp" width="600" height="1133" loading="lazy" alt="">
+                <img src="/assets/screen-s13.webp" width="600" height="1133" loading="lazy" alt="">
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. Where we are -->
+    <section class="now" aria-labelledby="now-title">
+      <div class="wrap">
+        <div class="now-copy">
+          <p class="overline" data-reveal><span class="live-dot" aria-hidden="true"></span>Where we are</p>
+          <h2 id="now-title" class="h2" data-reveal>Live in Jammu. Small on purpose.</h2>
+          <p class="lead" data-reveal>QPeer is running with a first few places in Jammu. We sit at the counter with them, fix what gets in the way, and then open the next city.</p>
+        </div>
+        <div class="art-frame now-art" data-reveal>
+          <img src="/assets/art-road-1104.webp" srcset="/assets/art-road-552.webp 552w, /assets/art-road-1104.webp 1104w" sizes="(min-width: 960px) 1180px, 100vw" width="1104" height="800" loading="lazy" alt="">
+        </div>
+        <dl class="status" data-reveal>
+          <div>
+            <dt>Live in the pilot</dt>
+            <dd>Live waits, joining by QR, calls and alerts on the phone, slips for people without one, verified ratings, insights.</dd>
+          </div>
+          <div>
+            <dt>Opens after the pilot</dt>
+            <dd>Reserve from home, Priority Pass and earnings for businesses.</dd>
+          </div>
+        </dl>
+        <!-- TODO(owner): pilot partners. Add real names and quotes only, with each
+             partner's permission, then remove `hidden`. No logos or numbers until then.
+        <ul class="partners" hidden>
+          <li class="partner"><blockquote>…</blockquote><p class="partner-name">Name, place, Jammu</p></li>
+        </ul> -->
+      </div>
+    </section>
+
+    <!-- 8. Two doors to the waitlist -->
     <section class="waitlist" id="waitlist" aria-labelledby="waitlist-title">
       <div class="wrap">
-        <div>
+        <div class="waitlist-copy">
           <p class="overline">Waitlist</p>
-          <h2 id="waitlist-title" class="h2">Get QPeer when it reaches you.</h2>
-          <p class="lead">Leave your email and we'll write when QPeer opens in your city. Run a clinic, lab, salon or office? Tell us, and we'll talk about joining the pilot.</p>
-          <div class="waitlist-art">
-            <img src="/assets/art-served.webp" width="1000" height="725" loading="lazy" alt="">
-          </div>
+          <h2 id="waitlist-title" class="h2">Which side of the counter are you on?</h2>
+          <fieldset class="doors">
+            <legend class="visually-hidden">I am joining as</legend>
+            <button class="door door--you" type="button" data-door="customer" aria-pressed="true">
+              <span class="door-title">I want shorter waits</span>
+              <span class="door-line">We'll write when QPeer opens in your city.</span>
+            </button>
+            <button class="door door--biz" type="button" data-door="business" aria-pressed="false">
+              <span class="door-title">I run a place</span>
+              <span class="door-line">Clinic, lab, salon or office? Let's talk about the pilot.</span>
+            </button>
+          </fieldset>
         </div>
 
         <div class="card" id="waitlist-card">
@@ -223,7 +395,7 @@
 
             <p class="form-error" id="form-error" role="alert" hidden></p>
 
-            <button class="pill" type="submit" id="waitlist-submit">Join the waitlist</button>
+            <button class="pill pill--wide" type="submit" id="waitlist-submit">Join the waitlist</button>
             <p class="form-note">We use your email only to write to you about QPeer. <a class="text-link" href="/privacy">Privacy</a></p>
             <noscript><p class="form-note">This form needs JavaScript. You can also email srabanmondal1@gmail.com.</p></noscript>
           </form>
