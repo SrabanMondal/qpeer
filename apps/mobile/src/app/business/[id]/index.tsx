@@ -11,21 +11,15 @@ import {
   LoadingState,
   OverflowMenu,
   Screen,
-  StatusBanner,
 } from "@/components/ui";
 import { useBusiness, useSetBusinessStatus } from "@/lib/api";
-import {
-  categoryLabel,
-  formatLatLng,
-  listingStatus,
-  todayText,
-} from "@/lib/format";
+import { categoryLabel, formatLatLng, todayText } from "@/lib/format";
 import { useOffline } from "@/lib/network";
 import { usePaymentsEnabled } from "@/lib/payments-switch";
 import { queueStateText } from "@/lib/place-format";
 import { writeStored } from "@/lib/storage";
 import { showErrorToast } from "@/lib/toast";
-import { VerificationStatus } from "@/screens/verification-status";
+import { BusinessStatus } from "@/screens/verification-status";
 
 /**
  * One business (BIZ-07). Job: an owner checks whether it is listed on the
@@ -66,7 +60,6 @@ export default function BusinessScreen() {
   }
 
   const b = business.data;
-  const status = listingStatus(b);
   const active = b.status === "active";
   const activeQueues = b.queues.filter((q) => q.status === "active");
   const archivedQueues = b.queues.filter((q) => q.status === "archived");
@@ -133,16 +126,9 @@ export default function BusinessScreen() {
         }}
       />
 
-      {/* Pilot: waiting for (or refused) the admin's approval. */}
-      <VerificationStatus business={b} />
-      {/* A banner only when not listed or inactive (listed is normal). */}
-      {status ? (
-        <StatusBanner
-          tone={status.tone}
-          title={status.title}
-          detail={status.detail}
-        />
-      ) : null}
+      {/* One block: approval (pilot), not listed or inactive; nothing
+          when listed and approved. */}
+      <BusinessStatus business={b} />
       {active ? null : (
         // Inactive: activating is this state's one primary action.
         <Button

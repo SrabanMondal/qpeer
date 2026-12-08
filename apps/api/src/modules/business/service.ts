@@ -25,6 +25,7 @@ import type { Db } from "../../db/client";
 import {
   analyticsHourly,
   type Business,
+  businessChanges,
   businesses,
   businessMembers,
   type Queue,
@@ -414,12 +415,75 @@ export async function getBusinessForViewer(
   return view;
 }
 
+/** A pin as stored in `business_changes`: "lat,lng", or null for no pin. */
+function pinText(lat: number | null, lng: number | null): string | null {
+  return lat === null || lng === null ? null : `${lat},${lng}`;
+}
+
+/**
+ * "Changed since approval" (owner 2026-12-08): the fields of an approved
+ * business an admin wants to see again when they change. Hours, phone and
+ * queues are not tracked; a value saved unchanged is not a change.
+ */
+function trackedChanges(
+  b: Business,
+  patch: UpdateBusinessBody,
+): {
+  field: "name" | "category" | "address" | "pin";
+  oldValue: string | null;
+  newValue: string | null;
+}[] {
+  const out: ReturnType<typeof trackedChanges> = [];
+  if (patch.name !== undefined && patch.name !== b.name) {
+    out.push({ field: "name", oldValue: b.name, newValue: patch.name });
+  }
+  if (patch.category !== undefined && patch.category !== b.category) {
+    out.push({
+      field: "category",
+      oldValue: b.category,
+      newValue: patch.category,
+    });
+  }
+  if (patch.address !== undefined && patch.address !== b.address) {
+    out.push({
+      field: "address",
+      oldValue: b.address,
+      newValue: patch.address,
+    });
+  }
+  if (patch.location !== undefined) {
+    const oldPin = pinText(b.lat, b.lng);
+    const newPin = pinText(patch.location.lat, patch.location.lng);
+    if (oldPin !== newPin) {
+      out.push({ field: "pin", oldValue: oldPin, newValue: newPin });
+    }
+  }
+  return out;
+}
+
 /** BIZ-02/04/05: partial update, including moving the pin. Caller is the owner. */
 export async function updateBusiness(
   { db, now, env }: ServiceCtx,
   businessId: string,
   patch: UpdateBusinessBody,
+  by: string,
 ): Promise<BusinessView> {
+  const [before] = await db
+    .select()
+    .from(businesses)
+    .where(eq(businesses.id, businessId))
+    .limit(1);
+  if (!before) throw notFound();
+  const changes =
+    before.verification === "verified"
+      ? trackedChanges(before, patch).map((c) => ({
+          id: newId(),
+          businessId,
+          ...c,
+          changedAt: new Date(now),
+          changedBy: by,
+        }))
+      : [];
   const set: Partial<typeof businesses.$inferInsert> = {
     updatedAt: new Date(now),
   };
@@ -440,6 +504,7 @@ export async function updateBusiness(
     .where(eq(businesses.id, businessId))
     .returning({ id: businesses.id });
   if (updated.length === 0) throw notFound();
+  if (changes.length > 0) await db.insert(businessChanges).values(changes);
   if (patch.location !== undefined) {
     // BIZ-04: the map snapshot follows the pin immediately.
     await db

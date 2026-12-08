@@ -2,9 +2,10 @@ import type { BusinessView } from "@qpeer/shared";
 import { StyleSheet, View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
-import { Button, Icon } from "@/components/ui";
+import { Button, Icon, StatusBanner } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
 import { useAskForReview } from "@/lib/api";
+import { listingStatus, missingText } from "@/lib/format";
 import { useOffline } from "@/lib/network";
 import { showErrorToast, showToast } from "@/lib/toast";
 
@@ -34,10 +35,36 @@ export function verificationShort(b: BusinessView): string | null {
 }
 
 /**
- * The calm status line on the business screen: an icon and the sentence,
- * muted (not an alert); rejected adds "Ask for review" for the owner.
+ * The business screen's one status block (phone check 2026-12-08: the
+ * approval line and the "Not listed yet" card both said "not on the map").
+ * Amber only when the owner must act (add a pin or a queue); the calm line
+ * otherwise.
  */
-export function VerificationStatus({ business }: { business: BusinessView }) {
+export function BusinessStatus({ business: b }: { business: BusinessView }) {
+  if (b.verification === "rejected") return <VerificationStatus business={b} />;
+  const listing = listingStatus(b);
+  if (b.status === "inactive" && listing) {
+    return <StatusBanner {...listing} />;
+  }
+  if (b.verification === "pending") {
+    const missing = b.missingForListing ?? [];
+    if (missing.length === 0) return <VerificationStatus business={b} />;
+    return (
+      <StatusBanner
+        tone="paused"
+        title={`Before you show on the map: ${missingText(missing)}.`}
+        detail="Then we review your business."
+      />
+    );
+  }
+  return listing ? <StatusBanner {...listing} /> : null;
+}
+
+/**
+ * The calm status line: an icon and the sentence, muted (not an alert);
+ * rejected adds "Ask for review" for the owner.
+ */
+function VerificationStatus({ business }: { business: BusinessView }) {
   const text = verificationText(business);
   const ask = useAskForReview(business.id);
   const offline = useOffline();

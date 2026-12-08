@@ -11,6 +11,7 @@ import {
   QueueView,
   RateLimitDetails,
   TokenView,
+  VERIFICATION_NOTE_MAX,
   WaitlistResponse,
 } from "@qpeer/shared";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
@@ -390,12 +391,22 @@ describe("Admin page (/admin, Google sign-in through Firebase)", () => {
     );
     // Every script is the nonced module or the JSON block: no other inline JS.
     expect(html.match(/<script/g)?.length).toBe(2);
+    // In-app browsers block these dialogs: the page asks inline instead.
+    expect(html).not.toMatch(/\b(alert|prompt|confirm)\(/);
+    expect(html).toContain(`maxlength:String(NOTE_MAX)`);
+    expect(html).toContain(`const NOTE_MAX = ${VERIFICATION_NOTE_MAX};`);
     expect(csp).toContain(
       `script-src 'self' 'nonce-${nonce}' https://www.gstatic.com https://apis.google.com;`,
     );
     expect(csp).toContain(
-      `frame-src https://${TEST_PROJECT_ID}.firebaseapp.com;`,
+      `frame-src https://${TEST_PROJECT_ID}.firebaseapp.com https://www.openstreetmap.org;`,
     );
+    expect(csp).toContain(
+      `style-src 'nonce-${nonce}' https://fonts.googleapis.com; font-src https://fonts.gstatic.com;`,
+    );
+    expect(csp).toContain("img-src 'self' data:;");
+    // No inline style attributes (the CSP would block them).
+    expect(html).not.toMatch(/style="|style:"/);
     expect(csp).toContain(
       "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com;",
     );
@@ -603,6 +614,30 @@ describe("Admin page (/admin, Google sign-in through Firebase)", () => {
     });
     expect(list.counts.rejected).toBeGreaterThanOrEqual(1);
     expect(list.page).toBe(0);
+    const rejectedOnly = await expectOk(
+      await asAdmin("GET", "/admin/api/businesses?status=rejected", jwt),
+      200,
+      AdminBusinessesResponse,
+    );
+    expect(rejectedOnly.items.map((i) => i.verification)).toEqual(
+      rejectedOnly.items.map(() => "rejected"),
+    );
+    expect(rejectedOnly.items.map((i) => i.id)).toContain(b.biz.id);
+    expect(rejectedOnly.counts).toEqual(list.counts);
+    const decided = await expectOk(
+      await asAdmin("GET", "/admin/api/businesses?status=decided", jwt),
+      200,
+      AdminBusinessesResponse,
+    );
+    const decidedIds = decided.items.map((i) => i.id);
+    expect(decidedIds).toEqual(expect.arrayContaining([a.biz.id, b.biz.id]));
+    expect(decidedIds).not.toContain(c.biz.id);
+    expect(decided.items.every((i) => i.verification !== "pending")).toBe(true);
+    await expectError(
+      await asAdmin("GET", "/admin/api/businesses?status=nope", jwt),
+      400,
+      "invalid_input",
+    );
   });
 
   it("approve, reject (reason required) and back to pending record the admin; owner sees it", async () => {
@@ -687,6 +722,149 @@ describe("Admin page (/admin, Google sign-in through Firebase)", () => {
       await asAdmin("POST", path, jwt, {}, { Origin: "http://localhost" }),
       200,
       AdminBusiness,
+    );
+  });
+
+  it("changed since approval: name/category/address/pin edits are recorded and stay listed; hours and phone are not", async () => {
+    const jwt = await sign({});
+    const { biz } = await openBusiness(api, owner);
+    const changedOf = async () => {
+      const list = await expectOk(
+        await asAdmin("GET", "/admin/api/businesses", jwt),
+        200,
+        AdminBusinessesResponse,
+      );
+      return {
+        row: list.changed.find((b) => b.id === biz.id),
+        count: list.counts.changed,
+      };
+    };
+    const patch = async (body: unknown) =>
+      expectOk(
+        await api.call("PATCH", `/v1/businesses/${biz.id}`, owner, body),
+        200,
+        BusinessView,
+      );
+
+    // Pending: not tracked (the whole business is reviewed anyway).
+    await patch({ name: "Before Approval" });
+    expect((await changedOf()).row).toBeUndefined();
+
+    await expectOk(
+      await asAdmin("POST", `/admin/api/businesses/${biz.id}/approve`, jwt, {}),
+      200,
+      AdminBusiness,
+    );
+    // Hours, phone and an unchanged name are not changes.
+    await patch({
+      phone: "+919876543210",
+      name: "Before Approval",
+      hours: {
+        mon: [{ from: "09:00", to: "17:00" }],
+        tue: [],
+        wed: [],
+        thu: [],
+        fri: [],
+        sat: [],
+        sun: [],
+      },
+    });
+    const before = await changedOf();
+    expect(before.row).toBeUndefined();
+
+    api.clock.t += 1000;
+    const renamed = await patch({
+      name: "Renamed Clinic",
+      category: "lab",
+      address: "New Road",
+      location: { lat: JAMMU.lat + 0.001, lng: JAMMU.lng },
+    });
+    expect(renamed.listed).toBe(true);
+    expect(await mapIds(api, customer)).toContain(biz.id);
+    const after = await changedOf();
+    expect(after.count).toBe(before.count + 1);
+    expect(after.row?.verification).toBe("verified");
+    expect(
+      after.row?.changes.map((c) => [c.field, c.oldValue, c.newValue]),
+    ).toEqual([
+      ["name", "Before Approval", "Renamed Clinic"],
+      ["category", "clinic", "lab"],
+      ["address", "", "New Road"],
+      ["pin", `${JAMMU.lat},${JAMMU.lng}`, `${JAMMU.lat + 0.001},${JAMMU.lng}`],
+    ]);
+    const until = after.row?.changes.at(-1)?.changedAt ?? 0;
+
+    // A change saved after the admin looked still shows after "Looks fine".
+    api.clock.t += 1000;
+    await patch({ name: "Renamed Again" });
+    await expectOk(
+      await asAdmin(
+        "POST",
+        `/admin/api/businesses/${biz.id}/changes/reviewed`,
+        jwt,
+        { until },
+      ),
+      200,
+      AdminBusiness,
+    );
+    const left = await changedOf();
+    expect(left.row?.changes.map((c) => c.newValue)).toEqual(["Renamed Again"]);
+    await expectOk(
+      await asAdmin(
+        "POST",
+        `/admin/api/businesses/${biz.id}/changes/reviewed`,
+        jwt,
+        { until: api.clock.t },
+      ),
+      200,
+      AdminBusiness,
+    );
+    expect((await changedOf()).row).toBeUndefined();
+    expect(await mapIds(api, customer)).toContain(biz.id);
+
+    // "Back to pending" hides it and clears its changes.
+    api.clock.t += 1000;
+    await patch({ address: "Third Road" });
+    expect((await changedOf()).row?.changes).toHaveLength(1);
+    await expectOk(
+      await asAdmin("POST", `/admin/api/businesses/${biz.id}/pending`, jwt, {}),
+      200,
+      AdminBusiness,
+    );
+    expect((await changedOf()).row).toBeUndefined();
+    expect(await mapIds(api, customer)).not.toContain(biz.id);
+  });
+
+  it("changes/reviewed: admin only, JSON body, unknown business 404", async () => {
+    const jwt = await sign({});
+    const { biz } = await openBusiness(api, owner);
+    const path = `/admin/api/businesses/${biz.id}/changes/reviewed`;
+    await expectError(
+      await asAdmin("POST", path, await sign({ email: "x@example.com" }), {
+        until: 1,
+      }),
+      403,
+      "forbidden",
+    );
+    await expectError(
+      await asAdmin("POST", path, owner, { until: 1 }),
+      403,
+      "forbidden",
+    );
+    await expectError(
+      await asAdmin("POST", path, jwt, {}),
+      400,
+      "invalid_input",
+    );
+    await expectError(
+      await asAdmin(
+        "POST",
+        "/admin/api/businesses/nope/changes/reviewed",
+        jwt,
+        { until: 1 },
+      ),
+      404,
+      "not_found",
     );
   });
 

@@ -78,16 +78,62 @@ export const AdminBusiness = z.object({
 
 export type AdminBusiness = z.infer<typeof AdminBusiness>;
 
+/** Fields of an approved business whose changes an admin reviews. */
+export const TrackedBusinessField = z.enum([
+  "name",
+  "category",
+  "address",
+  "pin",
+]);
+export type TrackedBusinessField = z.infer<typeof TrackedBusinessField>;
+
+/**
+ * One unreviewed change of an approved business (owner 2026-12-08).
+ * Category values are the category key; pin values are "lat,lng" (old null
+ * when there was no pin).
+ */
+export const AdminBusinessChange = z.object({
+  id: z.string(),
+  field: TrackedBusinessField,
+  oldValue: z.string().nullable(),
+  newValue: z.string().nullable(),
+  changedAt: z.number().int(),
+});
+export type AdminBusinessChange = z.infer<typeof AdminBusinessChange>;
+
+/** An approved business with changes since approval, oldest change first. */
+export const AdminChangedBusiness = AdminBusiness.extend({
+  changes: z.array(AdminBusinessChange),
+});
+export type AdminChangedBusiness = z.infer<typeof AdminChangedBusiness>;
+
+/** Most businesses the "Changed since approval" group lists at once. */
+export const ADMIN_CHANGED_MAX = 50;
+
 export const AdminBusinessesResponse = z.object({
   items: z.array(AdminBusiness),
   page: z.number().int(),
   hasMore: z.boolean(),
+  /** "Changed since approval": every approved business with unreviewed changes (at most ADMIN_CHANGED_MAX). */
+  changed: z.array(AdminChangedBusiness),
   counts: z.object({
     pending: z.number().int(),
     verified: z.number().int(),
     rejected: z.number().int(),
+    /** Approved businesses with unreviewed changes. */
+    changed: z.number().int(),
   }),
 });
+
+/**
+ * POST /admin/api/businesses/:id/changes/reviewed ("Looks fine"): marks the
+ * business's changes up to `until` (the newest `changedAt` the admin saw)
+ * reviewed, so a change saved meanwhile still shows.
+ */
+export const AdminChangesReviewedBody = z
+  .object({ until: z.number().int().min(0) })
+  .strict();
+export type AdminChangesReviewedBody = z.infer<typeof AdminChangesReviewedBody>;
 
 export type AdminBusinessesResponse = z.infer<typeof AdminBusinessesResponse>;
 

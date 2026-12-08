@@ -280,8 +280,8 @@ export default function TicketScreen() {
     });
     if (!ok) return;
     try {
+      // No toast: the ended screen itself says "You left the queue".
       await leave.mutateAsync();
-      showToast({ title: "You left the queue", tone: "success" });
     } catch (e) {
       showErrorToast("Couldn't leave the queue", e);
       void token.refetch();
@@ -311,14 +311,16 @@ export default function TicketScreen() {
     });
     if (!ok) return;
     try {
+      // The ended screen says "Ticket cancelled"; the toast adds only the
+      // refund, which that screen doesn't know.
       const r = await cancel.mutateAsync();
-      showToast({
-        title: booked ? "Pass cancelled" : "Ticket cancelled",
-        message: r.refund
-          ? `A refund of ${r.refundPct ?? 100}% of the fee has started. It takes 5–7 days to reach your account.`
-          : "No refund for this cancel.",
-        tone: "success",
-      });
+      if (r.refund) {
+        showToast({
+          title: `Refund of ${r.refundPct ?? 100}% started`,
+          message: "It takes 5–7 days to reach your account.",
+          tone: "success",
+        });
+      }
     } catch (e) {
       showErrorToast(`Couldn't cancel the ${what}`, e);
       void token.refetch();
