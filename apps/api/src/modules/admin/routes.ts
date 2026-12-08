@@ -1,4 +1,4 @@
-import { AdminRejectBody } from "@qpeer/shared";
+import { AdminChangesReviewedBody, AdminRejectBody } from "@qpeer/shared";
 import { type Context, Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
@@ -152,6 +152,18 @@ export function adminRoutes(opts: { firebaseKeys?: KeySource } = {}) {
         ),
       ),
     )
+    .post("/api/businesses/:id/changes/reviewed", sameOriginJson, async (c) => {
+      const body = await parseBody(c, AdminChangesReviewedBody);
+      return c.json(
+        await service.markChangesReviewed(
+          c.env.DB,
+          c.req.param("id"),
+          body.until,
+          c.get("adminEmail") ?? "",
+          c.get("clock").now(),
+        ),
+      );
+    })
     .get("/api/signups", async (c) => {
       const q = parseQuery(c, PageQuery);
       return c.json(await service.listSignups(c.env.DB, q.page));

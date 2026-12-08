@@ -695,6 +695,149 @@ describe("Admin page (/admin, Google sign-in through Firebase)", () => {
     );
   });
 
+  it("changed since approval: name/category/address/pin edits are recorded and stay listed; hours and phone are not", async () => {
+    const jwt = await sign({});
+    const { biz } = await openBusiness(api, owner);
+    const changedOf = async () => {
+      const list = await expectOk(
+        await asAdmin("GET", "/admin/api/businesses", jwt),
+        200,
+        AdminBusinessesResponse,
+      );
+      return {
+        row: list.changed.find((b) => b.id === biz.id),
+        count: list.counts.changed,
+      };
+    };
+    const patch = async (body: unknown) =>
+      expectOk(
+        await api.call("PATCH", `/v1/businesses/${biz.id}`, owner, body),
+        200,
+        BusinessView,
+      );
+
+    // Pending: not tracked (the whole business is reviewed anyway).
+    await patch({ name: "Before Approval" });
+    expect((await changedOf()).row).toBeUndefined();
+
+    await expectOk(
+      await asAdmin("POST", `/admin/api/businesses/${biz.id}/approve`, jwt, {}),
+      200,
+      AdminBusiness,
+    );
+    // Hours, phone and an unchanged name are not changes.
+    await patch({
+      phone: "+919876543210",
+      name: "Before Approval",
+      hours: {
+        mon: [{ from: "09:00", to: "17:00" }],
+        tue: [],
+        wed: [],
+        thu: [],
+        fri: [],
+        sat: [],
+        sun: [],
+      },
+    });
+    const before = await changedOf();
+    expect(before.row).toBeUndefined();
+
+    api.clock.t += 1000;
+    const renamed = await patch({
+      name: "Renamed Clinic",
+      category: "lab",
+      address: "New Road",
+      location: { lat: JAMMU.lat + 0.001, lng: JAMMU.lng },
+    });
+    expect(renamed.listed).toBe(true);
+    expect(await mapIds(api, customer)).toContain(biz.id);
+    const after = await changedOf();
+    expect(after.count).toBe(before.count + 1);
+    expect(after.row?.verification).toBe("verified");
+    expect(
+      after.row?.changes.map((c) => [c.field, c.oldValue, c.newValue]),
+    ).toEqual([
+      ["name", "Before Approval", "Renamed Clinic"],
+      ["category", "clinic", "lab"],
+      ["address", "", "New Road"],
+      ["pin", `${JAMMU.lat},${JAMMU.lng}`, `${JAMMU.lat + 0.001},${JAMMU.lng}`],
+    ]);
+    const until = after.row?.changes.at(-1)?.changedAt ?? 0;
+
+    // A change saved after the admin looked still shows after "Looks fine".
+    api.clock.t += 1000;
+    await patch({ name: "Renamed Again" });
+    await expectOk(
+      await asAdmin(
+        "POST",
+        `/admin/api/businesses/${biz.id}/changes/reviewed`,
+        jwt,
+        { until },
+      ),
+      200,
+      AdminBusiness,
+    );
+    const left = await changedOf();
+    expect(left.row?.changes.map((c) => c.newValue)).toEqual(["Renamed Again"]);
+    await expectOk(
+      await asAdmin(
+        "POST",
+        `/admin/api/businesses/${biz.id}/changes/reviewed`,
+        jwt,
+        { until: api.clock.t },
+      ),
+      200,
+      AdminBusiness,
+    );
+    expect((await changedOf()).row).toBeUndefined();
+    expect(await mapIds(api, customer)).toContain(biz.id);
+
+    // "Back to pending" hides it and clears its changes.
+    api.clock.t += 1000;
+    await patch({ address: "Third Road" });
+    expect((await changedOf()).row?.changes).toHaveLength(1);
+    await expectOk(
+      await asAdmin("POST", `/admin/api/businesses/${biz.id}/pending`, jwt, {}),
+      200,
+      AdminBusiness,
+    );
+    expect((await changedOf()).row).toBeUndefined();
+    expect(await mapIds(api, customer)).not.toContain(biz.id);
+  });
+
+  it("changes/reviewed: admin only, JSON body, unknown business 404", async () => {
+    const jwt = await sign({});
+    const { biz } = await openBusiness(api, owner);
+    const path = `/admin/api/businesses/${biz.id}/changes/reviewed`;
+    await expectError(
+      await asAdmin("POST", path, await sign({ email: "x@example.com" }), {
+        until: 1,
+      }),
+      403,
+      "forbidden",
+    );
+    await expectError(
+      await asAdmin("POST", path, owner, { until: 1 }),
+      403,
+      "forbidden",
+    );
+    await expectError(
+      await asAdmin("POST", path, jwt, {}),
+      400,
+      "invalid_input",
+    );
+    await expectError(
+      await asAdmin(
+        "POST",
+        "/admin/api/businesses/nope/changes/reviewed",
+        jwt,
+        { until: 1 },
+      ),
+      404,
+      "not_found",
+    );
+  });
+
   it("sign-ups: totals, newest first, CSV download", async () => {
     const jwt = await sign({});
     const post = (body: unknown, ip: string) =>

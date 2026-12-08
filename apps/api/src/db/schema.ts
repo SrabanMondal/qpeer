@@ -542,6 +542,43 @@ export const waitlist = sqliteTable(
 );
 
 /**
+ * "Changed since approval" (owner 2026-12-08): when an approved business
+ * changes its name, category, address or pin it stays approved and listed,
+ * and each changed field is one row here until an admin reviews it on the
+ * admin page ("Looks fine" or "Back to pending"; any approval decision also
+ * marks the business's rows reviewed). Pin rows hold "lat,lng" (old value
+ * null when there was no pin). Only approved businesses are recorded:
+ * pending and rejected ones are reviewed as a whole anyway.
+ */
+export const businessChanges = sqliteTable(
+  "business_changes",
+  {
+    id: text("id").primaryKey(),
+    businessId: text("business_id").notNull(),
+    field: text("field", {
+      enum: ["name", "category", "address", "pin"],
+    }).notNull(),
+    oldValue: text("old_value"),
+    newValue: text("new_value"),
+    changedAt: ms("changed_at").notNull(),
+    /** The user id of whoever saved the change (owner or manager). */
+    changedBy: text("changed_by").notNull(),
+    reviewedAt: ms("reviewed_at"),
+    reviewedBy: text("reviewed_by"),
+  },
+  (t) => [
+    index("business_changes_business_reviewed_idx").on(
+      t.businessId,
+      t.reviewedAt,
+    ),
+    index("business_changes_reviewed_changed_idx").on(
+      t.reviewedAt,
+      t.changedAt,
+    ),
+  ],
+);
+
+/**
  * NFR-11 fixed-window counters, one row per limit key (`join:u:<user>:<queue>`,
  * `waitlist:ip:<ip>`…). `window_start` is the start of the current window;
  * a hit in a newer window restarts the count. The cron deletes rows whose

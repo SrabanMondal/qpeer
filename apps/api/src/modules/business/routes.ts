@@ -65,6 +65,7 @@ export const businessRoutes = new Hono<AppEnv>()
       ctx(c),
       membership(c).businessId,
       body,
+      currentUser(c).id,
     );
     return c.json(view);
   })
