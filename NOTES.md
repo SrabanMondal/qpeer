@@ -21,9 +21,13 @@ Current task: pilot live; pilot polish **done** 2026-12-08/09.
     - YOLOX-tiny runs every 2 s per tile, on the whole frame or 2×2 tiles + whole (the street queue).
     - It must send its own User-Agent: Cloudflare answers 403 to `Python-urllib`.
   - Live check 2026-12-09: all 4 tiles posted to demo, and the readings changed in D1.
-  - Demo APK EAS build `f5421f60-fc76-484e-bfdf-d4f3740aac37` started; the owner installs it in place of production for the demo.
-  - Demo queues close by cron around 23:30. Re-running `npm run demo:crowd-seed -- --env demo` reopens them and issues new tokens.
-  - **0013 is applied only on demo.** dev and production lack it, and main's map query joins `crowd_readings`. Apply 0013 before ANY dev or production Worker deploy; production needs the owner's OK. The production Worker is still on the pre-crowd code.
+  - **The owner decided (2026-12-09) to run the crowd demo on the DEV env, not demo:** "we don't need a 3rd demo environment".
+    - 0013 is applied on dev and demo, and both Workers are deployed. The 4 crowd businesses are seeded on dev (and on demo from earlier).
+    - `.env.demo` now points at dev; the file name is kept.
+    - The demo EAS build was cancelled. The **preview** APK (dev API, `EXPO_PUBLIC_MAP_POLL_MS=5000` now in the preview profile) is build `4e180521-f145-499a-94ab-02ea8ce26f69`. The owner installs it in place of production.
+    - Checked: the dashboard posts to dev, and all 4 tiles get 200 responses.
+  - Queues close by cron around 23:30. Re-run `npm run demo:crowd-seed -- --env dev` before a demo: it reopens them and issues new tokens.
+  - **Production lacks 0013.** Main's map query joins `crowd_readings`, so apply 0013 before ANY production Worker deploy (owner's OK). The production Worker is still on the pre-crowd code.
   - Known: `detector.py` has a duplicate `touches_inner_border` (left as benched). The bus-stand mask also hides people standing in front of the cardboard figure.
 Next step: owner's call. Open items below; Step 7 (verification/payouts) per Plan.
 
