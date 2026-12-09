@@ -66,7 +66,12 @@ def _post_count(api_url, token, count):
     req = urllib.request.Request(
         f"{api_url}/v1/crowd",
         data=json.dumps({"count": int(count)}).encode(),
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        # Cloudflare's browser check answers 403 to the default "Python-urllib" user agent.
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "User-Agent": "qpeer-crowd-counter/1.0",
+        },
         method="POST",
     )
     try:
