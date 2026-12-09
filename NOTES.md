@@ -21,12 +21,11 @@ Current task: pilot live; pilot polish **done** 2026-12-08/09.
     - YOLOX-tiny runs every 2 s per tile, on the whole frame or 2×2 tiles + whole (the street queue).
     - It must send its own User-Agent: Cloudflare answers 403 to `Python-urllib`.
   - Live check 2026-12-09: all 4 tiles posted to demo, and the readings changed in D1.
-  - **The owner decided (2026-12-09) to run the crowd demo on the DEV env, not demo:** "we don't need a 3rd demo environment".
-    - 0013 is applied on dev and demo, and both Workers are deployed. The 4 crowd businesses are seeded on dev (and on demo from earlier).
-    - `.env.demo` now points at dev; the file name is kept.
-    - The demo EAS build was cancelled. The **preview** APK (dev API, `EXPO_PUBLIC_MAP_POLL_MS=5000` now in the preview profile) is build `4e180521-f145-499a-94ab-02ea8ce26f69`. The owner installs it in place of production.
-    - Checked: the dashboard posts to dev, and all 4 tiles get 200 responses.
-  - Queues close by cron around 23:30. Re-run `npm run demo:crowd-seed -- --env dev` before a demo: it reopens them and issues new tokens.
+  - **The crowd demo runs on the DEMO env** (owner, 2026-12-09). It is "the older APK env with lots of demo businesses and Razorpay test payments": demo has 19 businesses and about 1,067 payments, dev has 6.
+    - A brief misunderstanding seeded dev too. Dev now also has 0013, a dev Worker deploy and 4 crowd businesses, plus 5 s map refresh in the preview profile. All of that is harmless and was left in place.
+    - `.env.demo` points at demo.
+    - The demo APK is EAS build `e75d2f4d-4408-433c-8c4d-d2db3da60453`. Builds `f5421f60…` and `4e180521…` were cancelled. The owner installs the demo APK in place of production.
+  - Queues close by cron around 23:30. Re-run `npm run demo:crowd-seed -- --env demo` before a demo: it reopens them and issues new tokens.
   - **Production lacks 0013.** Main's map query joins `crowd_readings`, so apply 0013 before ANY production Worker deploy (owner's OK). The production Worker is still on the pre-crowd code.
   - Known: `detector.py` has a duplicate `touches_inner_border` (left as benched). The bus-stand mask also hides people standing in front of the cardboard figure.
 Next step: owner's call. Open items below; Step 7 (verification/payouts) per Plan.
