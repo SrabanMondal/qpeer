@@ -23,7 +23,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://qpeer-api-dev.qpeer-api.workers.dev"
+        "EXPO_PUBLIC_API_URL": "https://qpeer-api-dev.qpeer-api.workers.dev",
+        "EXPO_PUBLIC_MAP_POLL_MS": "5000"
       }
     },
     "demo": {
