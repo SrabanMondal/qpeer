@@ -12,6 +12,19 @@ Current task: pilot live; pilot polish **done** 2026-12-08/09.
   - The owner presents with two pages: `/` = product story, `/engineering` = system design.
   - **Owner rule:** no incident numbers (INC-…) on public pages. "Those incidents are my story to tell through mouth, not through text."
   - Numbers on it come from the 2026-10-16 08:03 green full run: 300 customers, 10 queues, 300 s, 1,576 requests.
+- **Crowd counter demo (2026-12-09)** is merged and live on **demo**. It answers the college's "camera" ask, with the camera as a crowd counter only.
+  - Briefs: `.orch/briefs/crowd-model-check.md` and `crowd-demo-build.md`. Model results: `.orch/crowd/bench/RESULTS.md`. Media and models: `.orch/crowd/media/` (SOURCES.md).
+  - Server: migration 0013 (`crowd_counters` with hashed tokens, `crowd_readings`), `POST /v1/crowd` (counter token), admin counter block, and `crowd` on `/v1/map` and the business detail (null after 5 min).
+  - App: crowd tag on the map, rows and business page. `EXPO_PUBLIC_MAP_POLL_MS=5000` in the demo profile only.
+  - Dashboard: `tools/crowd-counter` (uv, FastAPI, `uv run python -m crowd_dashboard` → localhost:8000).
+    - 4 Pexels clips feed 4 demo businesses near Residency Road. Tokens are in the gitignored `tools/crowd-counter/.env.demo`.
+    - YOLOX-tiny runs every 2 s per tile, on the whole frame or 2×2 tiles + whole (the street queue).
+    - It must send its own User-Agent: Cloudflare answers 403 to `Python-urllib`.
+  - Live check 2026-12-09: all 4 tiles posted to demo, and the readings changed in D1.
+  - Demo APK EAS build `f5421f60-fc76-484e-bfdf-d4f3740aac37` started; the owner installs it in place of production for the demo.
+  - Demo queues close by cron around 23:30. Re-running `npm run demo:crowd-seed -- --env demo` reopens them and issues new tokens.
+  - **0013 is applied only on demo.** dev and production lack it, and main's map query joins `crowd_readings`. Apply 0013 before ANY dev or production Worker deploy; production needs the owner's OK. The production Worker is still on the pre-crowd code.
+  - Known: `detector.py` has a duplicate `touches_inner_border` (left as benched). The bus-stand mask also hides people standing in front of the cardboard figure.
 Next step: owner's call. Open items below; Step 7 (verification/payouts) per Plan.
 
 What the polish branch contained:
