@@ -1,28 +1,43 @@
 {
   "_rule": "Hand counts from looking at each sampled frame (4 evenly spaced frames per clip, frame index 0-based). Counted: people fully or mostly visible, seated people whose head and upper body show over the seat. Not counted: heads only peeking over seats, people cut more than half by the frame edge, posters and cardboard figures. 'range' is the spread if every hard call went the other way.",
   "waiting-terminal-14936153-720p.mp4": {
-    "counts": {"119": 12, "359": 12, "599": 12, "839": 9},
-    "range": {"119": [11, 13], "359": [12, 14], "599": [11, 14], "839": [9, 11]},
+    "counts": { "119": 12, "359": 12, "599": 12, "839": 9 },
+    "range": {
+      "119": [11, 13],
+      "359": [12, 14],
+      "599": [11, 14],
+      "839": [9, 11]
+    },
     "hard": "Half-hidden people behind others, two people cut by the left and right frame edges, and 5-8 far heads over the rows of seats (not counted)."
   },
   "cashier-queue-14936143-720p.mp4": {
-    "counts": {"71": 4, "214": 3, "357": 4, "500": 3},
-    "range": {"71": [3, 4], "214": [2, 4], "357": [3, 4], "500": [2, 3]},
+    "counts": { "71": 4, "214": 3, "357": 4, "500": 3 },
+    "range": { "71": [3, 4], "214": [2, 4], "357": [3, 4], "500": [2, 3] },
     "hard": "The third person in the queue is mostly hidden behind the second; a shopper is half cut by the right edge in 214 and 357."
   },
   "airport-seats-14936149-720p.mp4": {
-    "counts": {"58": 12, "176": 10, "293": 9, "411": 8},
-    "range": {"58": [11, 14], "176": [10, 12], "293": [9, 10], "411": [8, 10]},
+    "counts": { "58": 12, "176": 10, "293": 9, "411": 8 },
+    "range": {
+      "58": [11, 14],
+      "176": [10, 12],
+      "293": [9, 10],
+      "411": [8, 10]
+    },
     "hard": "A life-size cardboard figure (pink shirt, check sarong) by the gate and a printed woman on the glass are not people but look like them. A seated person at the left edge shows only an arm; one figure is seen through the glass."
   },
   "waiting-window-39885508-720p.mp4": {
-    "counts": {"58": 8, "176": 7, "294": 7, "412": 7},
-    "range": {"58": [8, 9], "176": [6, 8], "294": [7, 9], "412": [7, 9]},
+    "counts": { "58": 8, "176": 7, "294": 7, "412": 7 },
+    "range": { "58": [8, 9], "176": [6, 8], "294": [7, 9], "412": [7, 9] },
     "hard": "Backlit: the three people at the window are dark silhouettes. One or two heads show behind frosted glass on the left (not counted). Seated people in front overlap each other."
   },
   "street-queue-6229548-720p.mp4": {
-    "counts": {"46": 26, "139": 27, "232": 24, "325": 26},
-    "range": {"46": [22, 35], "139": [22, 35], "232": [20, 35], "325": [22, 35]},
+    "counts": { "46": 26, "139": 27, "232": 24, "325": 26 },
+    "range": {
+      "46": [22, 35],
+      "139": [22, 35],
+      "232": [20, 35],
+      "325": [22, 35]
+    },
     "hard": "Hardest clip. A long queue recedes into the distance: about 25 people are countable, then 10-15 more far heads merge into one mass. Children sitting on the ground in front are partly hidden. Counts are +-4 at best."
   }
 }

@@ -14,8 +14,11 @@ STRIDES = (8, 16, 32)
 
 
 class Detector:
-    def __init__(self, model_path, input_size, conf=0.35, nms=0.45):
-        self.session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+    def __init__(self, model_path, input_size, conf=0.35, nms=0.45, threads=None):
+        opts = ort.SessionOptions()
+        if threads:  # None: onnxruntime's default (all physical cores)
+            opts.intra_op_num_threads = threads
+        self.session = ort.InferenceSession(str(model_path), opts, providers=["CPUExecutionProvider"])
         self.input_name = self.session.get_inputs()[0].name
         self.size = input_size  # 416 for yolox_tiny, 640 for yolox_s
         self.conf = conf
