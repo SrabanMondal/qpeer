@@ -14,6 +14,7 @@ import {
 import { requestContext } from "./middleware/request-context";
 import { adminRoutes } from "./modules/admin/routes";
 import { businessRoutes } from "./modules/business/routes";
+import { crowdRoutes } from "./modules/crowd/routes";
 import { demoRoutes } from "./modules/demo/routes";
 import { devRoutes } from "./modules/dev/routes";
 import { identityRoutes } from "./modules/identity/routes";
@@ -87,6 +88,9 @@ export function createApp(deps?: AppDeps) {
 
   // Step 4: Razorpay webhook — public, checked by its signature on the raw body.
   app.route("/v1", webhookRoutes);
+
+  // Crowd counter (demo, 2026-12-09): the counter's own bearer token, not Firebase.
+  app.route("/v1", crowdRoutes);
 
   // Everything else under /v1 needs a valid Firebase ID token.
   app.use(

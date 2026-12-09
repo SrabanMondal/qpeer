@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CrowdInfo } from "./crowd";
 import { LatLng } from "./geo";
 import {
   DayHours,
@@ -224,6 +225,12 @@ export const BusinessView = z.object({
    * public note, null when it has none.
    */
   note: BusinessNote.nullable().optional(),
+  /**
+   * `GET /v1/businesses/:id` only (crowd counter, demo 2026-12-09): the
+   * room's level and head count; null without a counter or when the last
+   * reading is older than 5 min.
+   */
+  crowd: CrowdInfo.nullable().optional(),
   myRole: BusinessRole.nullable(),
   /** Members see every queue; others see active queues only. */
   queues: z.array(QueueView),

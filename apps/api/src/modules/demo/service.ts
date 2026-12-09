@@ -1,5 +1,7 @@
 import {
   DEMO_BUSINESS_SHARE_PCT,
+  type DemoCrowdSeedBody,
+  type DemoCrowdSeedResponse,
   type DemoHistoryBody,
   type DemoHistoryResponse,
   type DemoQueue,
@@ -19,8 +21,12 @@ import { geohash } from "../../lib/geo";
 import { DAY_MS } from "../../lib/time";
 import { DEMO_UID_PREFIX } from "../../middleware/demo-auth";
 import { initQueueDO } from "../business/service";
+import { createCounter, revokeAllCounters } from "../crowd/service";
 import { queueStub } from "../queue/do-client";
 import {
+  CROWD_DEMO_BASE,
+  CROWD_DEMO_CATALOG,
+  CROWD_DEMO_HOURS,
   DEMO_BUSINESS_PREFIX,
   DEMO_CATALOG,
   DEMO_CUSTOMER_ID,
@@ -182,6 +188,93 @@ export async function seedDemoBusiness(
     queues: out,
     ownersAdded: body.ownerPhones.filter((p) => foundPhones.has(p)),
     ownersMissing: body.ownerPhones.filter((p) => !foundPhones.has(p)),
+  };
+}
+
+/**
+ * Crowd counter demo (2026-12-09): one of the 4 crowd demo businesses,
+ * approved, with one queue (opened, so the map shows it open) and a fresh
+ * crowd counter. Older counters of the business are revoked first, so every
+ * run hands out new tokens (the old ones stop working). Idempotent apart
+ * from that.
+ */
+export async function seedCrowdDemo(
+  { db, env, now }: DemoCtx,
+  callerId: string,
+  body: DemoCrowdSeedBody,
+): Promise<DemoCrowdSeedResponse> {
+  const s = CROWD_DEMO_CATALOG[body.index - 1];
+  if (!s) throw notFound();
+  const n = CROWD_DEMO_BASE + body.index;
+  const id = demoBusinessId(n);
+  const at = new Date(now);
+  await db
+    .insert(businesses)
+    .values({
+      id,
+      ownerUserId: callerId,
+      name: s.name,
+      category: s.category,
+      address: `${s.area}, Jammu`,
+      phone: null,
+      lat: s.lat,
+      lng: s.lng,
+      geohash: geohash({ lat: s.lat, lng: s.lng }),
+      hoursJson: CROWD_DEMO_HOURS,
+      status: "active",
+      verification: "verified",
+      verifiedAt: at,
+      verifiedBy: "demo-seed",
+      publicStats: true,
+      firstListedAt: new Date(now - 60 * DAY_MS),
+      createdAt: at,
+      updatedAt: at,
+    })
+    .onConflictDoNothing();
+  await db
+    .insert(businessMembers)
+    .values({
+      businessId: id,
+      userId: callerId,
+      role: "owner",
+      createdAt: at,
+      updatedAt: at,
+    })
+    .onConflictDoNothing();
+
+  const qid = demoQueueId(n, 1);
+  const settings = settingsFor(false);
+  const row = {
+    id: qid,
+    businessId: id,
+    name: s.queue,
+    status: "active" as const,
+    settingsJson: settings,
+    settingsVersion: 1,
+    createdAt: at,
+    updatedAt: at,
+  };
+  await db.insert(queues).values(row).onConflictDoNothing();
+  await initQueueDO(db, env, row);
+  // Already open → an error result: nothing to do.
+  await queueStub(env, qid).open();
+
+  await revokeAllCounters(env.DB, id, now);
+  const made = await createCounter(
+    env.DB,
+    id,
+    { label: "Demo dashboard", quietMax: s.quietMax, busyMax: s.busyMax },
+    now,
+  );
+  return {
+    catalogSize: CROWD_DEMO_CATALOG.length,
+    businessId: id,
+    businessName: s.name,
+    queueId: qid,
+    quietMax: s.quietMax,
+    busyMax: s.busyMax,
+    envKey: `CROWD_TOKEN_${body.index}`,
+    token: made.token,
   };
 }
 
@@ -454,6 +547,9 @@ function scopedDeletes(d1: D1Database): [string, D1PreparedStatement][] {
     biz("ratings"),
     biz("rating_summary"),
     biz("business_notes"),
+    // Crowd counter demo (2026-12-09).
+    biz("crowd_readings"),
+    biz("crowd_counters"),
     [
       "push_tickets",
       d1
@@ -490,6 +586,8 @@ const WIPE_ALL_TABLES = [
   "ratings",
   "rating_summary",
   "business_notes",
+  "crowd_readings",
+  "crowd_counters",
   "tokens",
   "business_members",
   "queues",

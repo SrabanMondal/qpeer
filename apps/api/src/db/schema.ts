@@ -578,6 +578,50 @@ export const businessChanges = sqliteTable(
   ],
 );
 
+// ---------- Crowd counter (demo, 2026-12-09) ----------
+
+/**
+ * A camera counter at a business (made on the admin page or by the demo
+ * seed). It posts head counts to `POST /v1/crowd` with its own bearer
+ * token; only the token's SHA-256 is stored. The two thresholds turn a
+ * count into a level: ≤ quiet_max Quiet, ≤ busy_max Busy, else Packed.
+ * Revoked counters keep their row (revoked_at set) and are refused.
+ */
+export const crowdCounters = sqliteTable(
+  "crowd_counters",
+  {
+    id: text("id").primaryKey(),
+    businessId: text("business_id").notNull(),
+    label: text("label").notNull(),
+    /** Hex SHA-256 of the token; the token itself is shown once and never stored. */
+    tokenHash: text("token_hash").notNull(),
+    quietMax: integer("quiet_max").notNull(),
+    busyMax: integer("busy_max").notNull(),
+    createdAt: ms("created_at").notNull(),
+    revokedAt: ms("revoked_at"),
+  },
+  (t) => [
+    uniqueIndex("crowd_counters_token_hash_uq").on(t.tokenHash),
+    index("crowd_counters_business_idx").on(t.businessId),
+  ],
+);
+
+export type CrowdCounter = typeof crowdCounters.$inferSelect;
+
+/**
+ * The latest crowd reading of a business, one row (the last counter that
+ * posted wins). Written only when the count or level changes, or as a
+ * heartbeat at most every 2 min; read by the map and the business page,
+ * which hide it once it is older than 5 min (counter offline).
+ */
+export const crowdReadings = sqliteTable("crowd_readings", {
+  businessId: text("business_id").primaryKey(),
+  count: integer("count").notNull(),
+  level: text("level", { enum: ["quiet", "busy", "packed"] }).notNull(),
+  counterId: text("counter_id").notNull(),
+  updatedAt: ms("updated_at").notNull(),
+});
+
 /**
  * NFR-11 fixed-window counters, one row per limit key (`join:u:<user>:<queue>`,
  * `waitlist:ip:<ip>`…). `window_start` is the start of the current window;

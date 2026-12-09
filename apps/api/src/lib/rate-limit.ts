@@ -1,7 +1,7 @@
 import type { Context } from "hono";
 import type { AppEnv } from "../env";
 import { AppError } from "./errors";
-import { DAY_MS, HOUR_MS, MINUTE_MS } from "./time";
+import { DAY_MS, HOUR_MS, MINUTE_MS, SECOND_MS } from "./time";
 
 /**
  * NFR-11 rate limits (pilot, 2026-12-07).
@@ -34,6 +34,8 @@ export const RATE_LIMITS = {
   waitlistIp: { max: 5, windowMs: HOUR_MS },
   /** Failed /admin/api sign-ins per IP address (admin-auth.ts). */
   adminAuthIp: { max: 30, windowMs: 10 * MINUTE_MS },
+  /** Crowd readings (`POST /v1/crowd`) per counter. */
+  crowdCounter: { max: 1, windowMs: 5 * SECOND_MS },
 } satisfies Record<string, Limit>;
 
 export type RateLimits = Record<keyof typeof RATE_LIMITS, Limit>;

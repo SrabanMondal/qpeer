@@ -65,6 +65,84 @@ const q = (
   priority = false,
 ): DemoQueueSpec => ({ name, baseJoinsPerHour, serviceMin, priority });
 
+/**
+ * Crowd counter demo (2026-12-09): 4 made-up places a few hundred metres
+ * apart around Residency Road, Jammu, so all 4 fit on one phone map screen.
+ * Each matches one dashboard tile (tools/crowd-counter/tiles.json) and gets
+ * one crowd counter with these thresholds (Quiet ≤ quietMax, Busy ≤
+ * busyMax, else Packed), tuned on the counts the dashboard's detector
+ * produces through each looping clip (.orch/crowd/bench/RESULTS.md).
+ * Business ids are `demoBusinessId(CROWD_DEMO_BASE + n)`, so the demo
+ * reset deletes them with the rest.
+ */
+export const CROWD_DEMO_BASE = 100;
+
+export interface CrowdDemoSpec {
+  name: string;
+  category: BusinessCategory;
+  area: string;
+  lat: number;
+  lng: number;
+  queue: string;
+  quietMax: number;
+  busyMax: number;
+}
+
+export const CROWD_DEMO_CATALOG: readonly CrowdDemoSpec[] = [
+  {
+    name: "Demo · City Hospital OPD Hall",
+    category: "clinic",
+    area: "Residency Road",
+    lat: 32.7341,
+    lng: 74.8604,
+    queue: "OPD",
+    quietMax: 9,
+    busyMax: 12,
+  },
+  {
+    name: "Demo · Corner Store Counter",
+    category: "other",
+    area: "Residency Road",
+    lat: 32.7333,
+    lng: 74.8641,
+    queue: "Billing",
+    quietMax: 2,
+    busyMax: 3,
+  },
+  {
+    name: "Demo · Passport Office Line",
+    category: "government",
+    area: "Residency Road",
+    lat: 32.7309,
+    lng: 74.8597,
+    queue: "Token counter",
+    // RESULTS.md says 20 / 26; with 26 the smoothed count (20–25) never
+    // reaches Packed and changes level in only 2 of 5 loops. 24 changes it
+    // every loop (Quiet ~20 %, Busy ~55 %, Packed ~25 %).
+    quietMax: 20,
+    busyMax: 24,
+  },
+  {
+    name: "Demo · Bus Stand Waiting Hall",
+    category: "other",
+    area: "Residency Road",
+    lat: 32.7304,
+    lng: 74.8636,
+    queue: "Enquiry",
+    // RESULTS.md's 8 / 10 counted the cardboard figure; the dashboard masks
+    // it out, so its counts run about 1 lower.
+    quietMax: 7,
+    busyMax: 9,
+  },
+];
+
+/** Every day 06:00–23:00, so the demo queues count as open whenever it runs. */
+export const CROWD_DEMO_HOURS: WeeklyHours = week(
+  [r("06:00", "23:00")],
+  [r("06:00", "23:00")],
+  [r("06:00", "23:00")],
+);
+
 export const DEMO_CATALOG: readonly DemoBusinessSpec[] = [
   {
     name: "Shifa Family Clinic",

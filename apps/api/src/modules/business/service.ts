@@ -40,6 +40,7 @@ import { newId } from "../../lib/ids";
 import { DAY_MS, toMs } from "../../lib/time";
 import { findRole } from "../../middleware/guards";
 import type { PaidOutcome } from "../../queue/queue-do";
+import { businessCrowd } from "../crowd/service";
 import { type PayEnv, refundOutcomes } from "../payments/service";
 import { queueStub, unwrap } from "../queue/do-client";
 import { businessNote, publicRatings } from "../ratings/service";
@@ -402,16 +403,19 @@ export async function getBusinessForViewer(
     ),
     now,
   );
-  const [stats, ratings, note] = await Promise.all([
+  const [stats, ratings, note, crowd] = await Promise.all([
     statsVisible(b, role, now) ? businessStats(db, b.id, now) : null,
     // Step 6: public from the start; each lane hides itself under 5 (RT2).
     publicRatings(db, b.id),
     // The business's one public note (decided 2026-12-06).
     businessNote(db, b.id),
+    // Crowd counter (demo 2026-12-09): null without one or when stale.
+    businessCrowd(db, b.id, now),
   ]);
   view.stats = stats;
   view.ratings = ratings;
   view.note = note;
+  view.crowd = crowd;
   return view;
 }
 

@@ -92,6 +92,13 @@
       "when": 1796745544516,
       "tag": "0012_pilot_business_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1796833858305,
+      "tag": "0013_crowd_counters",
+      "breakpoints": true
     }
   ]
 }

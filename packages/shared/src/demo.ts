@@ -86,6 +86,31 @@ export const DemoHistoryResponse = z.object({
 export type DemoHistoryResponse = z.infer<typeof DemoHistoryResponse>;
 
 /**
+ * POST /v1/demo/crowd/seed (crowd counter demo, 2026-12-09): one of the 4
+ * crowd demo businesses (1-based), approved, with one open queue, and a new
+ * crowd counter. Older counters of that business are revoked, so a re-run
+ * hands out fresh tokens.
+ */
+export const DemoCrowdSeedBody = z
+  .object({ index: z.number().int().min(1).max(20) })
+  .strict();
+export type DemoCrowdSeedBody = z.infer<typeof DemoCrowdSeedBody>;
+
+export const DemoCrowdSeedResponse = z.object({
+  catalogSize: z.number().int(),
+  businessId: z.string(),
+  businessName: z.string(),
+  queueId: z.string(),
+  quietMax: z.number().int(),
+  busyMax: z.number().int(),
+  /** The dashboard's `.env.demo` key for this token (`CROWD_TOKEN_<n>`). */
+  envKey: z.string(),
+  /** Shown once; the server keeps only its hash. */
+  token: z.string(),
+});
+export type DemoCrowdSeedResponse = z.infer<typeof DemoCrowdSeedResponse>;
+
+/**
  * POST /v1/demo/reset. Default: only demo rows (seeded businesses and their
  * queues, tokens, analytics, payments, ledger; simulated `demo:` users).
  * `wipeAll` (ENVIRONMENT=demo or local only) also empties every business,

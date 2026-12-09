@@ -1,6 +1,7 @@
 export * from "./business";
 export * from "./clock";
 export * from "./console";
+export * from "./crowd";
 export * from "./demo";
 export * from "./demo-data";
 export * from "./eta";

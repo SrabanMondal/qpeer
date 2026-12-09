@@ -11,7 +11,9 @@
  * "New businesses" (Screener rows: Approve / Reject on each row, keys j/k,
  * 1, 2), "Changed since approval" (rows open into an old | new diff with two
  * pin maps), "Waitlist"; approved and rejected businesses sit in a folded,
- * searchable "All businesses" section. Details open in place under the row.
+ * searchable "All businesses" section. Details open in place under the row;
+ * they end with the business's crowd counters (demo 2026-12-09: add one with
+ * two limits, its token shown once with Copy, list, revoke).
  * Light and dark follow `prefers-color-scheme`. No alert/prompt/confirm
  * (in-app browsers block them, phone check 2026-12-08): reject asks for its
  * reason inline, Back to pending asks "are you sure" inline, and every
@@ -196,6 +198,26 @@ dl.props dd { margin:0; overflow-wrap:anywhere; }
 .moved { grid-column:1 / -1; font-size:13px; color:var(--ink2); padding:2px 0 0; }
 .diff-wrap { padding-left:18px; }
 
+/* Crowd counter (in a business's details) */
+.cc { margin-top:20px; padding-top:16px; border-top:1px solid var(--line); max-width:640px; }
+.cc h3 { margin:0 0 2px; font-size:13px; font-weight:600; }
+.cc .sub { color:var(--muted); font-size:13px; margin:0 0 10px; }
+.cc ul { list-style:none; margin:0 0 12px; padding:0; }
+.cc li { display:flex; align-items:center; gap:12px; padding:6px 0; border-bottom:1px solid var(--line); font-size:13px; }
+.cc li .what { flex:1; min-width:0; }
+.cc li .off { color:var(--muted); }
+.cc form { display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px; }
+.cc label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); }
+.cc input { height:28px; border:1px solid var(--line2); border-radius:6px; background:var(--bg); padding:0 8px; font-size:13px; }
+.cc input:focus { outline:none; border-color:var(--ink); }
+.cc input.lab { width:200px; }
+.cc input.n { width:84px; }
+.cc .err { color:var(--red); font-size:12px; margin-top:6px; min-height:16px; }
+.cc .tok { margin:4px 0 12px; padding:10px 12px; border:1px solid var(--line2); border-radius:6px; background:var(--band); }
+.cc .tok p { margin:0 0 8px; font-size:13px; color:var(--ink2); }
+.cc .tok code { display:block; font:12px/18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap:anywhere;
+  user-select:all; margin-bottom:8px; }
+
 /* Folded section */
 .fold { border:0; background:none; padding:0; cursor:pointer; font:inherit; display:flex; align-items:baseline; gap:8px; }
 .fold .chev { display:inline-block; width:12px; color:var(--muted); transition:transform .12s; }
@@ -301,6 +323,7 @@ const S = {
   open:null,                   // id of the business whose details are open
   ask:null,                    // { id, kind:"reject"|"pending", note, err, focus }
   busy:false,
+  crowd:{},                    // crowd counters per business id, loaded when its details open
 };
 
 const auth = getAuth(initializeApp(JSON.parse($("#cfg").textContent)));
@@ -444,7 +467,99 @@ function props(b) {
 
 function detail(b, actions) {
   const map = b.location ? el("div", null, mapPreview(b.location), mapLink(b.location)) : el("div", { class:"meta", text:"No pin yet." });
-  return el("div", null, el("div", { class:"detail" }, props(b), map), actions);
+  return el("div", null, el("div", { class:"detail" }, props(b), map), actions, crowdBlock(b));
+}
+
+// ---------- Crowd counter (demo 2026-12-09) ----------
+// A camera counter posts head counts with its own token. The token is shown
+// once, right after it is made; the server keeps only its hash.
+const LEVEL = { quiet:"Quiet", busy:"Busy", packed:"Packed" };
+function crowdState(id) {
+  if (!S.crowd[id]) {
+    S.crowd[id] = { data:null, err:"", label:"", quiet:"", busy:"", formErr:"", token:null, copied:false, confirm:null };
+    loadCrowd(id);
+  }
+  return S.crowd[id];
+}
+async function loadCrowd(id) {
+  const c = S.crowd[id];
+  try { c.data = await api("/businesses/" + encodeURIComponent(id) + "/crowd-counters"); c.err = ""; }
+  catch (e) { if (e instanceof NotAdmin) return notAdmin(); c.err = "Could not load the counters: " + e.message; }
+  paint();
+}
+async function crowdAct(b, path, body, after) {
+  if (S.busy) return;
+  const c = S.crowd[b.id];
+  S.busy = true; paint();
+  try {
+    const r = await api("/businesses/" + encodeURIComponent(b.id) + "/crowd-counters" + path, body);
+    after(r);
+  } catch (e) {
+    S.busy = false;
+    if (e instanceof NotAdmin) return notAdmin();
+    c.formErr = e.message; paint(); return;
+  }
+  S.busy = false;
+  await loadCrowd(b.id);
+}
+function crowdBlock(b) {
+  const c = crowdState(b.id);
+  const box = el("div", { class:"cc", "aria-label":"Crowd counter" },
+    el("h3", { text:"Crowd counter" }));
+  if (c.err) return box.append(el("p", { class:"err", role:"alert", text:c.err })), box;
+  if (!c.data) return box.append(el("p", { class:"sub", text:"Loading…" })), box;
+  const r = c.data.reading;
+  box.append(el("p", { class:"sub" }, r
+    ? el("span", null, "Now " + LEVEL[r.level] + " · " + r.count + (r.count === 1 ? " person · " : " people · "), when(r.updatedAt))
+    : "No reading yet. A counter sends the head count of the room; only the number reaches us."));
+  if (c.token) {
+    box.append(el("div", { class:"tok", role:"status" },
+      el("p", { text:"Copy this token into the counter now. It is shown only once." }),
+      el("code", { id:"cc-token", text:c.token }),
+      el("div", { class:"acts" },
+        btn(c.copied ? "Copied" : "Copy", "pri", async () => {
+          try { await navigator.clipboard.writeText(c.token); c.copied = true; }
+          catch { const t = $("#cc-token"); if (t) getSelection().selectAllChildren(t); }
+          paint();
+        }),
+        btn("Done", "", () => { c.token = null; c.copied = false; paint(); }))));
+  }
+  const live = c.data.items;
+  if (live.length) {
+    box.append(el("ul", null, ...live.map((k) => el("li", null,
+      el("span", { class:"what" + (k.revokedAt ? " off" : "") },
+        k.label + " · Quiet up to " + k.quietMax + " · Busy up to " + k.busyMax + " · ",
+        k.revokedAt ? el("span", { title:exact(k.revokedAt), text:"revoked " + ago(k.revokedAt) })
+          : el("span", { title:exact(k.createdAt), text:"added " + ago(k.createdAt) })),
+      k.revokedAt ? null : c.confirm === k.id
+        ? el("span", { class:"acts" },
+            btn("Revoke now", "danger", () => crowdAct(b, "/" + encodeURIComponent(k.id) + "/revoke", {}, () => { c.confirm = null; toast("Counter revoked: " + k.label, true); })),
+            btn("Cancel", "", () => { c.confirm = null; paint(); }))
+        : btn("Revoke", "", () => { c.confirm = k.id; paint(); })))));
+  }
+  const num = (v) => v.trim() === "" || !/^\\d+$/.test(v.trim()) ? null : Number(v);
+  const field = (cls, key, label, type) => el("label", null, label,
+    el("input", { class:cls, type, inputmode:type === "number" ? "numeric" : null, min:type === "number" ? "0" : null,
+      value:c[key], oninput:(e) => { c[key] = e.target.value; } }));
+  box.append(el("form", { novalidate:true, onsubmit:(e) => {
+      e.preventDefault();
+      const label = c.label.trim(), quietMax = num(c.quiet), busyMax = num(c.busy);
+      if (!label) c.formErr = "Name the counter, for example “Hall camera”.";
+      else if (quietMax === null || busyMax === null) c.formErr = "Write both limits as whole numbers.";
+      else if (busyMax <= quietMax) c.formErr = "“Busy up to” must be more than “Quiet up to”.";
+      else {
+        c.formErr = "";
+        crowdAct(b, "", { label, quietMax, busyMax }, (r) => { c.token = r.token; c.copied = false; c.label = ""; c.quiet = ""; c.busy = ""; });
+        return;
+      }
+      paint();
+    } },
+    field("lab", "label", "Name", "text"),
+    field("n", "quiet", "Quiet up to", "number"),
+    field("n", "busy", "Busy up to", "number"),
+    el("button", { class:"btn", type:"submit", disabled:S.busy, text:"Add counter" })),
+    el("div", { class:"err", role:"alert", text:c.formErr }));
+  return box;
 }
 
 // ---------- Asking inline ----------
@@ -822,7 +937,7 @@ onAuthStateChanged(auth, (user) => {
   avatar.textContent = (email[0] || "?").toUpperCase();
   avatar.setAttribute("aria-label", "Account " + email);
   if (user) {
-    Object.assign(S, { pend:null, done:null, wait:null, pPage:0, dPage:0, wPage:0, loading:true, open:null, ask:null, cur:0 });
+    Object.assign(S, { pend:null, done:null, wait:null, pPage:0, dPage:0, wPage:0, loading:true, open:null, ask:null, cur:0, crowd:{} });
     paint(); reload();
   } else { $("#content").replaceChildren(); $("#signin-error").textContent = notice; }
 });
