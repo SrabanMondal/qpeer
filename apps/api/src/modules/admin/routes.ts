@@ -1,4 +1,8 @@
-import { AdminChangesReviewedBody, AdminRejectBody } from "@qpeer/shared";
+import {
+  AdminChangesReviewedBody,
+  AdminRejectBody,
+  CreateCrowdCounterBody,
+} from "@qpeer/shared";
 import { type Context, Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
@@ -7,6 +11,7 @@ import { AppError } from "../../lib/errors";
 import { parseBody, parseQuery } from "../../lib/validate";
 import { requireAdmin } from "../../middleware/admin-auth";
 import type { KeySource } from "../../middleware/auth";
+import * as crowd from "../crowd/service";
 import {
   type AdminWebConfig,
   adminPage,
@@ -119,79 +124,115 @@ const sameOriginJson = createMiddleware<AppEnv>(async (c, next) => {
  * (`requireAdmin`); actions record that email.
  */
 export function adminRoutes(opts: { firebaseKeys?: KeySource } = {}) {
-  return new Hono<AppEnv>()
-    .use("*", async (c, next) => {
-      await next();
-      c.header("Cache-Control", "no-store");
-      c.header("X-Frame-Options", "DENY");
-      c.header("Referrer-Policy", "no-referrer");
-      c.header("X-Content-Type-Options", "nosniff");
-    })
-    .get("/", servePage)
-    .use("/api/*", requireAdmin({ firebaseKeys: opts.firebaseKeys }))
-    .get("/api/businesses", async (c) => {
-      const q = parseQuery(c, BusinessesQuery);
-      return c.json(await service.listBusinesses(c.env.DB, q.page, q.status));
-    })
-    .post("/api/businesses/:id/approve", sameOriginJson, async (c) =>
-      c.json(
-        await service.setVerification(
-          c.env.DB,
-          c.req.param("id"),
-          "verified",
-          c.get("adminEmail") ?? "",
-          c.get("clock").now(),
+  return (
+    new Hono<AppEnv>()
+      .use("*", async (c, next) => {
+        await next();
+        c.header("Cache-Control", "no-store");
+        c.header("X-Frame-Options", "DENY");
+        c.header("Referrer-Policy", "no-referrer");
+        c.header("X-Content-Type-Options", "nosniff");
+      })
+      .get("/", servePage)
+      .use("/api/*", requireAdmin({ firebaseKeys: opts.firebaseKeys }))
+      .get("/api/businesses", async (c) => {
+        const q = parseQuery(c, BusinessesQuery);
+        return c.json(await service.listBusinesses(c.env.DB, q.page, q.status));
+      })
+      .post("/api/businesses/:id/approve", sameOriginJson, async (c) =>
+        c.json(
+          await service.setVerification(
+            c.env.DB,
+            c.req.param("id"),
+            "verified",
+            c.get("adminEmail") ?? "",
+            c.get("clock").now(),
+          ),
         ),
-      ),
-    )
-    .post("/api/businesses/:id/reject", sameOriginJson, async (c) => {
-      const body = await parseBody(c, AdminRejectBody);
-      return c.json(
-        await service.setVerification(
-          c.env.DB,
-          c.req.param("id"),
-          "rejected",
-          c.get("adminEmail") ?? "",
-          c.get("clock").now(),
-          body.note,
+      )
+      .post("/api/businesses/:id/reject", sameOriginJson, async (c) => {
+        const body = await parseBody(c, AdminRejectBody);
+        return c.json(
+          await service.setVerification(
+            c.env.DB,
+            c.req.param("id"),
+            "rejected",
+            c.get("adminEmail") ?? "",
+            c.get("clock").now(),
+            body.note,
+          ),
+        );
+      })
+      .post("/api/businesses/:id/pending", sameOriginJson, async (c) =>
+        c.json(
+          await service.setVerification(
+            c.env.DB,
+            c.req.param("id"),
+            "pending",
+            c.get("adminEmail") ?? "",
+            c.get("clock").now(),
+          ),
         ),
-      );
-    })
-    .post("/api/businesses/:id/pending", sameOriginJson, async (c) =>
-      c.json(
-        await service.setVerification(
-          c.env.DB,
-          c.req.param("id"),
-          "pending",
-          c.get("adminEmail") ?? "",
-          c.get("clock").now(),
-        ),
-      ),
-    )
-    .post("/api/businesses/:id/changes/reviewed", sameOriginJson, async (c) => {
-      const body = await parseBody(c, AdminChangesReviewedBody);
-      return c.json(
-        await service.markChangesReviewed(
-          c.env.DB,
-          c.req.param("id"),
-          body.until,
-          c.get("adminEmail") ?? "",
-          c.get("clock").now(),
-        ),
-      );
-    })
-    .get("/api/signups", async (c) => {
-      const q = parseQuery(c, PageQuery);
-      return c.json(await service.listSignups(c.env.DB, q.page));
-    })
-    .get("/api/signups.csv", async (c) => {
-      const csv = await service.signupsCsv(c.env.DB);
-      const day = new Date(c.get("clock").now()).toISOString().slice(0, 10);
-      c.header("Content-Type", "text/csv; charset=utf-8");
-      c.header(
-        "Content-Disposition",
-        `attachment; filename="qpeer-signups-${day}.csv"`,
-      );
-      return c.body(csv);
-    });
+      )
+      .post(
+        "/api/businesses/:id/changes/reviewed",
+        sameOriginJson,
+        async (c) => {
+          const body = await parseBody(c, AdminChangesReviewedBody);
+          return c.json(
+            await service.markChangesReviewed(
+              c.env.DB,
+              c.req.param("id"),
+              body.until,
+              c.get("adminEmail") ?? "",
+              c.get("clock").now(),
+            ),
+          );
+        },
+      )
+      // Crowd counter (demo, 2026-12-09): a business's counters; the token
+      // of a new one is in the create answer only.
+      .get("/api/businesses/:id/crowd-counters", async (c) =>
+        c.json(await crowd.listCounters(c.env.DB, c.req.param("id"))),
+      )
+      .post("/api/businesses/:id/crowd-counters", sameOriginJson, async (c) => {
+        const body = await parseBody(c, CreateCrowdCounterBody);
+        return c.json(
+          await crowd.createCounter(
+            c.env.DB,
+            c.req.param("id"),
+            body,
+            c.get("clock").now(),
+          ),
+          201,
+        );
+      })
+      .post(
+        "/api/businesses/:id/crowd-counters/:counterId/revoke",
+        sameOriginJson,
+        async (c) =>
+          c.json(
+            await crowd.revokeCounter(
+              c.env.DB,
+              c.req.param("id"),
+              c.req.param("counterId"),
+              c.get("clock").now(),
+            ),
+          ),
+      )
+      .get("/api/signups", async (c) => {
+        const q = parseQuery(c, PageQuery);
+        return c.json(await service.listSignups(c.env.DB, q.page));
+      })
+      .get("/api/signups.csv", async (c) => {
+        const csv = await service.signupsCsv(c.env.DB);
+        const day = new Date(c.get("clock").now()).toISOString().slice(0, 10);
+        c.header("Content-Type", "text/csv; charset=utf-8");
+        c.header(
+          "Content-Disposition",
+          `attachment; filename="qpeer-signups-${day}.csv"`,
+        );
+        return c.body(csv);
+      })
+  );
 }

@@ -5,10 +5,11 @@ import {
   priorityLaneLabel,
   type QueueView,
 } from "@qpeer/shared";
-import { Stack, useLocalSearchParams } from "expo-router";
+import { Stack, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { CrowdLine } from "@/components/crowd-tag";
 import { ProblemCard } from "@/components/problem-card";
 import { StatusLine } from "@/components/status-line";
 import { ThemedText } from "@/components/themed-text";
@@ -56,7 +57,8 @@ import { BusinessNoteBlock, RatingsPanel } from "@/screens/ratings-panel";
  */
 export default function PublicBusinessScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const business = useBusiness(id ?? "");
+  const focused = useIsFocused();
+  const business = useBusiness(id ?? "", { live: focused });
   const place = usePlace(id ?? "");
 
   if (!business.data) {
@@ -226,6 +228,8 @@ function BusinessPage({
             {b.address}
           </ThemedText>
         ) : null}
+        {/* Crowd counter (demo): "Packed · ~24 here · updated 1 min ago". */}
+        <CrowdLine crowd={b.crowd} />
       </View>
 
       <View style={styles.facts}>

@@ -15,6 +15,7 @@ import {
 
 import { apiFetch } from "@/lib/api/client";
 import { queryKeys } from "@/lib/api/keys";
+import { MAP_REFRESH_MS } from "@/lib/api/map";
 import { useAuth } from "@/lib/auth";
 
 const enc = encodeURIComponent;
@@ -91,13 +92,18 @@ export function useMyBusinesses(enabled = true) {
   });
 }
 
-export function useBusiness(id: string) {
+export function useBusiness(id: string, opts: { live?: boolean } = {}) {
   const uid = useUid();
   const queryClient = useQueryClient();
   return useQuery({
     queryKey: queryKeys.business(uid, id),
     queryFn: () => getBusiness(id),
     enabled: uid !== null && id.length > 0,
+    // Crowd counter (demo): a page showing a crowd line refreshes like the
+    // map while it is on screen (`live`), so the line follows the counter.
+    refetchInterval: (q) =>
+      opts.live && q.state.data?.crowd ? MAP_REFRESH_MS : false,
+    refetchIntervalInBackground: false,
     // Show the list's copy at once while the detail loads.
     placeholderData: () =>
       queryClient

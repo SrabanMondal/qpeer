@@ -1,4 +1,5 @@
 import {
+  freshCrowd,
   isOpenAt,
   laneRating,
   type MapBusiness,
@@ -11,6 +12,7 @@ import {
   RESERVATION_MIN_FEE_PAISE,
   type WeeklyHours,
 } from "@qpeer/shared";
+import { readingOf } from "../crowd/service";
 
 /** One row per (business, active queue); snapshot columns are null before the first snapshot. */
 interface MapRow {
@@ -41,6 +43,10 @@ interface MapRow {
   /** Step 6: regular-lane rating summary (null when none yet). */
   r_count: number | null;
   r_exp: number | null;
+  /** Crowd counter (demo 2026-12-09): the business's latest reading. */
+  c_count: number | null;
+  c_level: string | null;
+  c_at: number | null;
 }
 
 const D = QUEUE_SETTINGS_DEFAULTS;
@@ -190,11 +196,13 @@ export function mapSql(
            json_extract(q.settings_json, '$.reservationFeePaise') AS res_fee,
            json_extract(q.settings_json, '$.priorityEnabled') AS pri_on,
            json_extract(q.settings_json, '$.priorityFeePaise') AS pri_fee,
-           rs.count AS r_count, rs.experience_sum AS r_exp
+           rs.count AS r_count, rs.experience_sum AS r_exp,
+           cr.count AS c_count, cr.level AS c_level, cr.updated_at AS c_at
     FROM listed l
     JOIN queues q ON q.business_id = l.id AND q.status = 'active'
     LEFT JOIN queue_snapshots s ON s.queue_id = q.id
     LEFT JOIN rating_summary rs ON rs.business_id = l.id AND rs.lane = 'regular'
+    LEFT JOIN crowd_readings cr ON cr.business_id = l.id
     ORDER BY l.d, l.id, q.created_at, q.id`;
   return { sql, params };
 }
@@ -231,6 +239,8 @@ function mapBusiness(
       updatedAt: best?.updatedAt ?? null,
     },
     rating: mapRating(row.r_count, row.r_exp),
+    // Crowd counter: hidden once the reading is older than 5 min (offline).
+    crowd: freshCrowd(readingOf(row.c_count, row.c_level, row.c_at), now),
   };
 }
 

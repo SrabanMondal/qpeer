@@ -1,4 +1,9 @@
-import { type LatLng, type MapBusiness, markerStatus } from "@qpeer/shared";
+import {
+  type CrowdLevel,
+  type LatLng,
+  type MapBusiness,
+  markerStatus,
+} from "@qpeer/shared";
 import {
   Camera,
   CircleLayer,
@@ -21,6 +26,7 @@ import {
 } from "react";
 import { StyleSheet } from "react-native";
 
+import { shownCrowd } from "@/components/crowd-tag";
 import { useIsDark, useTheme } from "@/hooks/use-theme";
 import { boundsOf, pinLabel } from "@/lib/place-format";
 import {
@@ -141,12 +147,17 @@ export function ResultsMap({
 
   // One feature per place; its pill image is chosen by kind and label.
   const { shape, pills } = useMemo(() => {
-    const seen = new Map<string, { kind: PillKind; label: string }>();
+    const seen = new Map<
+      string,
+      { kind: PillKind; label: string; crowd: CrowdLevel | null }
+    >();
     const features = places.map((b) => {
       const kind = pillKind(markerStatus(b), b.id === selectedId);
       const label = pinLabel(b, now);
-      const image = pillImageId(kind, label);
-      if (!seen.has(image)) seen.set(image, { kind, label });
+      // Crowd counter (demo): the level leads the pin while it is fresh.
+      const crowd = shownCrowd(b.crowd)?.level ?? null;
+      const image = pillImageId(kind, label, crowd);
+      if (!seen.has(image)) seen.set(image, { kind, label, crowd });
       return {
         type: "Feature" as const,
         id: b.id,
@@ -256,7 +267,7 @@ export function ResultsMap({
       <Images>
         {pills.map(([id, p]) => (
           <Image key={id} name={id}>
-            <MapPill kind={p.kind} label={p.label} />
+            <MapPill kind={p.kind} label={p.label} crowd={p.crowd} />
           </Image>
         ))}
       </Images>

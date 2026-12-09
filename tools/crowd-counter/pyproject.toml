@@ -4,9 +4,11 @@ version = "0.1.0"
 description = "Counts people in video frames with a small YOLOX person detector (ONNX, CPU)."
 requires-python = ">=3.12"
 dependencies = [
+    "fastapi>=0.166.0",
     "numpy",
     "onnxruntime",
     "opencv-python-headless",
+    "uvicorn>=0.56.0",
 ]
 
 [tool.uv]

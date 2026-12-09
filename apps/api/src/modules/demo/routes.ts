@@ -1,4 +1,5 @@
 import {
+  DemoCrowdSeedBody,
   DemoHistoryBody,
   type DemoQueuesResponse,
   DemoResetBody,
@@ -18,6 +19,7 @@ import {
   isDemoQueue,
   listDemoQueues,
   resetDemo,
+  seedCrowdDemo,
   seedDemoBusiness,
   seedDemoHistory,
 } from "./service";
@@ -46,6 +48,11 @@ export const demoRoutes = new Hono<AppEnv>()
   .post("/demo/seed", requireRegistered(), async (c) => {
     const body = await parseBody(c, DemoSeedBody);
     return c.json(await seedDemoBusiness(ctx(c), currentUser(c).id, body));
+  })
+  // Crowd counter demo: one crowd business + a fresh counter (token once).
+  .post("/demo/crowd/seed", requireRegistered(), async (c) => {
+    const body = await parseBody(c, DemoCrowdSeedBody);
+    return c.json(await seedCrowdDemo(ctx(c), currentUser(c).id, body));
   })
   // DEM-02, DEM-03: replaces one business's synthetic history.
   .post("/demo/seed/history", async (c) => {

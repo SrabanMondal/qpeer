@@ -26,3 +26,5 @@ __pycache__/
 tools/crowd-counter/**/*.onnx
 tools/crowd-counter/**/*.mp4
 tools/crowd-counter/**/*.jpg
+# crowd counter demo tokens (scripts/demo/crowd-seed.ts)
+tools/crowd-counter/.env.demo

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>QPeer crowd counter</title>
+<link rel="stylesheet" href="/static/dash.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">QPeer <span class="dim">crowd counter</span></div>
+  <div class="meta" id="meta">Connecting…</div>
+</header>
+<main class="grid" id="grid">
+  <!-- 4 tiles, filled by dash.js from the tile template -->
+</main>
+<footer class="foot">
+  <p>Stock demo footage (Pexels). Frames are processed in memory and never stored.</p>
+  <p class="dim" id="cpu"></p>
+</footer>
+
+<template id="tile">
+  <section class="tile">
+    <div class="frame">
+      <img alt="" width="854" height="480">
+      <span class="state" hidden></span>
+    </div>
+    <div class="info">
+      <div class="row1">
+        <h2 class="name">Tile</h2>
+        <span class="chip" hidden></span>
+      </div>
+      <div class="row2">
+        <div class="count"><b class="n">–</b><span class="unit">people</span></div>
+        <canvas class="spark" width="240" height="44" aria-label="Count over the last 3 minutes"></canvas>
+      </div>
+      <div class="row3">
+        <span class="sent dim">Not sent yet</span>
+        <label class="src">
+          <span class="sr">Source</span>
+          <select>
+            <option value="file">File</option>
+            <option value="camera">Camera URL</option>
+          </select>
+        </label>
+      </div>
+      <form class="cam" hidden>
+        <input type="url" placeholder="http://192.168.43.1:8080/video" aria-label="Camera URL (IP Webcam)" required>
+        <button type="submit">Use camera</button>
+      </form>
+      <p class="err" role="alert"></p>
+    </div>
+  </section>
+</template>
+<script src="/static/dash.js" defer></script>
+</body>
+</html>

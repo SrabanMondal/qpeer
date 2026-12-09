@@ -1,0 +1,243 @@
+/* Crowd counter dashboard: quiet and monochrome on a dark ground (reads on a
+   projector), hairline rules, tabular numbers. Colour only on the level chip. */
+
+:root {
+  color-scheme: dark;
+  --bg: #0f1011;
+  --panel: #151719;
+  --line: #2a2d31;
+  --ink: #ecedee;
+  --muted: #9aa0a6;
+  --quiet: #b4b9bf;
+  --busy: #f2b544;
+  --packed: #ff8a7a;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px / 1.4 var(--sans);
+}
+
+.dim {
+  color: var(--muted);
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 28px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  font-weight: 600;
+  font-size: 17px;
+  letter-spacing: -0.01em;
+}
+
+.meta {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.tile {
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+}
+
+.frame {
+  position: relative;
+  background: #000;
+  aspect-ratio: 16 / 9;
+  /* Two rows of tiles and their captions fit one screen. */
+  max-height: calc((100vh - 300px) / 2);
+  min-height: 200px;
+}
+
+.frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.frame .state {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.6);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.info {
+  padding: 12px 20px 14px;
+  display: grid;
+  gap: 6px;
+}
+
+.row1,
+.row2,
+.row3 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.name {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
+}
+
+.chip {
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  padding: 1px 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.chip.quiet {
+  color: var(--quiet);
+}
+
+.chip.busy {
+  color: var(--busy);
+}
+
+.chip.packed {
+  color: var(--packed);
+}
+
+.count {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 108px;
+}
+
+.count .n {
+  font: 600 34px / 1 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.count .unit {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.spark {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+}
+
+.row3 {
+  justify-content: space-between;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.src select,
+.cam input,
+.cam button {
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  height: 28px;
+  padding: 0 8px;
+}
+
+.cam {
+  display: flex;
+  gap: 8px;
+}
+
+.cam[hidden] {
+  display: none;
+}
+
+.cam input {
+  flex: 1;
+  min-width: 0;
+}
+
+.cam button {
+  cursor: pointer;
+}
+
+.cam button:hover,
+.src select:hover {
+  border-color: var(--muted);
+}
+
+.err {
+  margin: 0;
+  min-height: 0;
+  color: var(--packed);
+  font-size: 12px;
+}
+
+.err:empty {
+  display: none;
+}
+
+.foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 28px 20px;
+  font-size: 13px;
+}
+
+.foot p {
+  margin: 0;
+}
+
+@media (max-width: 900px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

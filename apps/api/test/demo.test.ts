@@ -2,11 +2,13 @@ import { env } from "cloudflare:workers";
 import {
   AnalyticsResponse,
   BusinessView,
+  DemoCrowdSeedResponse,
   DemoHistoryResponse,
   DemoQueuesResponse,
   DemoResetResponse,
   DemoSeedResponse,
   EarningsResponse,
+  MapResponse,
   MeResponse,
   QueueView,
 } from "@qpeer/shared";
@@ -25,7 +27,7 @@ import {
   DEMO_ISSUER,
   demoEnabled,
 } from "../src/middleware/demo-auth";
-import { DEMO_CATALOG } from "../src/modules/demo/catalog";
+import { CROWD_DEMO_CATALOG, DEMO_CATALOG } from "../src/modules/demo/catalog";
 import { TEST_PROJECT_ID, TestClock } from "./helpers";
 
 /**
@@ -415,3 +417,87 @@ describe("Demo seed, history and reset (DEM-01…05)", () => {
     expect(left).toEqual({ b: 0, a: 0, l: 0, u: 0, realBiz: 1, realUser: 1 });
   });
 });
+
+describe("Crowd counter demo seed", () => {
+  it("4 approved crowd businesses with an open queue and a counter each; a re-run revokes the old token; reset deletes them", async () => {
+    const owner = await demoToken("owner", { registered: true });
+    const seed = async (index: number) =>
+      json(
+        await call("demo", "POST", "/v1/demo/crowd/seed", owner, { index }),
+        200,
+        DemoCrowdSeedResponse,
+      );
+    const first: DemoCrowdSeedResponse[] = [];
+    for (let i = 1; i <= CROWD_DEMO_CATALOG.length; i++)
+      first.push(await seed(i));
+    expect(first.map((s) => s.envKey)).toEqual([
+      "CROWD_TOKEN_1",
+      "CROWD_TOKEN_2",
+      "CROWD_TOKEN_3",
+      "CROWD_TOKEN_4",
+    ]);
+    expect(first[0]).toMatchObject({
+      catalogSize: 4,
+      businessName: "Demo · City Hospital OPD Hall",
+      quietMax: 9,
+      busyMax: 12,
+    });
+    await expectStatus(
+      await call("demo", "POST", "/v1/demo/crowd/seed", owner, { index: 5 }),
+      404,
+    );
+
+    // The tokens post; all 4 show on one small map box around Residency Road.
+    const post = (token: string, count: number) =>
+      app().fetch(
+        new Request("http://localhost/v1/crowd", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ count }),
+        }),
+        { ...env, ENVIRONMENT: "demo" },
+      );
+    for (const s of first) {
+      expect((await post(s.token, s.busyMax + 1)).status).toBe(200);
+    }
+    const lats = CROWD_DEMO_CATALOG.map((s) => s.lat);
+    const lngs = CROWD_DEMO_CATALOG.map((s) => s.lng);
+    const box = `/v1/map?minLat=${Math.min(...lats) - 0.001}&maxLat=${Math.max(...lats) + 0.001}&minLng=${Math.min(...lngs) - 0.001}&maxLng=${Math.max(...lngs) + 0.001}`;
+    // About 450 m by 450 m: one phone screen at street zoom.
+    expect(Math.max(...lats) - Math.min(...lats)).toBeLessThan(0.005);
+    expect(Math.max(...lngs) - Math.min(...lngs)).toBeLessThan(0.006);
+    const map = await json(
+      await call("demo", "GET", box, owner),
+      200,
+      MapResponse,
+    );
+    for (const s of first) {
+      const item = map.items.find((b) => b.id === s.businessId);
+      expect(item?.crowd?.level, s.businessName).toBe("packed");
+      expect(item?.queues).toHaveLength(1);
+    }
+
+    // A re-run hands out a new token; the old one is revoked.
+    const again = await seed(1);
+    expect(again.token).not.toBe(first[0]?.token);
+    expect((await post(first[0]?.token ?? "", 1)).status).toBe(401);
+    expect((await post(again.token, 1)).status).toBe(200);
+
+    let r: DemoResetResponse | null = null;
+    for (let i = 0; i < 10; i++) {
+      const res = await call("demo", "POST", "/v1/demo/reset", owner);
+      r = DemoResetResponse.parse(await res.json());
+      if (r.done) break;
+    }
+    expect(r?.done).toBe(true);
+    expect(r?.deleted.crowd_counters).toBe(5);
+    expect(r?.deleted.crowd_readings).toBe(4);
+  });
+});
+
+async function expectStatus(res: Response, status: number) {
+  expect(res.status, await res.text()).toBe(status);
+}

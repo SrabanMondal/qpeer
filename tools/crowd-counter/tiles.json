@@ -1,0 +1,35 @@
+{
+  "media": "G:/dev/qpeer/.orch/crowd/media",
+  "model": "yolox_tiny.onnx",
+  "tiles": [
+    {
+      "business": "Demo · City Hospital OPD Hall",
+      "tokenEnv": "CROWD_TOKEN_1",
+      "file": "waiting-terminal-14936153-720p.mp4",
+      "mode": "whole",
+      "mask": []
+    },
+    {
+      "business": "Demo · Corner Store Counter",
+      "tokenEnv": "CROWD_TOKEN_2",
+      "file": "cashier-queue-14936143-720p.mp4",
+      "mode": "whole",
+      "mask": []
+    },
+    {
+      "business": "Demo · Passport Office Line",
+      "tokenEnv": "CROWD_TOKEN_3",
+      "file": "street-queue-6229548-720p.mp4",
+      "mode": "tiled",
+      "mask": []
+    },
+    {
+      "business": "Demo · Bus Stand Waiting Hall",
+      "tokenEnv": "CROWD_TOKEN_4",
+      "file": "airport-seats-14936149-720p.mp4",
+      "mode": "whole",
+      "maskNote": "The life-size cardboard figure (pink shirt, checked sarong) by gate 1.",
+      "mask": [[[0.555, 0.47], [0.64, 0.47], [0.64, 0.84], [0.555, 0.84]]]
+    }
+  ]
+}
