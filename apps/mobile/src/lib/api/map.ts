@@ -10,12 +10,17 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
+import { config } from "@/config";
 import { apiFetch } from "@/lib/api/client";
 import { queryKeys } from "@/lib/api/keys";
 import { useAuth } from "@/lib/auth";
 
-/** MAP-03: refresh the visible area this often while the map is on screen. */
-export const MAP_REFRESH_MS = 30_000;
+/**
+ * MAP-03: refresh the visible area this often while the map is on screen:
+ * 30 s, or `EXPO_PUBLIC_MAP_POLL_MS` (the demo build: 5 s, so crowd levels
+ * follow the counter dashboard).
+ */
+export const MAP_REFRESH_MS = config.mapPollMs;
 
 /** GET /v1/map?<query> — `query` from `mapQueryString()` (shared). */
 export function getMap(query: string): Promise<MapResponse> {
@@ -25,7 +30,8 @@ export function getMap(query: string): Promise<MapResponse> {
 /**
  * Businesses in the visible box (MAP-01…04). `query` is null until the map
  * has reported its bounds. The previous box's answer stays on screen while a
- * new box loads (no flicker); refetches every 30 s while `live`.
+ * new box loads (no flicker); refetches every `MAP_REFRESH_MS` while `live`
+ * (only while the screen is on top and the app in front).
  */
 export function useMapBusinesses(query: string | null, live: boolean) {
   const uid = useAuth().user?.uid ?? null;
@@ -34,7 +40,7 @@ export function useMapBusinesses(query: string | null, live: boolean) {
     queryFn: () => getMap(query ?? ""),
     enabled: uid !== null && query !== null,
     placeholderData: keepPreviousData,
-    staleTime: 15_000,
+    staleTime: Math.min(15_000, MAP_REFRESH_MS),
     refetchInterval: live ? MAP_REFRESH_MS : false,
     refetchIntervalInBackground: false,
   });

@@ -1,5 +1,7 @@
+import { crowdSpoken } from "@qpeer/shared";
 import { Pressable, StyleSheet, View } from "react-native";
 
+import { CrowdTag, shownCrowd } from "@/components/crowd-tag";
 import { ThemedText } from "@/components/themed-text";
 import { Icon } from "@/components/ui";
 import { Radius, RIPPLE_ALPHA, Spacing } from "@/constants/theme";
@@ -12,7 +14,8 @@ import { formatDistance } from "@/lib/queue-format";
  * A "Shortest waits near you now" row (design guide §4.2): kind icon in a
  * circle, name, "Salon · 0.8 km" (the queue's name instead of the kind
  * when the place has several), and that one queue's wait at the end in
- * bold over its waiting count.
+ * bold over its waiting count. A place with a crowd counter adds a small
+ * tag under the second line ("Busy · ~12 here", demo 2026-12-09).
  */
 export function WaitRow({
   row,
@@ -34,11 +37,12 @@ export function WaitRow({
   const where = [...base, rating?.text].filter(Boolean).join(" · ");
   const spoken = [...base, rating?.spoken].filter(Boolean).join(", ");
   const wait = waitColumn(row.wait, now);
+  const crowd = shownCrowd(place.crowd);
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${place.name}. ${spoken}. ${wait.big}, ${wait.small}`}
+      accessibilityLabel={`${place.name}. ${spoken}. ${wait.big}, ${wait.small}${crowd ? `. ${crowdSpoken(crowd)}` : ""}`}
       android_ripple={{ color: theme.onSurface, alpha: RIPPLE_ALPHA }}
       style={[styles.row, { borderBottomColor: theme.outline }]}
     >
@@ -52,6 +56,7 @@ export function WaitRow({
         <ThemedText type="small" themeColor="muted" numberOfLines={1}>
           {where}
         </ThemedText>
+        <CrowdTag crowd={place.crowd} />
       </View>
       <View style={styles.wait}>
         <ThemedText type="rowWait">{wait.big}</ThemedText>

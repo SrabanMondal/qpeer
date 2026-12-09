@@ -1,6 +1,7 @@
-import type { ListedBusiness } from "@qpeer/shared";
+import { crowdSpoken, type ListedBusiness } from "@qpeer/shared";
 import { Pressable, StyleSheet, View } from "react-native";
 
+import { CrowdTag, shownCrowd } from "@/components/crowd-tag";
 import { StatusLine } from "@/components/status-line";
 import { ThemedText } from "@/components/themed-text";
 import { Button } from "@/components/ui";
@@ -19,7 +20,8 @@ import {
  * status line ("Open · 3 waiting · about 15 min"), and Join (outlined; ink
  * when its pin is selected). Paused and closed places have no Join. The
  * selected row gets an ink outline on a soft panel. Tapping the row opens
- * the place's page.
+ * the place's page. A place with a crowd counter adds a small tag under
+ * the status ("Busy · ~12 here", demo 2026-12-09).
  */
 export function ResultRow({
   place,
@@ -45,7 +47,11 @@ export function ResultRow({
     .filter(Boolean)
     .join(", ");
   const parts = placeStatusParts(place, now);
-  const status = placeStatusText(place, now);
+  const crowd = shownCrowd(place.crowd);
+  // Crowd counter (demo): "Busy, about 12 people here" after the status.
+  const status = [placeStatusText(place, now), crowd && crowdSpoken(crowd)]
+    .filter(Boolean)
+    .join(". ");
   return (
     <View
       style={[
@@ -79,6 +85,7 @@ export function ResultRow({
           </ThemedText>
         ) : null}
         <StatusLine parts={parts} />
+        <CrowdTag crowd={place.crowd} />
       </Pressable>
       {canJoin(place) ? (
         <Button
