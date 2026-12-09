@@ -33,6 +33,26 @@ What the polish branch contained:
 - Test data on production: business "QPeer Test Clinic" (owner Google account 5pom0pom5@gmail.com "po mon", queue OPD open), set back to **pending** (hidden from map). Reject/deactivate it or keep for the next test.
 - The phone's app is signed in as 5pom0pom5@gmail.com (owner picked it), Customer mode.
 
+**College critique (2026-12-09), plan proposed, NOT decided.** The college's objections:
+- the app is "too simple";
+- it "needs a human operator" (staff taps make the data unreliable);
+- "use cameras, make it automatic".
+
+Proposed answer: "automatic by default, manual only by exception". In this order:
+1. **Measurement fix, no hardware.** Service time = check-in → next "Next"; arrival delay = call → check-in. Today's call-to-call interval mixes the two.
+2. **Reverse-BLE gate.**
+   - While a ticket is active, the app advertises a ticket ID that rotates every few minutes, from a foreground service.
+   - An ESP32 receiver (₹400–800) at the counter reports signal strength over Wi-Fi.
+   - The called ticket comes near → checked in; its signal is lost → served. Two receivers give the direction.
+   - Only the server maps IDs to tickets.
+   - Chosen over phone-side scanning, because Android limits background scans.
+   - Rejected as primary: GPS geofence, UWB, NFC, Wi-Fi, ultrasound.
+3. **Camera only as an on-device room counter.** It stores a count only, never frames, and checks the app's queue against reality. A camera for "served" or at the exit gate was rejected: it can't tell which ticket left, companions and staff corrupt the count, and it's a privacy problem.
+4. **Campus pilot** (fee counter or exam cell) for evidence from real use.
+5. Fallbacks: counter-QR scan, then a staff tap.
+
+Waiting on the owner: the college timeline and grading, and whether to build any of this.
+
 **Small open items:** Google sign-in branding in Google Cloud console (app name QPeer, logo, support email) so the web popup says "QPeer" (owner step, optional); new-account data deletion has no admin action — manual DB job on request (owner not yet answered whether to build one); demo-era phone sign-ins persist after installing the production APK over a demo one; section 7 of the site needs real partner names; name discussion parked (QPeer kept; WaitMap favoured).
 - Lesson: never put Markdown with backticks inside a double-quoted shell string (2026-12-07 it ran the quoted commands, incl. a stray Pages preview deploy). Edit NOTES with the Edit tool or write blocks from a file.
 
