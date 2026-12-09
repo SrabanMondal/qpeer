@@ -19,3 +19,10 @@ google-services.json
 
 # load test reports of local (wrangler dev) runs
 scripts/loadtest/reports/local/
+
+# crowd counter: Python env, caches, and any local media or models
+tools/crowd-counter/.venv/
+__pycache__/
+tools/crowd-counter/**/*.onnx
+tools/crowd-counter/**/*.mp4
+tools/crowd-counter/**/*.jpg
