@@ -1,8 +1,9 @@
 # Crowd counter (demo dashboard)
 
 A small Python dashboard that counts people in 4 looping video tiles with YOLOX-tiny on the CPU
-and posts each count to QPeer. The QPeer app shows each business as Quiet, Busy or Packed on the
-map, and the level changes while the videos play. One tile can use a phone camera instead.
+and posts each count to QPeer. QPeer turns each count into a wait, and the app shows each business
+as "~32 min wait · Packed" on the map; the wait and the level change while the videos play. One
+tile can use a phone camera instead.
 
 Files: `detector.py` (the person detector), `bench.py` (the model check, see
 `.orch/crowd/bench/RESULTS.md`), `crowd_dashboard/` (the app), `static/` (the page),
@@ -30,8 +31,9 @@ npm run demo:crowd-seed -- --env demo
 ```
 
 The seed creates the 4 demo businesses around Residency Road, Jammu (approved, one open queue
-each) and a new crowd counter for each. Every run revokes the old tokens and writes new ones.
-Never paste or print `.env.demo`.
+each with its minutes per customer) and a new crowd counter for each, with its people per
+customer and service points. A re-run updates existing businesses to these settings, revokes the
+old tokens and writes new ones. Never paste or print `.env.demo`.
 
 ## Run
 
@@ -42,9 +44,10 @@ uv run python -m crowd_dashboard
 Open http://localhost:8000. Options: `--tiles <file>`, `--env <file>`, `--port 8000`,
 `--threads 2` (ONNX Runtime threads). Stop with Ctrl+C.
 
-Each tile shows the business name, the live count, the level chip, a sparkline of the last 3
-minutes and when the count was last sent ("sent to QPeer · 3 s ago"). Without `.env.demo` the
-dashboard still counts, but it sends nothing.
+Each tile shows the business name, the live count, the chip with QPeer's answer to the last post
+("Packed · ~32 min", the same level and wait the app shows), a sparkline of the last 3 minutes and
+when the count was last sent ("sent to QPeer · 3 s ago"). Without `.env.demo` the dashboard still
+counts, but it sends nothing and shows no chip.
 
 ## Use a phone camera (IP Webcam)
 
@@ -72,15 +75,18 @@ applies to the clip only.
   the bus stand clip). The count is the median of the last 3 readings, so one missed or extra
   box does not flip the level. Frames stay in memory and are never written to disk. QPeer
   receives `{ "count": 11 }`, nothing else.
-- **QPeer decides the level.** `POST /v1/crowd` with the counter's own token. The server keeps
-  only a hash of the token, turns the count into Quiet, Busy or Packed with that counter's two
-  limits, and stores one row per business. It writes only when the number or level changes, or
-  every 2 minutes at most. It accepts 1 reading per 5 s per counter. The dashboard sends on a
-  change (at most every 5.5 s) and every 60 s.
-- **The app shows it while it is fresh.** The map and the business page carry
-  `crowd: { level, count, updatedAt }`. It becomes `null` when the counter has been silent for
-  5 minutes, so an unplugged camera never shows an old "Quiet". The demo app refreshes the map
-  every 5 s.
+- **QPeer turns the count into a wait.** `POST /v1/crowd` with the counter's own token. The
+  server keeps only a hash of the token. People ahead ≈ count ÷ people per customer (rounded
+  up); crowd wait ≈ people ahead × the queue's learned minutes per person ÷ service points. It
+  stores one row per business, and writes only when the count or the crowd wait changes, or
+  every 2 minutes at most. It accepts 1 reading per 1 s per counter. The dashboard sends on a
+  change (at most every 1.9 s) and every 60 s.
+- **One wait, one level.** The app shows the longer of the queue's own wait and the crowd wait,
+  and the level of that: Quiet under 10 min, Busy 10–30 min, Packed over 30 min. So a place can
+  never read "Packed · No wait". The map and the business page carry
+  `crowd: { count, crowdWaitMin, updatedAt }` plus `shownWaitMin`, `level` and `waitSource`.
+  The crowd becomes `null` when the counter has been silent for 5 minutes, so an unplugged
+  camera never shows an old "Quiet". The demo app refreshes the map every 5 s.
 
 ## Measured on this laptop (i5-1135G7, 2026-12-09)
 
@@ -88,4 +94,6 @@ applies to the clip only.
   3 whole frame), and about 39 % with 2 tiled tiles. A browser showing the 4 streams adds 5–13 %.
 - Detection time per tile: 70–180 ms whole frame, 380–580 ms tiled (1280 × 720).
 
-Thresholds, models and the accuracy check: `.orch/crowd/bench/RESULTS.md` (not in git).
+Models and the accuracy check: `.orch/crowd/bench/RESULTS.md` (not in git). The demo settings
+per business (minutes per customer, people per customer, service points) are in
+`apps/api/src/modules/demo/catalog.ts`, tuned so each tile crosses a level in every loop.

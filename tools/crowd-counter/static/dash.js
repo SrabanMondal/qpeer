@@ -14,6 +14,15 @@ function ago(ms) {
   return `${Math.floor(s / 60)} min ago`;
 }
 
+// A wait in minutes in the app's words: "~32 min", "~1 h 5 min", "< 1 min".
+function minutesText(min) {
+  const m = Math.round(Math.max(0, min));
+  if (m <= 0) return "< 1 min";
+  if (m < 60) return `~${m} min`;
+  const h = Math.floor(m / 60);
+  return m % 60 ? `~${h} h ${m % 60} min` : `~${h} h`;
+}
+
 function sentText(t) {
   const p = t.lastPost;
   if (!t.hasToken) return "No token: counting only";
@@ -104,12 +113,22 @@ function drawSpark(canvas, history) {
 function paintTile(entry) {
   const { el, data: t } = entry;
   el.querySelector(".n").textContent = t.count ?? "–";
+  // QPeer's own answer to the last post: the level and wait the app shows.
   const chip = el.querySelector(".chip");
   if (t.level && WORD[t.level]) {
     chip.hidden = false;
     chip.className = `chip ${t.level}`;
-    chip.textContent = WORD[t.level];
-    chip.title = `QPeer's thresholds; last sent: ${t.sentCount} people, ${WORD[t.sentLevel] ?? "–"}`;
+    chip.textContent =
+      t.waitMin == null
+        ? WORD[t.level]
+        : `${WORD[t.level]} · ${minutesText(t.waitMin)}`;
+    const from =
+      t.waitSource === "crowd"
+        ? "estimated from crowd"
+        : "the queue's own wait is longer";
+    chip.title =
+      `QPeer's answer for ${t.sentCount} people: ${from}` +
+      (t.crowdWaitMin == null ? "" : ` (crowd ${minutesText(t.crowdWaitMin)})`);
   } else {
     chip.hidden = true;
   }
