@@ -295,21 +295,22 @@ describe("POST /v1/crowd", () => {
 describe("POST /v1/crowd rate limit", () => {
   const t = setup("real");
 
-  it("1 reading per 5 s per counter, then 429 with retryAt; other counters are not affected", async () => {
-    expect(RATE_LIMITS.crowdCounter).toEqual({ max: 1, windowMs: 5 * SEC });
+  it("1 reading per 1 s per counter, then 429 with retryAt; other counters are not affected", async () => {
+    const W = 1 * SEC;
+    expect(RATE_LIMITS.crowdCounter).toEqual({ max: 1, windowMs: W });
     const a = await t.counter(await listedBusiness(t.api, "Limit A"));
     const b = await t.counter(await listedBusiness(t.api, "Limit B"));
-    const window = Math.floor(t.api.clock.t / (5 * SEC)) * 5 * SEC;
-    t.api.clock.t = window + 5 * SEC; // the start of a fresh window
+    const window = Math.floor(t.api.clock.t / W) * W;
+    t.api.clock.t = window + W; // the start of a fresh window
     await expectOk(await t.post(a.token, { count: 1 }), 200, CrowdPostResponse);
     const err = await expectError(
       await t.post(a.token, { count: 2 }),
       429,
       "rate_limited",
     );
-    expect(RateLimitDetails.parse(err.details).retryAt).toBe(window + 10 * SEC);
+    expect(RateLimitDetails.parse(err.details).retryAt).toBe(window + 2 * W);
     await expectOk(await t.post(b.token, { count: 2 }), 200, CrowdPostResponse);
-    t.api.clock.t = window + 10 * SEC;
+    t.api.clock.t = window + 2 * W;
     await expectOk(await t.post(a.token, { count: 2 }), 200, CrowdPostResponse);
   });
 });

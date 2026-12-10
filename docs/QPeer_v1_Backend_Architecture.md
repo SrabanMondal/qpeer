@@ -554,7 +554,7 @@ Cron handlers are thin and call the same services as the API, so they are tested
   | `deviceRegister` | `POST /v1/me/devices` per user | 20 / hour |
   | `waitlistIp` | `POST /v1/waitlist` per IP | 5 / hour |
   | `adminAuthIp` | failed `/admin/api` sign-ins per IP (only failures count; past the limit every request from the IP is 429) | 30 / 10 min |
-  | `crowdCounter` | `POST /v1/crowd` per crowd counter (counted after the token resolves) | 1 / 5 s |
+  | `crowdCounter` | `POST /v1/crowd` per crowd counter (counted after the token resolves) | 1 / 1 s |
 
   Not limited: admin actions, load-test and demo-simulator tokens (many users behind one machine), and per-IP checks when there is no `CF-Connecting-IP` (local tools, tests). The join check runs in parallel with the join's first D1 reads, so it adds no round trip. **Why not the Workers Rate Limiting binding:** it counts only over 10 s or 60 s, per Cloudflare location and approximately, and its free-plan availability is not documented; the day and hour windows above need a stored counter anyway, and one mechanism is simpler to test (tests move the clock). Cost: about 1 D1 row write per limited request (free plan 100k/day).
 - OTP and sign-in abuse are handled by Firebase.

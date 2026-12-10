@@ -5,9 +5,9 @@ Each worker owns two threads:
   with backoff) and, while someone watches, draws the latest boxes on each shown frame
   and encodes it as JPEG for the MJPEG stream (~12 fps, 854x480);
 - the counter runs the detector on the newest frame every 2 s, drops boxes inside the
-  mask, smooths the count with the median of the last 5 readings, and posts it to
-  POST /v1/crowd when it changes (at most once per 5.5 s; the server allows 1 per 5 s)
-  plus a heartbeat every 60 s.
+  mask, smooths the count with the median of the last 3 readings, and posts it to
+  POST /v1/crowd when it changes (at most once per 1.9 s, so up to every detection;
+  the server allows 1 per 1 s) plus a heartbeat every 60 s.
 
 Frames live only in memory: nothing here writes an image to disk.
 """
@@ -28,8 +28,8 @@ from detector import Detector, detect_tiled
 from .config import TileConfig
 
 DETECT_EVERY_S = 2.0
-SMOOTH_N = 5
-MIN_POST_GAP_S = 5.5
+SMOOTH_N = 3
+MIN_POST_GAP_S = 1.9
 HEARTBEAT_S = 60.0
 HISTORY_S = 180.0
 STREAM_W, STREAM_H = 854, 480
@@ -257,7 +257,7 @@ class TileWorker:
                     dets = self._outside_mask(dets, w, h)
                     self.boxes = dets
                     self.raw.append(len(dets))
-                    self.count = sorted(self.raw)[len(self.raw) // 2]  # median of the last 5
+                    self.count = sorted(self.raw)[len(self.raw) // 2]  # median of the last SMOOTH_N
                     now_ms = int(time.time() * 1000)
                     self.history.append((now_ms, self.count))
                     while self.history and self.history[0][0] < now_ms - HISTORY_S * 1000:

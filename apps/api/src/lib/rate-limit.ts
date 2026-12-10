@@ -35,7 +35,7 @@ export const RATE_LIMITS = {
   /** Failed /admin/api sign-ins per IP address (admin-auth.ts). */
   adminAuthIp: { max: 30, windowMs: 10 * MINUTE_MS },
   /** Crowd readings (`POST /v1/crowd`) per counter. */
-  crowdCounter: { max: 1, windowMs: 5 * SECOND_MS },
+  crowdCounter: { max: 1, windowMs: 1 * SECOND_MS },
 } satisfies Record<string, Limit>;
 
 export type RateLimits = Record<keyof typeof RATE_LIMITS, Limit>;

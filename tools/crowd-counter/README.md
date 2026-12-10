@@ -69,7 +69,7 @@ applies to the clip only.
   also runs on 4 overlapping crops plus the whole frame, which finds small, far people (about
   300 ms). One shared model session runs one detection at a time.
 - **Only a number leaves.** Boxes inside a tile's mask are dropped (the cardboard figure in
-  the bus stand clip). The count is the median of the last 5 readings, so one missed or extra
+  the bus stand clip). The count is the median of the last 3 readings, so one missed or extra
   box does not flip the level. Frames stay in memory and are never written to disk. QPeer
   receives `{ "count": 11 }`, nothing else.
 - **QPeer decides the level.** `POST /v1/crowd` with the counter's own token. The server keeps

@@ -13,7 +13,7 @@ const unauthorized = () =>
  * `POST /v1/crowd` (crowd counter, demo 2026-12-09): a counter posts the
  * head count of its room. Not a Firebase route: the counter's bearer token
  * is its only credential (wrong or revoked → 401). One reading per counter
- * per 5 s (`crowdCounter`, D1 fixed window, 429 `rate_limited`). The
+ * per 1 s (`crowdCounter`, D1 fixed window, 429 `rate_limited`). The
  * server picks the level from that counter's thresholds.
  */
 export const crowdRoutes = new Hono<AppEnv>().post("/crowd", async (c) => {
