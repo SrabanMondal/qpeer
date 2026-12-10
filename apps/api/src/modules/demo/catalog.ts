@@ -69,9 +69,18 @@ const q = (
  * Crowd counter demo (2026-12-09): 4 made-up places a few hundred metres
  * apart around Residency Road, Jammu, so all 4 fit on one phone map screen.
  * Each matches one dashboard tile (tools/crowd-counter/tiles.json) and gets
- * one crowd counter with these thresholds (Quiet ≤ quietMax, Busy ≤
- * busyMax, else Packed), tuned on the counts the dashboard's detector
- * produces through each looping clip (.orch/crowd/bench/RESULTS.md).
+ * one crowd counter. Crowd chain (2026-12-10): the level comes from the
+ * wait, so each place has real-world settings: its queue's minutes per
+ * person (`serviceMin`, the queue's `serviceMinutesHint`, a whole number),
+ * people per customer (`groupSize`) and service points. They were tuned,
+ * staying believable, on the smoothed counts the dashboard's detector
+ * produces through each looping clip (2026-12-10, median of 3 every 2 s),
+ * so every tile crosses a level boundary in each loop:
+ * - OPD hall 8–13 people: 24–36 min, Busy ↔ Packed (Packed from 11);
+ * - corner store 2–3: 8–12 min, Quiet ↔ Busy (1 min a customer would stay
+ *   Quiet all loop; 4 min is the smallest whole minute that crosses);
+ * - passport line 20–29: 25.5–37.5 min, Busy ↔ Packed (Packed from 25);
+ * - bus stand 7–10: 8–10 min, Quiet ↔ Busy (Busy from 9).
  * Business ids are `demoBusinessId(CROWD_DEMO_BASE + n)`, so the demo
  * reset deletes them with the rest.
  */
@@ -84,8 +93,12 @@ export interface CrowdDemoSpec {
   lat: number;
   lng: number;
   queue: string;
-  quietMax: number;
-  busyMax: number;
+  /** The queue's `serviceMinutesHint`: minutes per customer. */
+  serviceMin: number;
+  /** The counter's people per customer (1–3). */
+  groupSize: number;
+  /** The counter's service points (counters serving the room). */
+  servicePoints: number;
 }
 
 export const CROWD_DEMO_CATALOG: readonly CrowdDemoSpec[] = [
@@ -96,8 +109,10 @@ export const CROWD_DEMO_CATALOG: readonly CrowdDemoSpec[] = [
     lat: 32.7341,
     lng: 74.8604,
     queue: "OPD",
-    quietMax: 9,
-    busyMax: 12,
+    // 4 min a patient, about one companion for every two patients.
+    serviceMin: 4,
+    groupSize: 1.5,
+    servicePoints: 1,
   },
   {
     name: "Demo · Corner Store Counter",
@@ -106,8 +121,10 @@ export const CROWD_DEMO_CATALOG: readonly CrowdDemoSpec[] = [
     lat: 32.7333,
     lng: 74.8641,
     queue: "Billing",
-    quietMax: 2,
-    busyMax: 3,
+    // Items picked, weighed and billed at one counter.
+    serviceMin: 4,
+    groupSize: 1,
+    servicePoints: 1,
   },
   {
     name: "Demo · Passport Office Line",
@@ -116,11 +133,10 @@ export const CROWD_DEMO_CATALOG: readonly CrowdDemoSpec[] = [
     lat: 32.7309,
     lng: 74.8597,
     queue: "Token counter",
-    // RESULTS.md says 20 / 26; with 26 the smoothed count (20–25) never
-    // reaches Packed and changes level in only 2 of 5 loops. 24 changes it
-    // every loop (Quiet ~20 %, Busy ~55 %, Packed ~25 %).
-    quietMax: 20,
-    busyMax: 24,
+    // 3 min a check at 2 windows; some applicants bring someone along.
+    serviceMin: 3,
+    groupSize: 1.2,
+    servicePoints: 2,
   },
   {
     name: "Demo · Bus Stand Waiting Hall",
@@ -129,10 +145,10 @@ export const CROWD_DEMO_CATALOG: readonly CrowdDemoSpec[] = [
     lat: 32.7304,
     lng: 74.8636,
     queue: "Enquiry",
-    // RESULTS.md's 8 / 10 counted the cardboard figure; the dashboard masks
-    // it out, so its counts run about 1 lower.
-    quietMax: 7,
-    busyMax: 9,
+    // A 2 min question at one enquiry window; travellers come in twos.
+    serviceMin: 2,
+    groupSize: 2,
+    servicePoints: 1,
   },
 ];
 

@@ -89,7 +89,8 @@ export type DemoHistoryResponse = z.infer<typeof DemoHistoryResponse>;
  * POST /v1/demo/crowd/seed (crowd counter demo, 2026-12-09): one of the 4
  * crowd demo businesses (1-based), approved, with one open queue, and a new
  * crowd counter. Older counters of that business are revoked, so a re-run
- * hands out fresh tokens.
+ * hands out fresh tokens. A re-run also brings an existing business, its
+ * queue's service minutes and the counter settings up to the catalogue.
  */
 export const DemoCrowdSeedBody = z
   .object({ index: z.number().int().min(1).max(20) })
@@ -101,8 +102,11 @@ export const DemoCrowdSeedResponse = z.object({
   businessId: z.string(),
   businessName: z.string(),
   queueId: z.string(),
-  quietMax: z.number().int(),
-  busyMax: z.number().int(),
+  /** The queue's `serviceMinutesHint` (per-person minutes with no history). */
+  serviceMinutes: z.number().int(),
+  /** The counter's people per customer and service points (crowd chain). */
+  groupSize: z.number(),
+  servicePoints: z.number().int(),
   /** The dashboard's `.env.demo` key for this token (`CROWD_TOKEN_<n>`). */
   envKey: z.string(),
   /** Shown once; the server keeps only its hash. */

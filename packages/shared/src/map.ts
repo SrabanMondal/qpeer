@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { BusinessCategory } from "./business";
-import { CrowdInfo } from "./crowd";
+import { CrowdInfo, shownWaitFields } from "./crowd";
 import { LatLng } from "./geo";
 import { MapRating } from "./ratings";
 
@@ -130,11 +130,20 @@ export const MapBusiness = z.object({
    */
   rating: MapRating.nullable().optional(),
   /**
-   * Crowd counter (demo, 2026-12-09): the room's level and head count from
-   * the business's camera counter; null without a counter or when its last
-   * reading is older than 5 min. Optional: older servers.
+   * Crowd counter (demo, 2026-12-09): the room's head count and the crowd
+   * wait computed when the counter posted (2026-12-10); null without a
+   * counter or when its last reading is older than 5 min. Optional: older
+   * servers.
    */
   crowd: CrowdInfo.nullable().optional(),
+  /**
+   * The crowd chain (2026-12-10), as of `serverTime`: the wait to show
+   * (max of the summary's queue wait and the crowd wait), its level (null
+   * without a fresh crowd) and which side it came from. The app computes
+   * the same with `businessShownWait` at its own `now`. Optional: older
+   * servers.
+   */
+  ...shownWaitFields,
 });
 
 export type MapBusiness = z.infer<typeof MapBusiness>;

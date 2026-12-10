@@ -1,7 +1,10 @@
 import {
   approxDuration,
   type BusinessCategory,
+  businessShownWait,
+  type CrowdInfo,
   compareWaitKeys,
+  crowdWord,
   formatStars,
   type LatLng,
   type ListedBusiness,
@@ -9,7 +12,11 @@ import {
   type MapQueue,
   markerLabel,
   markerStatus,
+  minutesText,
   type QueueLiveSummary,
+  queueShownWait,
+  type ShownWait,
+  shownSortKey,
   summaryWait,
   type WaitInputs,
   waitRangeAt,
@@ -25,6 +32,8 @@ import { formatClock, formatDistance } from "@/lib/queue-format";
  * row and map pin, §6 words). Waits come from the map snapshot, shown as
  * of `now` (B19: the same numbers as the business page and join screen).
  */
+
+const MINUTE_MS = 60_000;
 
 /** The search field's placeholder (design guide §3). */
 export const SEARCH_PLACEHOLDER = "A clinic, a salon, or a name";
@@ -58,17 +67,19 @@ export function placeStatusParts(b: MapBusiness, now: number): LinePart[] {
       },
     ];
   }
-  return openParts(summaryWait(b), now);
+  return openParts(summaryWait(b), now, businessShownWait(b, now));
 }
 
 /**
- * The same line for one queue (business page): its live summary, and
- * whether today's hours are on.
+ * The same line for one queue (business page): its live summary, whether
+ * today's hours are on, and the place's crowd (crowd chain: a longer crowd
+ * wait is the wait this line says).
  */
 export function queueStatusParts(
   live: QueueLiveSummary | null | undefined,
   withinHours: boolean | undefined,
   now: number,
+  crowd?: CrowdInfo | null,
 ): LinePart[] {
   if (!live || live.status === "closed") {
     return [{ text: withinHours ? "Queue not open yet" : "Closed now" }];
@@ -76,7 +87,7 @@ export function queueStatusParts(
   if (live.status === "paused") {
     return [{ text: "Paused · walk-ins can't join now" }];
   }
-  return openParts(live, now);
+  return openParts(live, now, queueShownWait(live, crowd, now));
 }
 
 /**
@@ -93,8 +104,22 @@ export function queueStateText(
     : "Open · nobody waiting";
 }
 
-/** "Open · no wait", "Open · next in about 5 min", "Open · 3 waiting · about 15 min". */
-function openParts(s: WaitInputs, now: number): LinePart[] {
+/**
+ * "Open · no wait", "Open · next in about 5 min", "Open · 3 waiting ·
+ * about 15 min"; when the crowd drives the wait (`shown`), its wait:
+ * "Open · about 32 min", "Open · 3 waiting · about 32 min".
+ */
+function openParts(s: WaitInputs, now: number, shown?: ShownWait): LinePart[] {
+  if (shown?.waitSource === "crowd" && shown.shownWaitMin !== null) {
+    const ms = shown.shownWaitMin * MINUTE_MS;
+    const wait = aboutWait(ms, ms);
+    if (s.waiting <= 0) return [{ text: `Open · ${wait}` }];
+    return [
+      { text: "Open · " },
+      { text: `${s.waiting} waiting · `, muted: true },
+      { text: wait },
+    ];
+  }
   const inService = s.inService ?? 0;
   const range = waitRangeAt(s, now);
   if (s.waiting <= 0) {
@@ -147,7 +172,11 @@ export function formatOpening(at: number, now: number): string {
  */
 export function pinLabel(b: MapBusiness, now: number): string {
   const status = markerStatus(b);
-  if (status === "closed" && b.isOpenNow) return "Not open yet";
+  if (status === "closed" && b.isOpenNow) {
+    // Crowd chain: "Not open yet · Busy" while a counter sees the room.
+    const level = businessShownWait(b, now).level;
+    return level ? `Not open yet · ${crowdWord(level)}` : "Not open yet";
+  }
   return markerLabel(b, now);
 }
 
@@ -192,7 +221,11 @@ export function shortestWaits(
     for (const queue of place.queues) {
       if (!queue.isOpen || queue.isPaused) continue;
       const wait = queueWait(queue);
-      const key = waitSortKey(wait, now);
+      // Crowd chain: a crowd-driven wait sorts by that wait.
+      const key = shownSortKey(
+        waitSortKey(wait, now),
+        queueShownWait(wait, place.crowd, now),
+      );
       if (!best || compareWaitKeys(key, best.key) < 0) {
         best = { place, queue, named: place.queues.length > 1, wait, key };
       }
@@ -211,11 +244,19 @@ export function shortestWaits(
 /**
  * The wait column of a "Shortest waits near you" row, for one queue: big
  * "No wait" / "~15 min", small "open now" / "3 waiting" / "nobody waiting".
+ * When the place's crowd drives the wait (`shown`), big is that wait.
  */
 export function waitColumn(
   s: WaitInputs,
   now: number,
+  shown?: ShownWait,
 ): { big: string; small: string } {
+  if (shown?.waitSource === "crowd" && shown.shownWaitMin !== null) {
+    return {
+      big: minutesText(shown.shownWaitMin),
+      small: s.waiting > 0 ? `${s.waiting} waiting` : "open now",
+    };
+  }
   const range = waitRangeAt(s, now);
   const wait = range ? approxDuration(range.lowMs, range.highMs) : null;
   if (s.waiting <= 0) {

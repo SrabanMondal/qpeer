@@ -583,9 +583,13 @@ export const businessChanges = sqliteTable(
 /**
  * A camera counter at a business (made on the admin page or by the demo
  * seed). It posts head counts to `POST /v1/crowd` with its own bearer
- * token; only the token's SHA-256 is stored. The two thresholds turn a
- * count into a level: ≤ quiet_max Quiet, ≤ busy_max Busy, else Packed.
- * Revoked counters keep their row (revoked_at set) and are refused.
+ * token; only the token's SHA-256 is stored. Revoked counters keep their
+ * row (revoked_at set) and are refused.
+ *
+ * Crowd chain (migration 0014, 2026-12-10): a count becomes a wait with
+ * `group_size` (people per customer, 1–3) and `service_points` (counters
+ * serving the room at once, ≥ 1); the per-clip `quiet_max`/`busy_max`
+ * limits are gone.
  */
 export const crowdCounters = sqliteTable(
   "crowd_counters",
@@ -595,8 +599,8 @@ export const crowdCounters = sqliteTable(
     label: text("label").notNull(),
     /** Hex SHA-256 of the token; the token itself is shown once and never stored. */
     tokenHash: text("token_hash").notNull(),
-    quietMax: integer("quiet_max").notNull(),
-    busyMax: integer("busy_max").notNull(),
+    groupSize: real("group_size").notNull().default(1),
+    servicePoints: integer("service_points").notNull().default(1),
     createdAt: ms("created_at").notNull(),
     revokedAt: ms("revoked_at"),
   },
@@ -610,14 +614,17 @@ export type CrowdCounter = typeof crowdCounters.$inferSelect;
 
 /**
  * The latest crowd reading of a business, one row (the last counter that
- * posted wins). Written only when the count or level changes, or as a
- * heartbeat at most every 2 min; read by the map and the business page,
- * which hide it once it is older than 5 min (counter offline).
+ * posted wins). Written only when the count or the crowd wait changes, or
+ * as a heartbeat at most every 2 min; read by the map and the business
+ * page, which hide it once it is older than 5 min (counter offline).
+ * `crowd_wait_min` is computed when the counter posts (migration 0014), so
+ * the map reads it and computes nothing; the level is not stored: it comes
+ * from max(queue wait, crowd wait) when the map is read.
  */
 export const crowdReadings = sqliteTable("crowd_readings", {
   businessId: text("business_id").primaryKey(),
   count: integer("count").notNull(),
-  level: text("level", { enum: ["quiet", "busy", "packed"] }).notNull(),
+  crowdWaitMin: real("crowd_wait_min").notNull().default(0),
   counterId: text("counter_id").notNull(),
   updatedAt: ms("updated_at").notNull(),
 });

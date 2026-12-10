@@ -99,6 +99,13 @@
       "when": 1796833858305,
       "tag": "0013_crowd_counters",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1796903038214,
+      "tag": "0014_crowd_wait",
+      "breakpoints": true
     }
   ]
 }

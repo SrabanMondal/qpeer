@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CrowdInfo } from "./crowd";
+import { CrowdInfo, shownWaitFields } from "./crowd";
 import { LatLng } from "./geo";
 import {
   DayHours,
@@ -227,10 +227,16 @@ export const BusinessView = z.object({
   note: BusinessNote.nullable().optional(),
   /**
    * `GET /v1/businesses/:id` only (crowd counter, demo 2026-12-09): the
-   * room's level and head count; null without a counter or when the last
-   * reading is older than 5 min.
+   * room's head count and crowd wait; null without a counter or when the
+   * last reading is older than 5 min.
    */
   crowd: CrowdInfo.nullable().optional(),
+  /**
+   * `GET /v1/businesses/:id` only (crowd chain, 2026-12-10): the shown
+   * wait of the place (max of its best open queue's wait and the crowd
+   * wait), its level and source, as the map item has them.
+   */
+  ...shownWaitFields,
   myRole: BusinessRole.nullable(),
   /** Members see every queue; others see active queues only. */
   queues: z.array(QueueView),

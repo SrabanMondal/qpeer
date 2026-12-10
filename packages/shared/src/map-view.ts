@@ -1,13 +1,22 @@
-import type { BusinessCategory } from "./business";
+import type { BusinessCategory, QueueView } from "./business";
+import {
+  type CrowdInfo,
+  crowdWord,
+  freshCrowd,
+  type ShownWait,
+  shownWait,
+  waitWithLevel,
+} from "./crowd";
 import { distanceMeters, type LatLng } from "./geo";
 import {
   approxDuration,
   compareWaitKeys,
   type WaitInputs,
+  waitMinutes,
   waitSortKey,
   waitText,
 } from "./live-text";
-import { MAP_MAX_BOX_DEG, type MapBusiness } from "./map";
+import { MAP_MAX_BOX_DEG, type MapBusiness, type MapQueue } from "./map";
 
 /**
  * Pure helpers for the app's map and list (MAP-01…05). No React Native
@@ -153,9 +162,16 @@ export function mapQueryString(
 /** `open`: someone can join now; `paused`: open but every open queue is paused; `closed`: no open queue. */
 export type MarkerStatus = "open" | "paused" | "closed";
 
-export function markerStatus(
-  b: Pick<MapBusiness, "queues" | "summary">,
-): MarkerStatus {
+/** What the marker rules read of a place: its queues' states and its summary. */
+export type PlaceQueues = {
+  queues: readonly Pick<MapQueue, "isOpen" | "isPaused">[];
+  summary: MapBusiness["summary"];
+};
+
+/** … and, for the crowd chain, its crowd reading. */
+export type PlaceWait = PlaceQueues & Partial<Pick<MapBusiness, "crowd">>;
+
+export function markerStatus(b: PlaceQueues): MarkerStatus {
   if (!b.summary.anyOpen) return "closed";
   const open = b.queues.filter((q) => q.isOpen);
   if (open.length > 0 && open.every((q) => q.isPaused)) return "paused";
@@ -182,20 +198,122 @@ export function summaryWait(b: Pick<MapBusiness, "summary">): WaitInputs {
   };
 }
 
+// ---------- the crowd chain (2026-12-10) ----------
+
+/** One queue's numbers as the map summary needs them (a `MapQueue`). */
+export type QueueWaitRow = Pick<
+  MapQueue,
+  | "isOpen"
+  | "isPaused"
+  | "waiting"
+  | "waitLowMs"
+  | "waitHighMs"
+  | "updatedAt"
+  | "inService"
+>;
+
+/**
+ * A business's summary from its queues (the map's rule, B19): people
+ * waiting over all queues, and the wait of the open, not paused queue with
+ * the shortest wait. The map, the business page and the crowd counter's
+ * answer all use it, so they agree on "the queue's own wait".
+ */
+export function summarizeQueues(
+  queues: readonly QueueWaitRow[],
+): MapBusiness["summary"] {
+  let best: QueueWaitRow | null = null;
+  for (const q of queues) {
+    if (!q.isOpen || q.isPaused || q.waitLowMs === null) continue;
+    if (best === null || q.waitLowMs < (best.waitLowMs ?? Infinity)) best = q;
+  }
+  return {
+    waiting: queues.reduce((n, q) => n + q.waiting, 0),
+    waitLowMs: best?.waitLowMs ?? null,
+    waitHighMs: best?.waitHighMs ?? null,
+    anyOpen: queues.some((q) => q.isOpen),
+    // B19: "No wait" vs "Next in ~N min" for the queue whose wait is shown.
+    inService: best?.inService ?? 0,
+    updatedAt: best?.updatedAt ?? null,
+  };
+}
+
+/** A business page's active queues (live summaries) as summary rows. */
+export function liveQueueRows(queues: readonly QueueView[]): QueueWaitRow[] {
+  return queues
+    .filter((q) => q.status === "active")
+    .map((q) => ({
+      isOpen: q.live != null && q.live.status !== "closed",
+      isPaused: q.live?.status === "paused",
+      waiting: q.live?.waiting ?? 0,
+      waitLowMs: q.live?.waitLowMs ?? null,
+      waitHighMs: q.live?.waitHighMs ?? null,
+      updatedAt: q.live?.updatedAt ?? null,
+      inService: q.live?.inService ?? 0,
+    }));
+}
+
+/**
+ * The place's own queue wait in minutes (`waitMinutes` of its summary):
+ * 0 for "No wait"; null when nobody can join now (paused, closed) or the
+ * wait is unknown.
+ */
+export function businessQueueWaitMin(
+  b: PlaceQueues,
+  now: number,
+): number | null {
+  if (markerStatus(b) !== "open") return null;
+  return waitMinutes(summaryWait(b), now);
+}
+
+/**
+ * What a place shows (crowd chain): max(its queue wait, its fresh crowd
+ * wait), the level of that, and the source. The server fills the map item
+ * and the business page with it at `serverTime`; the app calls it at its
+ * own `now` so every surface says the same.
+ */
+export function businessShownWait(b: PlaceWait, now: number): ShownWait {
+  return shownWait(
+    businessQueueWaitMin(b, now),
+    freshCrowd(b.crowd, now)?.crowdWaitMin,
+  );
+}
+
+/** One queue's shown wait with the place's crowd (business page queue lines). */
+export function queueShownWait(
+  s: WaitInputs,
+  crowd: CrowdInfo | null | undefined,
+  now: number,
+): ShownWait {
+  return shownWait(waitMinutes(s, now), freshCrowd(crowd, now)?.crowdWaitMin);
+}
+
+/**
+ * A `waitSortKey` with the crowd: when the crowd drives the wait, it sorts
+ * by the crowd wait (an unknown queue wait becomes a known one).
+ */
+export function shownSortKey(
+  key: readonly [number, number],
+  shown: ShownWait,
+): readonly [number, number] {
+  if (shown.waitSource !== "crowd" || shown.shownWaitMin === null) return key;
+  return [key[0] === 2 ? 0 : key[0], shown.shownWaitMin * 60_000];
+}
+
 /**
  * Marker pill text (design guide `MapPill`): the wait alone, "No wait",
  * "Next in ~5 min", "~25 min" (owner 2026-12-06: no unlabelled count),
- * "12 waiting" while the wait is unknown; "Paused", "Closed".
+ * "12 waiting" while the wait is unknown; "Paused", "Closed". With a fresh
+ * crowd the level follows the wait (2026-12-10): "~32 min wait · Packed",
+ * "No wait · Quiet", "Paused · Busy".
  */
-export function markerLabel(
-  b: Pick<MapBusiness, "queues" | "summary">,
-  now: number,
-): string {
+export function markerLabel(b: PlaceWait, now: number): string {
   const status = markerStatus(b);
-  if (status === "closed") return "Closed";
-  if (status === "paused") return "Paused";
+  const shown = businessShownWait(b, now);
+  const level = shown.level ? ` · ${crowdWord(shown.level)}` : "";
+  if (status === "closed") return `Closed${level}`;
+  if (status === "paused") return `Paused${level}`;
   const s = summaryWait(b);
-  return waitText(s, now) ?? `${s.waiting} waiting`;
+  return waitWithLevel(waitText(s, now) ?? `${s.waiting} waiting`, shown);
 }
 
 // ---------- GeoJSON ----------
@@ -263,8 +381,9 @@ const byName = (a: MapBusiness, b: MapBusiness) =>
  * List rows (MAP-04) with their distance, sorted by:
  * - `distance`: nearest first (falls back to name without a location);
  * - `wait`: open businesses with a fresh known wait first, shortest first
- *   (as of `now`); then open with a stale wait (`waitIsStale`), open
- *   without a known wait, paused, closed;
+ *   (as of `now`; the shown wait when a crowd drives it); then open with
+ *   a stale wait (`waitIsStale`), open without a known wait, paused,
+ *   closed;
  * - `name`: A–Z.
  */
 export function sortBusinesses(
@@ -280,7 +399,13 @@ export function sortBusinesses(
   // Open: tiers 0 (fresh) / 1 (stale) / 2 (unknown) of `waitSortKey`.
   const waitKey = (b: ListedBusiness): readonly [number, number] => {
     const status = markerStatus(b);
-    if (status === "open") return waitSortKey(summaryWait(b), now);
+    if (status === "open") {
+      // Crowd chain: a crowd-driven wait sorts by that wait.
+      return shownSortKey(
+        waitSortKey(summaryWait(b), now),
+        businessShownWait(b, now),
+      );
+    }
     return [3 + STATUS_RANK[status], 0];
   };
   rows.sort((a, b) => {

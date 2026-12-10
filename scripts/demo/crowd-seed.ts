@@ -5,10 +5,11 @@
  *   node scripts/demo/crowd-seed.ts --env dev
  *   node scripts/demo/crowd-seed.ts --local [--key <path to demo-key.json>]
  *
- * Creates (or repairs) the 4 crowd demo businesses around Residency Road,
- * Jammu: approved, one open queue each, and a new crowd counter each with
- * its thresholds. Older counters of those businesses are revoked, so every
- * run hands out new tokens. Writes the API URL and the 4 tokens to the
+ * Creates (or updates) the 4 crowd demo businesses around Residency Road,
+ * Jammu: approved, one open queue each with its minutes per customer, and
+ * a new crowd counter each with its people per customer and service points
+ * (crowd chain, 2026-12-10). Older counters of those businesses are
+ * revoked, so every run hands out new tokens. Writes the API URL and the 4 tokens to the
  * gitignored `tools/crowd-counter/.env.demo` for the dashboard. Tokens are
  * never printed.
  */
@@ -50,8 +51,9 @@ interface CrowdSeedAnswer {
   businessId: string;
   businessName: string;
   queueId: string;
-  quietMax: number;
-  busyMax: number;
+  serviceMinutes: number;
+  groupSize: number;
+  servicePoints: number;
   envKey: string;
   token: string;
 }
@@ -93,7 +95,7 @@ async function main() {
     }
     lines.push(`${s.envKey}=${s.token}`);
     log(
-      `${i}/${size} ${s.businessName}: Quiet ≤ ${s.quietMax}, Busy ≤ ${s.busyMax} → ${s.envKey}`,
+      `${i}/${size} ${s.businessName}: ${s.serviceMinutes} min a customer, ${s.groupSize} per customer, ${s.servicePoints} service point(s) → ${s.envKey}`,
     );
   }
   const out = values.out ? path.resolve(values.out) : DEFAULT_OUT;
