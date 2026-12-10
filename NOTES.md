@@ -94,8 +94,11 @@ Waiting on the owner: the college timeline and grading, and whether to build any
 **Done earlier (pushed, GitHub private `https://github.com/SrabanMondal/qpeer`, push after every merge, chain with `&&` — INC-074):** Steps 0–5, load test, payments, README. Every bug and fix: `docs/runbook/` (INC-001…075). Decisions per step: architecture §23.
 
 ## Environments
-- `dev` Worker `https://qpeer-api-dev.qpeer-api.workers.dev`, D1 `qpeer-dev`; migrations 0000–0011. Secrets: TICKET_SIGNING_KEY, RAZORPAY_* (3), DEMO_JWKS.
-- `demo` Worker `https://qpeer-api-demo.qpeer-api.workers.dev`, D1 `qpeer-demo`; migrations 0000–0011; seeded (above). Razorpay webhook NOT pointed at demo (only dev has one).
+- **`dev` deleted 2026-12-10 (owner: "we will maintain a demo and a prod environment").** The `qpeer-api-dev` Worker and D1 `qpeer-dev` (`a9adedc6-…`) are gone. A backup export is at `.orch/backup/qpeer-dev-2026-12-10.sql`.
+  - **Still to clean up in code:** `env.dev` in `wrangler.jsonc`, `deploy:dev`, the eas `development`/`preview` profiles and `DEFAULT_API_URL` / `.env.example` (all still point at the dead dev URL; switch them to demo), the `--env dev` option in `scripts/demo/lib/target.ts`, the README, docs §17–18, and the tests and code that mention "dev".
+  - Plain `wrangler dev` (local) is unaffected.
+  - The Razorpay **test** webhook pointed at dev, so it is now dead. Owner step: point it at demo `/v1/payments/webhook` and set `RAZORPAY_WEBHOOK_SECRET` on demo. Until then, demo payments are confirmed by the app's verify call and the 15-min `recover_orders` cron.
+- `demo` Worker `https://qpeer-api-demo.qpeer-api.workers.dev`, D1 `qpeer-demo`; migrations 0000–0013; seeded (above). Now the only non-production env besides loadtest.
 - `loadtest` Worker `https://qpeer-api-loadtest.qpeer-api.workers.dev`, D1 `qpeer-loadtest`; `LOADTEST_JWKS`.
 - `production` Worker `https://qpeer-api-production.qpeer-api.workers.dev` (name `qpeer-api-production`: wrangler adds `-<env>`), D1 `qpeer-prod` (`b5e8c4b2-…`, created by the owner 2026-12-07); `PAYMENTS_ENABLED="false"`. No dev/demo/loadtest routes or test keys (allow-list gates, `apps/api/test/production.test.ts`).
   - Secrets needed: `TICKET_SIGNING_KEY` (its own key, `secrets/ticket-signing-key.production.json`), `ADMIN_EMAILS` (Google emails allowed on `/admin`). Optional: `EXPO_ACCESS_TOKEN` (only with Expo push security). Not while payments are off: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` (no Razorpay webhook points at production). **Never** `DEMO_JWKS` or `LOADTEST_JWKS` (ignored there anyway).
