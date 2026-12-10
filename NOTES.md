@@ -95,6 +95,9 @@ Waiting on the owner: the college timeline and grading, and whether to build any
 
 ## Environments
 - **`dev` deleted 2026-12-10 (owner: "we will maintain a demo and a prod environment").** The `qpeer-api-dev` Worker and D1 `qpeer-dev` (`a9adedc6-…`) are gone. A backup export is at `.orch/backup/qpeer-dev-2026-12-10.sql`.
+  - **Code cleanup PAUSED by the owner on 2026-12-10.**
+    - A subagent had started on brief-in-chat "remove dev env". Its worktree `.claude/worktrees/agent-aeece4e38a7b33bb7`, branch `chore/remove-dev-env`, holds about 35 **uncommitted, unreviewed** file changes and no commits.
+    - To resume: review that diff, or delete the worktree (junctions first) and redo the work.
   - **Still to clean up in code:** `env.dev` in `wrangler.jsonc`, `deploy:dev`, the eas `development`/`preview` profiles and `DEFAULT_API_URL` / `.env.example` (all still point at the dead dev URL; switch them to demo), the `--env dev` option in `scripts/demo/lib/target.ts`, the README, docs §17–18, and the tests and code that mention "dev".
   - Plain `wrangler dev` (local) is unaffected.
   - The Razorpay **test** webhook pointed at dev, so it is now dead. Owner step: point it at demo `/v1/webhooks/razorpay` and set `RAZORPAY_WEBHOOK_SECRET` on demo. Until then, demo payments are confirmed by the app's verify call and the 15-min `recover_orders` cron.
