@@ -63,6 +63,23 @@ Proposed answer: "automatic by default, manual only by exception". In this order
    - Only the server maps IDs to tickets.
    - Chosen over phone-side scanning, because Android limits background scans.
    - Rejected as primary: GPS geofence, UWB, NFC, Wi-Fi, ultrasound.
+   - **Owner confirmed this flow on 2026-12-10 and added it to the plan:**
+     1. The called ticket's signal is heard at the counter → arrived, which is the ticket check.
+     2. The signal is gone for about 30–60 s → served → auto-next.
+   - Rules:
+     - A ticket heard before it is called is only noted as "here, waiting".
+     - No-shows use the existing grace / MISSED / rejoin flow.
+     - Auto-next is a per-queue toggle, and the staff tap is always available.
+     - The receiver goes at the counter or cabin door, not in the waiting room.
+     - The edge device smooths the signal strength and sends only arrived/left events, never raw readings.
+   - **Stage 1, demo:**
+     - The laptop is the receiver (Python `bleak` on Windows), with a device token like the crowd counter.
+     - The phone advertises a test ID with the nRF Connect app, mapped to a demo ticket. No app change.
+   - **Stage 2, product:**
+     - The QPeer app advertises from a native BLE module plus an Android foreground service, with a visible notification. This needs a new APK; the owner is fine with that.
+     - It asks for the "Nearby devices" permission (`BLUETOOTH_ADVERTISE`, no location) and shows the system "turn on Bluetooth" dialog. Apps can't turn Bluetooth on silently since Android 13.
+     - It asks when the ticket is 2–3 places from the front, and advertises only until the ticket ends.
+     - If the user declines: counter QR scan, then the staff tap.
 3. **Camera only as an on-device room counter.** It stores a count only, never frames, and checks the app's queue against reality. A camera for "served" or at the exit gate was rejected: it can't tell which ticket left, companions and staff corrupt the count, and it's a privacy problem.
 4. **Campus pilot** (fee counter or exam cell) for evidence from real use.
 5. Fallbacks: counter-QR scan, then a staff tap.
