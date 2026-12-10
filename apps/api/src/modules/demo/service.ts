@@ -195,8 +195,10 @@ export async function seedDemoBusiness(
  * Crowd counter demo (2026-12-09): one of the 4 crowd demo businesses,
  * approved, with one queue (opened, so the map shows it open) and a fresh
  * crowd counter. Older counters of the business are revoked first, so every
- * run hands out new tokens (the old ones stop working). Idempotent apart
- * from that.
+ * run hands out new tokens (the old ones stop working). A re-run also
+ * brings an existing business, its queue's `serviceMinutesHint` and the
+ * counter's group size and service points up to the catalogue (crowd
+ * chain, 2026-12-10). Idempotent apart from the tokens.
  */
 export async function seedCrowdDemo(
   { db, env, now }: DemoCtx,
@@ -208,21 +210,24 @@ export async function seedCrowdDemo(
   const n = CROWD_DEMO_BASE + body.index;
   const id = demoBusinessId(n);
   const at = new Date(now);
+  const place = {
+    name: s.name,
+    category: s.category,
+    address: `${s.area}, Jammu`,
+    lat: s.lat,
+    lng: s.lng,
+    geohash: geohash({ lat: s.lat, lng: s.lng }),
+    hoursJson: CROWD_DEMO_HOURS,
+    status: "active" as const,
+    verification: "verified" as const,
+  };
   await db
     .insert(businesses)
     .values({
       id,
       ownerUserId: callerId,
-      name: s.name,
-      category: s.category,
-      address: `${s.area}, Jammu`,
+      ...place,
       phone: null,
-      lat: s.lat,
-      lng: s.lng,
-      geohash: geohash({ lat: s.lat, lng: s.lng }),
-      hoursJson: CROWD_DEMO_HOURS,
-      status: "active",
-      verification: "verified",
       verifiedAt: at,
       verifiedBy: "demo-seed",
       publicStats: true,
@@ -230,7 +235,10 @@ export async function seedCrowdDemo(
       createdAt: at,
       updatedAt: at,
     })
-    .onConflictDoNothing();
+    .onConflictDoUpdate({
+      target: businesses.id,
+      set: { ...place, updatedAt: at },
+    });
   await db
     .insert(businessMembers)
     .values({
@@ -243,18 +251,44 @@ export async function seedCrowdDemo(
     .onConflictDoNothing();
 
   const qid = demoQueueId(n, 1);
-  const settings = settingsFor(false);
-  const row = {
-    id: qid,
-    businessId: id,
-    name: s.queue,
-    status: "active" as const,
-    settingsJson: settings,
-    settingsVersion: 1,
-    createdAt: at,
-    updatedAt: at,
-  };
-  await db.insert(queues).values(row).onConflictDoNothing();
+  const settings = QueueSettings.parse({ serviceMinutesHint: s.serviceMin });
+  await db
+    .insert(queues)
+    .values({
+      id: qid,
+      businessId: id,
+      name: s.queue,
+      status: "active",
+      settingsJson: settings,
+      settingsVersion: 1,
+      createdAt: at,
+      updatedAt: at,
+    })
+    .onConflictDoNothing();
+  // An existing queue (an earlier seed) gets the catalogue's name and
+  // settings; a new settings version, so the QueueDO takes them too and
+  // republishes its snapshot (the per-person time the crowd wait reads).
+  let row = await db.select().from(queues).where(eq(queues.id, qid)).get();
+  if (!row) throw notFound();
+  if (
+    row.name !== s.queue ||
+    row.status !== "active" ||
+    JSON.stringify(QueueSettings.parse(row.settingsJson)) !==
+      JSON.stringify(settings)
+  ) {
+    const updated = await db
+      .update(queues)
+      .set({
+        name: s.queue,
+        status: "active",
+        settingsJson: settings,
+        settingsVersion: row.settingsVersion + 1,
+        updatedAt: at,
+      })
+      .where(eq(queues.id, qid))
+      .returning();
+    row = updated[0] ?? row;
+  }
   await initQueueDO(db, env, row);
   // Already open → an error result: nothing to do.
   await queueStub(env, qid).open();
@@ -263,7 +297,11 @@ export async function seedCrowdDemo(
   const made = await createCounter(
     env.DB,
     id,
-    { label: "Demo dashboard", quietMax: s.quietMax, busyMax: s.busyMax },
+    {
+      label: "Demo dashboard",
+      groupSize: s.groupSize,
+      servicePoints: s.servicePoints,
+    },
     now,
   );
   return {
@@ -271,8 +309,9 @@ export async function seedCrowdDemo(
     businessId: id,
     businessName: s.name,
     queueId: qid,
-    quietMax: s.quietMax,
-    busyMax: s.busyMax,
+    serviceMinutes: s.serviceMin,
+    groupSize: s.groupSize,
+    servicePoints: s.servicePoints,
     envKey: `CROWD_TOKEN_${body.index}`,
     token: made.token,
   };

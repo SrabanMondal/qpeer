@@ -7,7 +7,8 @@ Each worker owns two threads:
 - the counter runs the detector on the newest frame every 2 s, drops boxes inside the
   mask, smooths the count with the median of the last 3 readings, and posts it to
   POST /v1/crowd when it changes (at most once per 1.9 s, so up to every detection;
-  the server allows 1 per 1 s) plus a heartbeat every 60 s.
+  the server allows 1 per 1 s) plus a heartbeat every 60 s. QPeer answers with the
+  level and wait the app shows (crowd chain); the tile shows that answer as it is.
 
 Frames live only in memory: nothing here writes an image to disk.
 """
@@ -83,6 +84,11 @@ def _post_count(api_url, token, count):
         return None, None
 
 
+def _number(v):
+    """A JSON number (not a bool), else None."""
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
 class TileWorker:
     def __init__(self, index, cfg: TileConfig, detector: SharedDetector, api_url, token):
         self.index = index  # 1-based, as in /stream/<n>
@@ -108,8 +114,11 @@ class TileWorker:
         self.history = collections.deque()  # (epoch ms, smoothed count)
         self.detect_ms = None
         self.sent_count = None
+        # QPeer's answer to the last accepted post: the level and wait the app shows.
         self.sent_level = None
-        self.thresholds = None  # (quietMax, busyMax) from QPeer's answer
+        self.sent_wait_min = None  # shownWaitMin: max(queue wait, crowd wait)
+        self.sent_source = None  # "queue" or "crowd"
+        self.sent_crowd_wait_min = None
         self.last_post = None  # {"at": epoch ms, "status": int | "offline" | "no token"}
         self._last_post_mono = -1e9
         self._mask_cache = {}  # (w, h) -> boolean pixel mask
@@ -280,19 +289,12 @@ class TileWorker:
         self._last_post_mono = time.monotonic()
         self.last_post = {"at": at, "status": status if status is not None else "offline"}
         if status == 200 and isinstance(body, dict):
+            # QPeer decides the level from its shown wait; the tile only repeats it.
             self.sent_count = count
             self.sent_level = body.get("level")
-            if isinstance(body.get("quietMax"), int) and isinstance(body.get("busyMax"), int):
-                self.thresholds = (body["quietMax"], body["busyMax"])
-
-    def level(self):
-        """The level of the count on screen: QPeer's thresholds (learnt from its answer)."""
-        if self.count is None:
-            return None
-        if self.thresholds is None:
-            return self.sent_level if self.count == self.sent_count else None
-        quiet, busy = self.thresholds
-        return "quiet" if self.count <= quiet else "busy" if self.count <= busy else "packed"
+            self.sent_wait_min = _number(body.get("shownWaitMin"))
+            self.sent_source = body.get("waitSource")
+            self.sent_crowd_wait_min = _number(body.get("crowdWaitMin"))
 
     # ---------- page state ----------
     def state(self):
@@ -302,9 +304,11 @@ class TileWorker:
             "mode": self.mode,
             "count": self.count,
             "raw": self.raw[-1] if self.raw else None,
-            "level": self.level(),
             "sentCount": self.sent_count,
-            "sentLevel": self.sent_level,
+            "level": self.sent_level,
+            "waitMin": self.sent_wait_min,
+            "waitSource": self.sent_source,
+            "crowdWaitMin": self.sent_crowd_wait_min,
             "history": list(self.history),
             "lastPost": self.last_post,
             "detectMs": round(self.detect_ms) if self.detect_ms is not None else None,

@@ -2,10 +2,12 @@ import {
   type BusinessRole,
   type BusinessStats,
   type BusinessView,
+  businessShownWait,
   type CreateBusinessBody,
   type CreateQueueBody,
   isOpenAt,
   type ListingRequirement,
+  liveQueueRows,
   priorityInfo,
   type QueueInfoResponse,
   type QueueLiveSummary,
@@ -16,6 +18,7 @@ import {
   STATS_PUBLIC_AFTER_DAYS,
   STATS_WINDOW_DAYS,
   statAverages,
+  summarizeQueues,
   todayHours,
   type UpdateBusinessBody,
   type UpdateQueueBody,
@@ -416,6 +419,15 @@ export async function getBusinessForViewer(
   view.ratings = ratings;
   view.note = note;
   view.crowd = crowd;
+  // Crowd chain (2026-12-10): the same shown wait and level as the map item.
+  const rows = liveQueueRows(view.queues);
+  Object.assign(
+    view,
+    businessShownWait(
+      { queues: rows, summary: summarizeQueues(rows), crowd },
+      now,
+    ),
+  );
   return view;
 }
 

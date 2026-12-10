@@ -1,4 +1,5 @@
 import {
+  businessShownWait,
   type CrowdLevel,
   type LatLng,
   type MapBusiness,
@@ -26,7 +27,6 @@ import {
 } from "react";
 import { StyleSheet } from "react-native";
 
-import { shownCrowd } from "@/components/crowd-tag";
 import { useIsDark, useTheme } from "@/hooks/use-theme";
 import { boundsOf, pinLabel } from "@/lib/place-format";
 import {
@@ -149,15 +149,15 @@ export function ResultsMap({
   const { shape, pills } = useMemo(() => {
     const seen = new Map<
       string,
-      { kind: PillKind; label: string; crowd: CrowdLevel | null }
+      { kind: PillKind; label: string; level: CrowdLevel | null }
     >();
     const features = places.map((b) => {
       const kind = pillKind(markerStatus(b), b.id === selectedId);
+      // Crowd chain: "~32 min wait · Packed" while the crowd is fresh.
       const label = pinLabel(b, now);
-      // Crowd counter (demo): the level leads the pin while it is fresh.
-      const crowd = shownCrowd(b.crowd)?.level ?? null;
-      const image = pillImageId(kind, label, crowd);
-      if (!seen.has(image)) seen.set(image, { kind, label, crowd });
+      const level = businessShownWait(b, now).level;
+      const image = pillImageId(kind, label, level);
+      if (!seen.has(image)) seen.set(image, { kind, label, level });
       return {
         type: "Feature" as const,
         id: b.id,
@@ -267,7 +267,7 @@ export function ResultsMap({
       <Images>
         {pills.map(([id, p]) => (
           <Image key={id} name={id}>
-            <MapPill kind={p.kind} label={p.label} crowd={p.crowd} />
+            <MapPill kind={p.kind} label={p.label} level={p.level} />
           </Image>
         ))}
       </Images>

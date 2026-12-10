@@ -178,6 +178,19 @@ export function waitText(s: WaitInputs, now: number): string | null {
 }
 
 /**
+ * The wait `waitText` shows, in minutes and unrounded (crowd chain,
+ * 2026-12-10: the queue side of max(queue wait, crowd wait)): 0 for "No
+ * wait", the aged range's midpoint otherwise, null when it is unknown
+ * ("You'd be next" without a range, a closed queue).
+ */
+export function waitMinutes(s: WaitInputs, now: number): number | null {
+  if (s.waiting <= 0 && (s.inService ?? 0) <= 0) return 0;
+  const r = waitRangeAt(s, now);
+  if (!r) return null;
+  return (Math.max(0, r.lowMs) + Math.max(0, r.highMs)) / 2 / MINUTE_MS;
+}
+
+/**
  * Waiting count plus wait, the same words everywhere: "No wait",
  * "Next in ~5 min", "3 waiting · ~25 min" (compact for map pills:
  * "3 · ~25 min").

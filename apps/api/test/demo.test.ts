@@ -439,9 +439,23 @@ describe("Crowd counter demo seed", () => {
     expect(first[0]).toMatchObject({
       catalogSize: 4,
       businessName: "Demo · City Hospital OPD Hall",
-      quietMax: 9,
-      busyMax: 12,
+      serviceMinutes: 4,
+      groupSize: 1.5,
+      servicePoints: 1,
     });
+    // The queue carries the minutes per customer, the counter the rest.
+    const hint = await env.DB.prepare(
+      "SELECT json_extract(settings_json, '$.serviceMinutesHint') AS m FROM queues WHERE id = ?",
+    )
+      .bind(first[0]?.queueId ?? "")
+      .first<{ m: number }>();
+    expect(hint?.m).toBe(4);
+    const counter = await env.DB.prepare(
+      "SELECT group_size AS g, service_points AS p FROM crowd_counters WHERE business_id = ? AND revoked_at IS NULL",
+    )
+      .bind(first[2]?.businessId ?? "")
+      .first();
+    expect(counter).toEqual({ g: 1.2, p: 2 });
     await expectStatus(
       await call("demo", "POST", "/v1/demo/crowd/seed", owner, { index: 5 }),
       404,
@@ -460,8 +474,9 @@ describe("Crowd counter demo seed", () => {
         }),
         { ...env, ENVIRONMENT: "demo" },
       );
+    // 40 people is over 30 min of crowd wait at every demo place.
     for (const s of first) {
-      expect((await post(s.token, s.busyMax + 1)).status).toBe(200);
+      expect((await post(s.token, 40)).status).toBe(200);
     }
     const lats = CROWD_DEMO_CATALOG.map((s) => s.lat);
     const lngs = CROWD_DEMO_CATALOG.map((s) => s.lng);
@@ -476,13 +491,47 @@ describe("Crowd counter demo seed", () => {
     );
     for (const s of first) {
       const item = map.items.find((b) => b.id === s.businessId);
-      expect(item?.crowd?.level, s.businessName).toBe("packed");
+      expect(item?.crowd?.count, s.businessName).toBe(40);
+      expect(item?.level, s.businessName).toBe("packed");
+      expect(item?.waitSource, s.businessName).toBe("crowd");
       expect(item?.queues).toHaveLength(1);
     }
+    // OPD hall: ceil(40 ÷ 1.5) = 27 patients × 4 min ÷ 1 point.
+    expect(
+      map.items.find((b) => b.id === first[0]?.businessId)?.crowd?.crowdWaitMin,
+    ).toBe(108);
+
+    // A re-run updates an existing demo business and its queue settings.
+    await env.DB.prepare("UPDATE businesses SET name = 'Renamed' WHERE id = ?")
+      .bind(first[0]?.businessId ?? "")
+      .run();
+    await env.DB.prepare(
+      `UPDATE queues SET settings_json = json_set(settings_json, '$.serviceMinutesHint', 9)
+       WHERE id = ?`,
+    )
+      .bind(first[0]?.queueId ?? "")
+      .run();
+    const before = await env.DB.prepare(
+      "SELECT settings_version AS v FROM queues WHERE id = ?",
+    )
+      .bind(first[0]?.queueId ?? "")
+      .first<{ v: number }>();
 
     // A re-run hands out a new token; the old one is revoked.
     const again = await seed(1);
     expect(again.token).not.toBe(first[0]?.token);
+    const fixed = await env.DB.prepare(
+      `SELECT b.name AS name, q.settings_version AS v,
+              json_extract(q.settings_json, '$.serviceMinutesHint') AS m
+       FROM businesses b JOIN queues q ON q.business_id = b.id WHERE q.id = ?`,
+    )
+      .bind(first[0]?.queueId ?? "")
+      .first();
+    expect(fixed).toEqual({
+      name: "Demo · City Hospital OPD Hall",
+      v: (before?.v ?? 0) + 1,
+      m: 4,
+    });
     expect((await post(first[0]?.token ?? "", 1)).status).toBe(401);
     expect((await post(again.token, 1)).status).toBe(200);
 

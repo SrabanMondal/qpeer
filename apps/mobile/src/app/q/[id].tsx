@@ -1,5 +1,10 @@
 import {
+  CROWD_SOURCE_NOTE,
+  type CrowdInfo,
+  freshCrowd,
+  minutesText,
   type QueueLiveSummary,
+  queueShownWait,
   reservationsAvailable,
   waitRangeAt,
 } from "@qpeer/shared";
@@ -199,7 +204,7 @@ export default function JoinScreen() {
         // Already in this line: the ticket answers "how long?", not Join.
         <HeldLine ticket={held} />
       ) : (
-        <JoinHero live={live} now={now} />
+        <JoinHero live={live} now={now} crowd={place?.crowd} />
       )}
 
       {!held && flow.problem ? (
@@ -268,8 +273,20 @@ function people(n: number): string {
  * The answer to "how long if I join now?" (design guide §4.1 words, the
  * same as the ticket after joining): the likely time of your turn, how far
  * away it is and who is before you; "No wait"; or why joining is closed.
+ * Crowd chain (2026-12-10): when the place's crowd counter (from the map
+ * list) sees a longer wait than the app queue's, the hero says that wait,
+ * as the pin and the business page do, so it never says "No wait" in a
+ * packed room.
  */
-function JoinHero({ live, now }: { live: QueueLiveSummary; now: number }) {
+function JoinHero({
+  live,
+  now,
+  crowd,
+}: {
+  live: QueueLiveSummary;
+  now: number;
+  crowd?: CrowdInfo | null;
+}) {
   const theme = useTheme();
   if (live.status === "paused") {
     return (
@@ -300,6 +317,27 @@ function JoinHero({ live, now }: { live: QueueLiveSummary; now: number }) {
   const range = waitRangeAt(live, now);
   const inService = live.inService ?? 0;
   const serving = live.nowServing ? ` Now serving #${live.nowServing}.` : "";
+  const shown = queueShownWait(live, crowd, now);
+  const room = freshCrowd(crowd, now);
+  if (shown.waitSource === "crowd" && shown.shownWaitMin !== null && room) {
+    const inApp =
+      live.waiting <= 0
+        ? "Nobody is before you in the app's line."
+        : `${people(live.waiting)} before you in the app's line.`;
+    return (
+      <View style={styles.hero}>
+        <ThemedText type="overline" themeColor="muted">
+          If you join now
+        </ThemedText>
+        <ThemedText type="hero">
+          {`${minutesText(shown.shownWaitMin)} wait`}
+        </ThemedText>
+        <ThemedText type="body" themeColor="muted">
+          {`${CROWD_SOURCE_NOTE[0]?.toUpperCase()}${CROWD_SOURCE_NOTE.slice(1)}: about ${room.count} ${room.count === 1 ? "person" : "people"} here. ${inApp}${serving}`}
+        </ThemedText>
+      </View>
+    );
+  }
   if (live.waiting <= 0 && inService <= 0) {
     return (
       <View style={styles.hero}>

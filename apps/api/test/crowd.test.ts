@@ -20,9 +20,11 @@ import { RATE_LIMITS } from "../src/lib/rate-limit";
 import { expectError, expectOk, makeTestApi } from "./helpers";
 
 /*
- * Crowd counter (demo, 2026-12-09): counters made on the admin page post
- * head counts with their own token; the map and the business page show the
- * level while the reading is fresh.
+ * Crowd counter (demo, 2026-12-09; crowd chain 2026-12-10): counters made
+ * on the admin page post head counts with their own token; the server turns
+ * a count into a crowd wait at write time, and the map and the business
+ * page show max(queue wait, crowd wait) and its level while the reading is
+ * fresh.
  */
 
 type Api = Awaited<ReturnType<typeof makeTestApi>>;
@@ -38,8 +40,16 @@ const MIN = 60 * SEC;
 const SPOT = { lat: 47.31, lng: 11.42 };
 const BOX = `/v1/map?minLat=${SPOT.lat - 0.05}&minLng=${SPOT.lng - 0.05}&maxLat=${SPOT.lat + 0.05}&maxLng=${SPOT.lng + 0.05}`;
 
-/** An approved, pinned business with one active queue (direct D1 rows). */
-async function listedBusiness(api: Api, name: string, dLat = 0) {
+/**
+ * An approved, pinned business with active queues (direct D1 rows), each
+ * with this `serviceMinutesHint`. Returns the business and queue ids.
+ */
+async function listedBusiness(
+  api: Api,
+  name: string,
+  dLat = 0,
+  hints: number[] = [2],
+) {
   const id = crypto.randomUUID();
   const at = new Date(api.clock.t);
   const d = db(env.DB);
@@ -58,17 +68,53 @@ async function listedBusiness(api: Api, name: string, dLat = 0) {
     createdAt: at,
     updatedAt: at,
   });
-  await d.insert(queues).values({
-    id: crypto.randomUUID(),
-    businessId: id,
-    name: "Q",
-    status: "active",
-    settingsJson: QueueSettings.parse({}),
-    settingsVersion: 1,
-    createdAt: at,
-    updatedAt: at,
-  });
-  return id;
+  const queueIds: string[] = [];
+  for (const [i, hint] of hints.entries()) {
+    const qid = crypto.randomUUID();
+    queueIds.push(qid);
+    await d.insert(queues).values({
+      id: qid,
+      businessId: id,
+      name: `Q${i + 1}`,
+      status: "active",
+      settingsJson: QueueSettings.parse({ serviceMinutesHint: hint }),
+      settingsVersion: 1,
+      createdAt: new Date(api.clock.t + i),
+      updatedAt: at,
+    });
+  }
+  return { id, queueIds };
+}
+
+/** A queue's D1 snapshot, as the QueueDO writes it (durations for a new joiner). */
+async function snapshot(
+  api: Api,
+  businessId: string,
+  queueId: string,
+  s: {
+    open?: boolean;
+    waiting: number;
+    lowMin: number | null;
+    highMin: number | null;
+    inService?: number;
+  },
+) {
+  await env.DB.prepare(
+    `INSERT OR REPLACE INTO queue_snapshots
+       (queue_id, business_id, lat, lng, is_open, is_paused, waiting, eta_low_ms, eta_high_ms, now_serving, updated_at, in_service)
+     VALUES (?, ?, NULL, NULL, ?, 0, ?, ?, ?, NULL, ?, ?)`,
+  )
+    .bind(
+      queueId,
+      businessId,
+      s.open === false ? 0 : 1,
+      s.waiting,
+      s.lowMin === null ? null : s.lowMin * MIN,
+      s.highMin === null ? null : s.highMin * MIN,
+      api.clock.t,
+      s.inService ?? 0,
+    )
+    .run();
 }
 
 function setup(rateLimits?: "real") {
@@ -79,10 +125,16 @@ function setup(rateLimits?: "real") {
     /** A counter for `businessId` made through the admin API. */
     counter: (
       businessId: string,
-      quietMax?: number,
-      busyMax?: number,
+      groupSize?: number,
+      servicePoints?: number,
     ) => Promise<{ id: string; token: string }>;
     post: (token: string | null, body: unknown) => Promise<Response>;
+    /** Posts a count in a fresh rate-limit window; the parsed answer. */
+    count: (token: string, count: number) => Promise<CrowdPostResponse>;
+    mapItem: (
+      businessId: string,
+    ) => Promise<MapResponse["items"][number] | undefined>;
+    page: (businessId: string) => Promise<BusinessView>;
   };
   beforeAll(async () => {
     ctx.api = await makeTestApi({
@@ -96,13 +148,13 @@ function setup(rateLimits?: "real") {
       emailVerified: true,
     });
     ctx.user = await ctx.api.token({ sub: "crowd-user" });
-    ctx.counter = async (businessId, quietMax = 9, busyMax = 12) => {
+    ctx.counter = async (businessId, groupSize = 1, servicePoints = 1) => {
       const r = await expectOk(
         await ctx.api.call(
           "POST",
           `/admin/api/businesses/${businessId}/crowd-counters`,
           ctx.admin,
-          { label: "Hall camera", quietMax, busyMax },
+          { label: "Hall camera", groupSize, servicePoints },
         ),
         201,
         CreateCrowdCounterResponse,
@@ -117,6 +169,24 @@ function setup(rateLimits?: "real") {
         body,
         token === null ? {} : { Authorization: `Bearer ${token}` },
       );
+    ctx.count = async (token, count) => {
+      ctx.api.clock.t += 5 * SEC; // the next rate-limit window
+      return expectOk(await ctx.post(token, { count }), 200, CrowdPostResponse);
+    };
+    ctx.mapItem = async (businessId) => {
+      const map = await expectOk(
+        await ctx.api.call("GET", BOX, ctx.user),
+        200,
+        MapResponse,
+      );
+      return map.items.find((b) => b.id === businessId);
+    };
+    ctx.page = async (businessId) =>
+      expectOk(
+        await ctx.api.call("GET", `/v1/businesses/${businessId}`, ctx.user),
+        200,
+        BusinessView,
+      );
   });
   return ctx;
 }
@@ -124,9 +194,10 @@ function setup(rateLimits?: "real") {
 describe("POST /v1/crowd", () => {
   const t = setup();
 
-  it("a counter's token is accepted: the level comes from its thresholds", async () => {
-    const biz = await listedBusiness(t.api, "Accepting Hall");
-    const c = await t.counter(biz, 9, 12);
+  it("a counter's token is accepted: the count becomes a crowd wait and a level", async () => {
+    // No snapshot yet (queue never opened): per-person = the 2 min hint.
+    const { id: biz } = await listedBusiness(t.api, "Accepting Hall");
+    const c = await t.counter(biz);
     expect(c.token).toMatch(/^qpc_[A-Za-z0-9_-]{40,}$/);
     const r = await expectOk(
       await t.post(c.token, { count: 11 }),
@@ -134,16 +205,23 @@ describe("POST /v1/crowd", () => {
       CrowdPostResponse,
     );
     expect(r).toEqual({
-      level: "busy",
       count: 11,
+      crowdWaitMin: 22,
+      shownWaitMin: 22,
+      level: "busy",
+      waitSource: "crowd",
       stored: true,
-      quietMax: 9,
-      busyMax: 12,
     });
+    const row = await env.DB.prepare(
+      "SELECT count, crowd_wait_min AS w FROM crowd_readings WHERE business_id = ?",
+    )
+      .bind(biz)
+      .first();
+    expect(row).toEqual({ count: 11, w: 22 });
   });
 
   it("only the token's hash is stored", async () => {
-    const biz = await listedBusiness(t.api, "Hash Hall");
+    const { id: biz } = await listedBusiness(t.api, "Hash Hall");
     const c = await t.counter(biz);
     const row = await env.DB.prepare(
       "SELECT token_hash FROM crowd_counters WHERE id = ?",
@@ -159,36 +237,72 @@ describe("POST /v1/crowd", () => {
     expect(JSON.stringify(all)).not.toContain(c.token);
   });
 
-  it("each level threshold: ≤ quietMax quiet, ≤ busyMax busy, above packed", async () => {
-    const biz = await listedBusiness(t.api, "Threshold Hall");
-    const c = await t.counter(biz, 9, 12);
-    const cases: [number, string][] = [
-      [0, "quiet"],
-      [9, "quiet"],
-      [10, "busy"],
-      [12, "busy"],
-      [13, "packed"],
-      [40, "packed"],
+  it("formula: ceil(count ÷ group size) × per-person ÷ service points", async () => {
+    const { id: biz } = await listedBusiness(t.api, "Formula Hall", 0, [4]);
+    const c = await t.counter(biz, 1.5, 2);
+    // ceil(10 ÷ 1.5) = 7 customers × 4 min ÷ 2 points = 14 min.
+    expect((await t.count(c.token, 10)).crowdWaitMin).toBe(14);
+    // ceil(3 ÷ 1.5) = 2 exactly: 4 min.
+    expect((await t.count(c.token, 3)).crowdWaitMin).toBe(4);
+    expect((await t.count(c.token, 0)).crowdWaitMin).toBe(0);
+  });
+
+  it("level boundaries: 9.9 Quiet, 10 Busy, 30 Busy, 30.1 Packed", async () => {
+    // 1 min per person, 10 service points: the wait is count ÷ 10.
+    const { id: biz } = await listedBusiness(t.api, "Boundary Hall", 0, [1]);
+    const c = await t.counter(biz, 1, 10);
+    const cases: [number, number, string][] = [
+      [99, 9.9, "quiet"],
+      [100, 10, "busy"],
+      [300, 30, "busy"],
+      [301, 30.1, "packed"],
     ];
-    for (const [count, level] of cases) {
-      t.api.clock.t += 5 * SEC; // the next rate-limit window
-      const r = await expectOk(
-        await t.post(c.token, { count }),
-        200,
-        CrowdPostResponse,
-      );
-      expect(r.level, `count ${count}`).toBe(level);
-      const row = await env.DB.prepare(
-        "SELECT count, level FROM crowd_readings WHERE business_id = ?",
-      )
-        .bind(biz)
-        .first();
-      expect(row).toEqual({ count, level });
+    for (const [count, wait, level] of cases) {
+      const r = await t.count(c.token, count);
+      expect([r.crowdWaitMin, r.level], `count ${count}`).toEqual([
+        wait,
+        level,
+      ]);
+      expect((await t.mapItem(biz))?.level, `map, count ${count}`).toBe(level);
     }
   });
 
+  it("per-person comes from open queues' snapshots (average), else the hint", async () => {
+    const { id: biz, queueIds } = await listedBusiness(
+      t.api,
+      "Rate Hall",
+      0.0005,
+      [7, 9],
+    );
+    const c = await t.counter(biz);
+    // Closed (no snapshots): the average hint, (7 + 9) ÷ 2 = 8 min.
+    expect((await t.count(c.token, 2)).crowdWaitMin).toBe(16);
+    // One open queue: 2 waiting, 6–12 min for a new joiner → 9 ÷ 3 = 3 min.
+    await snapshot(t.api, biz, queueIds[0] ?? "", {
+      waiting: 2,
+      lowMin: 6,
+      highMin: 12,
+    });
+    expect((await t.count(c.token, 5)).crowdWaitMin).toBe(15);
+    // Both open: (3 + 5) ÷ 2 = 4 min.
+    await snapshot(t.api, biz, queueIds[1] ?? "", {
+      waiting: 0,
+      lowMin: 4,
+      highMin: 6,
+    });
+    const r = await t.count(c.token, 5);
+    expect(r.crowdWaitMin).toBe(20);
+    // The queue's own wait (the shorter queue: 2 waiting in all, ~5 min)
+    // is shorter, so the crowd drives.
+    expect(r).toMatchObject({
+      shownWaitMin: 20,
+      level: "busy",
+      waitSource: "crowd",
+    });
+  });
+
   it("a wrong, missing or malformed token is 401", async () => {
-    const biz = await listedBusiness(t.api, "Wrong Hall");
+    const { id: biz } = await listedBusiness(t.api, "Wrong Hall");
     const c = await t.counter(biz);
     await expectError(
       await t.post(`${c.token.slice(0, -2)}xx`, { count: 3 }),
@@ -205,8 +319,18 @@ describe("POST /v1/crowd", () => {
     await expectError(await t.post(t.user, { count: 3 }), 401, "unauthorized");
   });
 
+  it("a counter of a business without queues uses the default 5 min", async () => {
+    const { id: biz } = await listedBusiness(t.api, "No Queue Hall", 0, []);
+    const c = await t.counter(biz);
+    expect(await t.count(c.token, 3)).toMatchObject({
+      crowdWaitMin: 15,
+      level: "busy",
+      waitSource: "crowd",
+    });
+  });
+
   it("a revoked token is 401, and its reading leaves the map at once", async () => {
-    const biz = await listedBusiness(t.api, "Revoked Hall", 0.001);
+    const { id: biz } = await listedBusiness(t.api, "Revoked Hall", 0.001);
     const c = await t.counter(biz);
     await expectOk(await t.post(c.token, { count: 2 }), 200, CrowdPostResponse);
     const rev = await expectOk(
@@ -222,16 +346,13 @@ describe("POST /v1/crowd", () => {
     expect(rev.counter.revokedAt).toBe(t.api.clock.t);
     t.api.clock.t += 5 * SEC;
     await expectError(await t.post(c.token, { count: 3 }), 401, "unauthorized");
-    const map = await expectOk(
-      await t.api.call("GET", BOX, t.user),
-      200,
-      MapResponse,
-    );
-    expect(map.items.find((b) => b.id === biz)?.crowd).toBeNull();
+    const item = await t.mapItem(biz);
+    expect(item?.crowd).toBeNull();
+    expect(item?.level).toBeNull();
   });
 
   it("bad body is 400 invalid_input", async () => {
-    const biz = await listedBusiness(t.api, "Body Hall");
+    const { id: biz } = await listedBusiness(t.api, "Body Hall");
     const c = await t.counter(biz);
     for (const body of [{ count: -1 }, { count: 2.5 }, { n: 3 }, {}]) {
       t.api.clock.t += 5 * SEC;
@@ -239,56 +360,41 @@ describe("POST /v1/crowd", () => {
     }
   });
 
-  it("an unchanged reading is written again only as a 2-min heartbeat", async () => {
-    const biz = await listedBusiness(t.api, "Heartbeat Hall");
+  it("an unchanged reading is written again only as a 2-min heartbeat; a new crowd wait writes at once", async () => {
+    const { id: biz, queueIds } = await listedBusiness(t.api, "Heartbeat Hall");
     const c = await t.counter(biz);
     const start = t.api.clock.t;
-    expect(
-      (
-        await expectOk(
-          await t.post(c.token, { count: 5 }),
-          200,
-          CrowdPostResponse,
-        )
-      ).stored,
-    ).toBe(true);
+    const stored = async (count: number) =>
+      (await expectOk(await t.post(c.token, { count }), 200, CrowdPostResponse))
+        .stored;
+    expect(await stored(5)).toBe(true);
     t.api.clock.t = start + 60 * SEC;
-    expect(
-      (
-        await expectOk(
-          await t.post(c.token, { count: 5 }),
-          200,
-          CrowdPostResponse,
-        )
-      ).stored,
-    ).toBe(false);
+    expect(await stored(5)).toBe(false);
     t.api.clock.t = start + 2 * MIN;
-    expect(
-      (
-        await expectOk(
-          await t.post(c.token, { count: 5 }),
-          200,
-          CrowdPostResponse,
-        )
-      ).stored,
-    ).toBe(true);
+    expect(await stored(5)).toBe(true);
     const row = await env.DB.prepare(
       "SELECT updated_at FROM crowd_readings WHERE business_id = ?",
     )
       .bind(biz)
       .first<{ updated_at: number }>();
     expect(row?.updated_at).toBe(start + 2 * MIN);
-    // A change writes at once.
+    // A change of the count writes at once.
     t.api.clock.t += 5 * SEC;
-    expect(
-      (
-        await expectOk(
-          await t.post(c.token, { count: 6 }),
-          200,
-          CrowdPostResponse,
-        )
-      ).stored,
-    ).toBe(true);
+    expect(await stored(6)).toBe(true);
+    // So does a change of the per-person time (the queue opened: 3 min).
+    await snapshot(t.api, biz, queueIds[0] ?? "", {
+      waiting: 0,
+      lowMin: 2,
+      highMin: 4,
+    });
+    t.api.clock.t += 5 * SEC;
+    expect(await stored(6)).toBe(true);
+    const after = await env.DB.prepare(
+      "SELECT crowd_wait_min AS w FROM crowd_readings WHERE business_id = ?",
+    )
+      .bind(biz)
+      .first();
+    expect(after).toEqual({ w: 18 });
   });
 });
 
@@ -298,8 +404,8 @@ describe("POST /v1/crowd rate limit", () => {
   it("1 reading per 1 s per counter, then 429 with retryAt; other counters are not affected", async () => {
     const W = 1 * SEC;
     expect(RATE_LIMITS.crowdCounter).toEqual({ max: 1, windowMs: W });
-    const a = await t.counter(await listedBusiness(t.api, "Limit A"));
-    const b = await t.counter(await listedBusiness(t.api, "Limit B"));
+    const a = await t.counter((await listedBusiness(t.api, "Limit A")).id);
+    const b = await t.counter((await listedBusiness(t.api, "Limit B")).id);
     const window = Math.floor(t.api.clock.t / W) * W;
     t.api.clock.t = window + W; // the start of a fresh window
     await expectOk(await t.post(a.token, { count: 1 }), 200, CrowdPostResponse);
@@ -318,68 +424,146 @@ describe("POST /v1/crowd rate limit", () => {
 describe("Crowd on the map and the business page", () => {
   const t = setup();
 
-  it("map items carry crowd: level, count, updatedAt; null without a counter", async () => {
-    const withCounter = await listedBusiness(t.api, "Map Crowd", 0.002);
-    const without = await listedBusiness(t.api, "Map No Crowd", 0.003);
-    const c = await t.counter(withCounter, 2, 3);
+  it("map items carry crowd { count, crowdWaitMin, updatedAt } and the shown wait; null without a counter", async () => {
+    const { id: withCounter } = await listedBusiness(t.api, "Map Crowd", 0.002);
+    const { id: without } = await listedBusiness(t.api, "Map No Crowd", 0.003);
+    const c = await t.counter(withCounter);
     await expectOk(await t.post(c.token, { count: 4 }), 200, CrowdPostResponse);
-    const map = await expectOk(
-      await t.api.call("GET", BOX, t.user),
-      200,
-      MapResponse,
-    );
-    expect(map.items.find((b) => b.id === withCounter)?.crowd).toEqual({
-      level: "packed",
+    const item = await t.mapItem(withCounter);
+    expect(item?.crowd).toEqual({
       count: 4,
+      crowdWaitMin: 8,
       updatedAt: t.api.clock.t,
     });
-    expect(map.items.find((b) => b.id === without)?.crowd).toBeNull();
-    const page = await expectOk(
-      await t.api.call("GET", `/v1/businesses/${withCounter}`, t.user),
-      200,
-      BusinessView,
-    );
-    expect(page.crowd).toEqual({
-      level: "packed",
-      count: 4,
-      updatedAt: t.api.clock.t,
+    // The queue never opened: its wait is unknown, the crowd's 8 min shows.
+    expect(item).toMatchObject({
+      shownWaitMin: 8,
+      level: "quiet",
+      waitSource: "crowd",
+    });
+    expect(await t.mapItem(without)).toMatchObject({
+      crowd: null,
+      shownWaitMin: null,
+      level: null,
+      waitSource: null,
+    });
+    const page = await t.page(withCounter);
+    expect(page.crowd).toEqual(item?.crowd);
+    expect(page).toMatchObject({
+      shownWaitMin: 8,
+      level: "quiet",
+      waitSource: "crowd",
     });
   });
 
-  it("a reading older than 5 min (counter offline) becomes null; a new one shows again", async () => {
-    const biz = await listedBusiness(t.api, "Stale Crowd", 0.004);
+  it("'No wait' with 16 people in the room: the crowd drives, never Packed beside No wait", async () => {
+    const { id: biz, queueIds } = await listedBusiness(
+      t.api,
+      "No Wait Crowd",
+      0.0035,
+    );
+    // Open, nobody waiting, nobody at a counter: the app says "No wait".
+    await snapshot(t.api, biz, queueIds[0] ?? "", {
+      waiting: 0,
+      lowMin: 1,
+      highMin: 3,
+    });
+    const c = await t.counter(biz);
+    const r = await t.count(c.token, 16);
+    expect(r).toMatchObject({
+      crowdWaitMin: 32,
+      shownWaitMin: 32,
+      level: "packed",
+      waitSource: "crowd",
+    });
+    for (const view of [await t.mapItem(biz), await t.page(biz)]) {
+      expect(view).toMatchObject({
+        shownWaitMin: 32,
+        level: "packed",
+        waitSource: "crowd",
+      });
+    }
+  });
+
+  it("max of queue and crowd: a longer queue wait drives with its own level", async () => {
+    const { id: biz, queueIds } = await listedBusiness(
+      t.api,
+      "Long Queue",
+      0.0037,
+    );
+    // 9 waiting, 40–50 min for a new joiner: the queue says ~45 min.
+    await snapshot(t.api, biz, queueIds[0] ?? "", {
+      waiting: 9,
+      lowMin: 40,
+      highMin: 50,
+    });
+    const c = await t.counter(biz);
+    // 2 people × (45 ÷ 10 = 4.5 min per person) = 9 min of crowd.
+    const r = await t.count(c.token, 2);
+    expect(r).toMatchObject({
+      crowdWaitMin: 9,
+      shownWaitMin: 45,
+      level: "packed",
+      waitSource: "queue",
+    });
+    expect(await t.mapItem(biz)).toMatchObject({
+      shownWaitMin: 45,
+      level: "packed",
+      waitSource: "queue",
+    });
+  });
+
+  it("a reading older than 5 min (counter offline) falls back to the queue alone; a new one shows again", async () => {
+    const { id: biz, queueIds } = await listedBusiness(
+      t.api,
+      "Stale Crowd",
+      0.004,
+    );
+    await snapshot(t.api, biz, queueIds[0] ?? "", {
+      waiting: 0,
+      lowMin: 1,
+      highMin: 3,
+    });
     const c = await t.counter(biz);
     const at = t.api.clock.t;
-    await expectOk(await t.post(c.token, { count: 3 }), 200, CrowdPostResponse);
-    const crowdNow = async () => {
-      const map = await expectOk(
-        await t.api.call("GET", BOX, t.user),
-        200,
-        MapResponse,
-      );
-      const page = await expectOk(
-        await t.api.call("GET", `/v1/businesses/${biz}`, t.user),
-        200,
-        BusinessView,
-      );
-      expect(page.crowd ?? null).toEqual(
-        map.items.find((b) => b.id === biz)?.crowd ?? null,
-      );
-      return page.crowd ?? null;
+    await expectOk(
+      await t.post(c.token, { count: 20 }),
+      200,
+      CrowdPostResponse,
+    );
+    const shownNow = async () => {
+      const item = await t.mapItem(biz);
+      const page = await t.page(biz);
+      const pick = (v: typeof item | BusinessView) => ({
+        crowd: v?.crowd ?? null,
+        shownWaitMin: v?.shownWaitMin,
+        level: v?.level,
+        waitSource: v?.waitSource,
+      });
+      expect(pick(page)).toEqual(pick(item));
+      return pick(item);
     };
     t.api.clock.t = at + CROWD_STALE_MS;
-    expect(await crowdNow()).toEqual({
-      level: "quiet",
-      count: 3,
-      updatedAt: at,
+    expect(await shownNow()).toEqual({
+      crowd: { count: 20, crowdWaitMin: 40, updatedAt: at },
+      shownWaitMin: 40,
+      level: "packed",
+      waitSource: "crowd",
     });
     t.api.clock.t = at + CROWD_STALE_MS + 1;
-    expect(await crowdNow()).toBeNull();
+    // The queue alone: "No wait" (0 min), no level.
+    expect(await shownNow()).toEqual({
+      crowd: null,
+      shownWaitMin: 0,
+      level: null,
+      waitSource: "queue",
+    });
     await expectOk(await t.post(c.token, { count: 3 }), 200, CrowdPostResponse);
-    expect(await crowdNow()).toEqual({
+    expect(await shownNow()).toEqual({
+      crowd: { count: 3, crowdWaitMin: 6, updatedAt: t.api.clock.t },
+      shownWaitMin: 6,
       level: "quiet",
-      count: 3,
-      updatedAt: t.api.clock.t,
+      waitSource: "crowd",
     });
   });
 });
@@ -388,10 +572,10 @@ describe("Admin crowd counters", () => {
   const t = setup();
 
   it("list: newest first, no token, the latest reading; revoke keeps the row", async () => {
-    const biz = await listedBusiness(t.api, "Admin Crowd", 0.005);
-    const first = await t.counter(biz, 3, 6);
+    const { id: biz } = await listedBusiness(t.api, "Admin Crowd", 0.005);
+    const first = await t.counter(biz, 1.5, 1);
     t.api.clock.t += SEC;
-    const second = await t.counter(biz, 4, 8);
+    const second = await t.counter(biz, 2, 3);
     await expectOk(
       await t.post(second.token, { count: 5 }),
       200,
@@ -409,13 +593,15 @@ describe("Admin crowd counters", () => {
     expect(list.items.map((x) => x.id)).toEqual([second.id, first.id]);
     expect(list.items[0]).toMatchObject({
       label: "Hall camera",
-      quietMax: 4,
-      busyMax: 8,
+      groupSize: 2,
+      servicePoints: 3,
       revokedAt: null,
     });
+    expect(list.items[1]).toMatchObject({ groupSize: 1.5, servicePoints: 1 });
+    // ceil(5 ÷ 2) = 3 customers × 2 min ÷ 3 points = 2 min.
     expect(list.reading).toEqual({
-      level: "busy",
       count: 5,
+      crowdWaitMin: 2,
       updatedAt: t.api.clock.t,
     });
     await expectOk(
@@ -444,8 +630,23 @@ describe("Admin crowd counters", () => {
     expect(after.reading?.count).toBe(5);
   });
 
+  it("defaults: 1 person per customer, 1 service point", async () => {
+    const { id: biz } = await listedBusiness(t.api, "Admin Defaults", 0.0055);
+    const r = await expectOk(
+      await t.api.call(
+        "POST",
+        `/admin/api/businesses/${biz}/crowd-counters`,
+        t.admin,
+        { label: "Door" },
+      ),
+      201,
+      CreateCrowdCounterResponse,
+    );
+    expect(r.counter).toMatchObject({ groupSize: 1, servicePoints: 1 });
+  });
+
   it("validation, unknown business and counter, and the admin gate", async () => {
-    const biz = await listedBusiness(t.api, "Admin Checks", 0.006);
+    const { id: biz } = await listedBusiness(t.api, "Admin Checks", 0.006);
     const create = (body: unknown, tok: string | null = t.admin) =>
       t.api.call(
         "POST",
@@ -453,22 +654,23 @@ describe("Admin crowd counters", () => {
         tok,
         body,
       );
-    await expectError(
-      await create({ label: "x", quietMax: 5, busyMax: 5 }),
-      400,
-      "invalid_input",
-    );
-    await expectError(
-      await create({ label: "", quietMax: 1, busyMax: 5 }),
-      400,
-      "invalid_input",
-    );
+    for (const body of [
+      { label: "x", groupSize: 0.5 },
+      { label: "x", groupSize: 3.5 },
+      { label: "x", servicePoints: 0 },
+      { label: "x", servicePoints: 1.5 },
+      { label: "", groupSize: 1 },
+      // The old per-clip limits are gone.
+      { label: "x", quietMax: 1, busyMax: 5 },
+    ]) {
+      await expectError(await create(body), 400, "invalid_input");
+    }
     await expectError(
       await t.api.call(
         "POST",
         `/admin/api/businesses/${crypto.randomUUID()}/crowd-counters`,
         t.admin,
-        { label: "x", quietMax: 1, busyMax: 5 },
+        { label: "x" },
       ),
       404,
       "not_found",
@@ -484,11 +686,7 @@ describe("Admin crowd counters", () => {
       "not_found",
     );
     // Not an admin: 403, as every /admin/api route.
-    await expectError(
-      await create({ label: "x", quietMax: 1, busyMax: 5 }, t.user),
-      403,
-      "forbidden",
-    );
+    await expectError(await create({ label: "x" }, t.user), 403, "forbidden");
     await expectError(
       await t.api.call(
         "GET",

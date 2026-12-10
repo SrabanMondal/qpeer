@@ -1,7 +1,12 @@
-import { crowdSpoken, type ListedBusiness } from "@qpeer/shared";
+import {
+  businessShownWait,
+  CROWD_SOURCE_NOTE,
+  crowdWord,
+  type ListedBusiness,
+} from "@qpeer/shared";
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { CrowdTag, shownCrowd } from "@/components/crowd-tag";
+import { LevelTag } from "@/components/crowd-tag";
 import { StatusLine } from "@/components/status-line";
 import { ThemedText } from "@/components/themed-text";
 import { Button } from "@/components/ui";
@@ -20,8 +25,10 @@ import {
  * status line ("Open · 3 waiting · about 15 min"), and Join (outlined; ink
  * when its pin is selected). Paused and closed places have no Join. The
  * selected row gets an ink outline on a soft panel. Tapping the row opens
- * the place's page. A place with a crowd counter adds a small tag under
- * the status ("Busy · ~12 here", demo 2026-12-09).
+ * the place's page. A place with a fresh crowd reading adds the level of
+ * its shown wait under the status (crowd chain 2026-12-10: the status says
+ * "Open · about 32 min", the tag "Packed" and "estimated from crowd" when
+ * the crowd drives the wait).
  */
 export function ResultRow({
   place,
@@ -47,9 +54,17 @@ export function ResultRow({
     .filter(Boolean)
     .join(", ");
   const parts = placeStatusParts(place, now);
-  const crowd = shownCrowd(place.crowd);
-  // Crowd counter (demo): "Busy, about 12 people here" after the status.
-  const status = [placeStatusText(place, now), crowd && crowdSpoken(crowd)]
+  const shown = businessShownWait(place, now);
+  // Crowd chain: "Open · about 32 min. Packed, estimated from crowd".
+  const level = shown.level
+    ? [
+        crowdWord(shown.level),
+        shown.waitSource === "crowd" ? CROWD_SOURCE_NOTE : null,
+      ]
+        .filter(Boolean)
+        .join(", ")
+    : null;
+  const status = [placeStatusText(place, now), level]
     .filter(Boolean)
     .join(". ");
   return (
@@ -85,7 +100,7 @@ export function ResultRow({
           </ThemedText>
         ) : null}
         <StatusLine parts={parts} />
-        <CrowdTag crowd={place.crowd} />
+        <LevelTag shown={shown} />
       </Pressable>
       {canJoin(place) ? (
         <Button

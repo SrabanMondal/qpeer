@@ -472,11 +472,12 @@ function detail(b, actions) {
 
 // ---------- Crowd counter (demo 2026-12-09) ----------
 // A camera counter posts head counts with its own token. The token is shown
-// once, right after it is made; the server keeps only its hash.
-const LEVEL = { quiet:"Quiet", busy:"Busy", packed:"Packed" };
+// once, right after it is made; the server keeps only its hash. Crowd chain
+// (2026-12-10): the server turns a count into a wait with the counter's
+// people per customer and service points, and the queue's time per person.
 function crowdState(id) {
   if (!S.crowd[id]) {
-    S.crowd[id] = { data:null, err:"", label:"", quiet:"", busy:"", formErr:"", token:null, copied:false, confirm:null };
+    S.crowd[id] = { data:null, err:"", label:"", group:"1", points:"1", formErr:"", token:null, copied:false, confirm:null };
     loadCrowd(id);
   }
   return S.crowd[id];
@@ -510,7 +511,7 @@ function crowdBlock(b) {
   if (!c.data) return box.append(el("p", { class:"sub", text:"Loading…" })), box;
   const r = c.data.reading;
   box.append(el("p", { class:"sub" }, r
-    ? el("span", null, "Now " + LEVEL[r.level] + " · " + r.count + (r.count === 1 ? " person · " : " people · "), when(r.updatedAt))
+    ? el("span", null, "Now " + r.count + (r.count === 1 ? " person" : " people") + " · crowd wait " + minText(r.crowdWaitMin) + " · ", when(r.updatedAt))
     : "No reading yet. A counter sends the head count of the room; only the number reaches us."));
   if (c.token) {
     box.append(el("div", { class:"tok", role:"status" },
@@ -528,7 +529,8 @@ function crowdBlock(b) {
   if (live.length) {
     box.append(el("ul", null, ...live.map((k) => el("li", null,
       el("span", { class:"what" + (k.revokedAt ? " off" : "") },
-        k.label + " · Quiet up to " + k.quietMax + " · Busy up to " + k.busyMax + " · ",
+        k.label + " · " + k.groupSize + (k.groupSize === 1 ? " person" : " people") + " per customer · " +
+          k.servicePoints + (k.servicePoints === 1 ? " service point" : " service points") + " · ",
         k.revokedAt ? el("span", { title:exact(k.revokedAt), text:"revoked " + ago(k.revokedAt) })
           : el("span", { title:exact(k.createdAt), text:"added " + ago(k.createdAt) })),
       k.revokedAt ? null : c.confirm === k.id
@@ -537,29 +539,38 @@ function crowdBlock(b) {
             btn("Cancel", "", () => { c.confirm = null; paint(); }))
         : btn("Revoke", "", () => { c.confirm = k.id; paint(); })))));
   }
-  const num = (v) => v.trim() === "" || !/^\\d+$/.test(v.trim()) ? null : Number(v);
-  const field = (cls, key, label, type) => el("label", null, label,
-    el("input", { class:cls, type, inputmode:type === "number" ? "numeric" : null, min:type === "number" ? "0" : null,
-      value:c[key], oninput:(e) => { c[key] = e.target.value; } }));
+  const dec = (v) => /^\\d+(\\.\\d+)?$/.test(v.trim()) ? Number(v) : null;
+  const field = (cls, key, label, type, extra) => el("label", null, label,
+    el("input", { class:cls, type, inputmode:type === "number" ? "decimal" : null,
+      ...(extra || {}), value:c[key], oninput:(e) => { c[key] = e.target.value; } }));
+  box.append(el("p", { class:"sub", text:"Wait ≈ people ÷ people per customer × the queue’s time per person ÷ service points. " +
+    "Under 10 min is Quiet, up to 30 min Busy, over 30 min Packed." }));
   box.append(el("form", { novalidate:true, onsubmit:(e) => {
       e.preventDefault();
-      const label = c.label.trim(), quietMax = num(c.quiet), busyMax = num(c.busy);
+      const label = c.label.trim(), groupSize = dec(c.group), servicePoints = dec(c.points);
       if (!label) c.formErr = "Name the counter, for example “Hall camera”.";
-      else if (quietMax === null || busyMax === null) c.formErr = "Write both limits as whole numbers.";
-      else if (busyMax <= quietMax) c.formErr = "“Busy up to” must be more than “Quiet up to”.";
+      else if (groupSize === null || groupSize < 1 || groupSize > 3) c.formErr = "People per customer is a number from 1 to 3, for example 1.5.";
+      else if (servicePoints === null || !Number.isInteger(servicePoints) || servicePoints < 1 || servicePoints > 20) c.formErr = "Service points is a whole number from 1 to 20.";
       else {
         c.formErr = "";
-        crowdAct(b, "", { label, quietMax, busyMax }, (r) => { c.token = r.token; c.copied = false; c.label = ""; c.quiet = ""; c.busy = ""; });
+        crowdAct(b, "", { label, groupSize, servicePoints }, (r) => { c.token = r.token; c.copied = false; c.label = ""; c.group = "1"; c.points = "1"; });
         return;
       }
       paint();
     } },
     field("lab", "label", "Name", "text"),
-    field("n", "quiet", "Quiet up to", "number"),
-    field("n", "busy", "Busy up to", "number"),
+    field("n", "group", "People per customer", "number", { min:"1", max:"3", step:"0.1" }),
+    field("n", "points", "Service points", "number", { min:"1", max:"20", step:"1" }),
     el("button", { class:"btn", type:"submit", disabled:S.busy, text:"Add counter" })),
     el("div", { class:"err", role:"alert", text:c.formErr }));
   return box;
+}
+/** A crowd wait in minutes as "~32 min", "< 1 min" (the app's words). */
+function minText(m) {
+  const r = Math.round(Math.max(0, m));
+  if (r <= 0) return "< 1 min";
+  if (r < 60) return "~" + r + " min";
+  return "~" + Math.floor(r / 60) + " h" + (r % 60 ? " " + (r % 60) + " min" : "");
 }
 
 // ---------- Asking inline ----------

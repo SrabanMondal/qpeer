@@ -1,15 +1,21 @@
 import {
   type BusinessView,
+  businessShownWait,
+  type CrowdInfo,
+  liveQueueRows,
   type MapBusiness,
   openLook,
   priorityLaneLabel,
   type QueueView,
+  summarizeQueues,
+  summaryWait,
+  waitText,
 } from "@qpeer/shared";
 import { Stack, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
-import { CrowdLine } from "@/components/crowd-tag";
+import { shownCrowd, WaitLevelLine } from "@/components/crowd-tag";
 import { ProblemCard } from "@/components/problem-card";
 import { StatusLine } from "@/components/status-line";
 import { ThemedText } from "@/components/themed-text";
@@ -181,6 +187,11 @@ function BusinessPage({
     setSheetFor(q.id);
     setSheetOpen(true);
   };
+  // Crowd chain (2026-12-10): the place's shown wait, as on its map pin.
+  const crowd = shownCrowd(b.crowd, now);
+  const rows = liveQueueRows(b.queues);
+  const placeWait = { queues: rows, summary: summarizeQueues(rows), crowd };
+  const shown = businessShownWait(placeWait, now);
 
   return (
     <Screen
@@ -228,8 +239,14 @@ function BusinessPage({
             {b.address}
           </ThemedText>
         ) : null}
-        {/* Crowd counter (demo): "Packed · ~24 here · updated 1 min ago". */}
-        <CrowdLine crowd={b.crowd} />
+        {/* Crowd chain: "~32 min wait · Packed", then "estimated from
+            crowd · ~24 here · updated 1 min ago". */}
+        <WaitLevelLine
+          shown={shown}
+          queueText={waitText(summaryWait(placeWait), now) ?? ""}
+          crowd={crowd}
+          now={now}
+        />
       </View>
 
       <View style={styles.facts}>
@@ -288,6 +305,7 @@ function BusinessPage({
             queue={single}
             withinHours={b.isOpenNow}
             now={now}
+            crowd={crowd}
             held={singleHeld}
             onWays={
               !singleHeld &&
@@ -310,6 +328,7 @@ function BusinessPage({
                 ways={ways}
                 withinHours={b.isOpenNow}
                 now={now}
+                crowd={crowd}
                 // Each row says its own radius only when they differ.
                 radius={sameRadius ? null : radiusOf(q)}
                 onConflict={refresh}
@@ -363,12 +382,15 @@ function QueueInfo({
   queue: q,
   withinHours,
   now,
+  crowd,
   held,
   onWays,
 }: {
   queue: QueueView;
   withinHours: boolean;
   now: number;
+  /** The place's fresh crowd: a longer crowd wait is the wait said here. */
+  crowd: CrowdInfo | null;
   /** The live ticket the person holds here, if any. */
   held?: ActiveTicket;
   onWays?: () => void;
@@ -377,7 +399,7 @@ function QueueInfo({
     <View style={styles.queue}>
       <ThemedText type="title">{q.name}</ThemedText>
       <StatusLine
-        parts={queueStatusParts(q.live, withinHours, now)}
+        parts={queueStatusParts(q.live, withinHours, now, crowd)}
         type="body"
       />
       {held ? <HeldLine ticket={held} /> : null}
@@ -412,6 +434,7 @@ function JoinRow({
   ways,
   withinHours,
   now,
+  crowd,
   radius,
   onConflict,
   onWays,
@@ -423,6 +446,8 @@ function JoinRow({
   ways: Ways;
   withinHours: boolean;
   now: number;
+  /** The place's fresh crowd: a longer crowd wait is the wait said here. */
+  crowd: CrowdInfo | null;
   /** This queue's own walk-in radius, when queues differ. */
   radius: number | null;
   onConflict: () => void;
@@ -447,7 +472,7 @@ function JoinRow({
         <View style={styles.flex}>
           <ThemedText type="title">{q.name}</ThemedText>
           <StatusLine
-            parts={queueStatusParts(q.live, withinHours, now)}
+            parts={queueStatusParts(q.live, withinHours, now, crowd)}
             type="body"
           />
           {held ? (

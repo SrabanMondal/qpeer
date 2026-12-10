@@ -1,4 +1,4 @@
-import { type CrowdLevel, crowdWord, type MarkerStatus } from "@qpeer/shared";
+import type { CrowdLevel, MarkerStatus } from "@qpeer/shared";
 import { StyleSheet, Text, View } from "react-native";
 
 import { CROWD_TONE } from "@/components/crowd-tag";
@@ -12,21 +12,13 @@ export function pillKind(status: MarkerStatus, selected: boolean): PillKind {
   return status;
 }
 
-/** Image id of a pin on the map (one image per kind, crowd level and label). */
+/** Image id of a pin on the map (one image per kind, level and label). */
 export function pillImageId(
   kind: PillKind,
   label: string,
-  crowd: CrowdLevel | null = null,
+  level: CrowdLevel | null = null,
 ): string {
-  return `pill:${kind}:${crowd ?? "-"}:${label}`;
-}
-
-/**
- * The pin text with the crowd level in front when the place has a fresh
- * crowd reading (demo 2026-12-09): "Packed · No wait".
- */
-export function pillText(label: string, crowd: CrowdLevel | null): string {
-  return crowd ? `${crowdWord(crowd)} · ${label}` : label;
+  return `pill:${kind}:${level ?? "-"}:${label}`;
 }
 
 /** The pin text may grow only a little with the phone's text size. */
@@ -40,18 +32,19 @@ const SHADOW_ROOM = 4;
  * min", "No wait"); paused and closed ones dim (`surfaceLow`, muted text,
  * an outline; paused with a pause mark); the selected one inverted (ink
  * pill, a size up). A tail points at the place. Drawn by Mapbox as an
- * image, so it has no touch handling of its own. With a crowd counter the
- * pin starts with a dot in the level's colour and the level word ("●
- * Packed · No wait"; grey Quiet, amber Busy, red Packed).
+ * image, so it has no touch handling of its own. With a fresh crowd
+ * reading the label ends with the level of the shown wait (crowd chain
+ * 2026-12-10: "~32 min wait · Packed", `markerLabel`) and the pin starts
+ * with a dot in the level's colour (grey Quiet, amber Busy, red Packed).
  */
 export function MapPill({
   kind,
   label,
-  crowd = null,
+  level = null,
 }: {
   kind: PillKind;
   label: string;
-  crowd?: CrowdLevel | null;
+  level?: CrowdLevel | null;
 }) {
   // The light pill in both themes (owner 2026-12-06: dark pills sank into
   // the dark map); selected is the light theme's ink pill.
@@ -62,7 +55,7 @@ export function MapPill({
   const ink = selected ? theme.onAction : dim ? theme.muted : theme.onSurface;
   // On the ink pill the dark theme's lighter amber and red stay readable.
   const dotTheme = selected ? Colors.dark : Colors.light;
-  const dot = crowd ? dotTheme[CROWD_TONE[crowd].dot] : null;
+  const dot = level ? dotTheme[CROWD_TONE[level].dot] : null;
   return (
     <View style={styles.wrap} collapsable={false}>
       <View
@@ -90,7 +83,7 @@ export function MapPill({
             { color: ink },
           ]}
         >
-          {pillText(label, crowd)}
+          {label}
         </Text>
       </View>
       <View style={[styles.tail, { borderTopColor: face }]} />

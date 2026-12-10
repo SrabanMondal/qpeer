@@ -1,4 +1,5 @@
 import {
+  businessShownWait,
   freshCrowd,
   isOpenAt,
   laneRating,
@@ -10,6 +11,7 @@ import {
   nextOpeningAt,
   QUEUE_SETTINGS_DEFAULTS,
   RESERVATION_MIN_FEE_PAISE,
+  summarizeQueues,
   type WeeklyHours,
 } from "@qpeer/shared";
 import { readingOf } from "../crowd/service";
@@ -45,7 +47,8 @@ interface MapRow {
   r_exp: number | null;
   /** Crowd counter (demo 2026-12-09): the business's latest reading. */
   c_count: number | null;
-  c_level: string | null;
+  /** Its crowd wait, computed when the counter posted (2026-12-10). */
+  c_wait: number | null;
   c_at: number | null;
 }
 
@@ -197,7 +200,7 @@ export function mapSql(
            json_extract(q.settings_json, '$.priorityEnabled') AS pri_on,
            json_extract(q.settings_json, '$.priorityFeePaise') AS pri_fee,
            rs.count AS r_count, rs.experience_sum AS r_exp,
-           cr.count AS c_count, cr.level AS c_level, cr.updated_at AS c_at
+           cr.count AS c_count, cr.crowd_wait_min AS c_wait, cr.updated_at AS c_at
     FROM listed l
     JOIN queues q ON q.business_id = l.id AND q.status = 'active'
     LEFT JOIN queue_snapshots s ON s.queue_id = q.id
@@ -214,12 +217,10 @@ function mapBusiness(
 ): MapBusiness {
   const hours = JSON.parse(row.hours_json) as WeeklyHours;
   const isOpenNow = isOpenAt(hours, now);
-  // Shortest wait among queues people can join right now.
-  let best: MapQueue | null = null;
-  for (const q of queues) {
-    if (!q.isOpen || q.isPaused || q.waitLowMs === null) continue;
-    if (best === null || q.waitLowMs < (best.waitLowMs ?? Infinity)) best = q;
-  }
+  // Waiting over all queues, the wait of the open queue with the shortest one.
+  const summary = summarizeQueues(queues);
+  // Crowd counter: hidden once the reading is older than 5 min (offline).
+  const crowd = freshCrowd(readingOf(row.c_count, row.c_wait, row.c_at), now);
   return {
     id: row.id,
     name: row.name,
@@ -229,18 +230,11 @@ function mapBusiness(
     isOpenNow,
     opensAt: isOpenNow ? null : nextOpeningAt(hours, now),
     queues,
-    summary: {
-      waiting: queues.reduce((n, q) => n + q.waiting, 0),
-      waitLowMs: best?.waitLowMs ?? null,
-      waitHighMs: best?.waitHighMs ?? null,
-      anyOpen: queues.some((q) => q.isOpen),
-      // B19: "No wait" vs "Next in ~N min" for the queue whose wait is shown.
-      inService: best?.inService ?? 0,
-      updatedAt: best?.updatedAt ?? null,
-    },
+    summary,
     rating: mapRating(row.r_count, row.r_exp),
-    // Crowd counter: hidden once the reading is older than 5 min (offline).
-    crowd: freshCrowd(readingOf(row.c_count, row.c_level, row.c_at), now),
+    crowd,
+    // Crowd chain: max(queue wait, crowd wait), its level and source.
+    ...businessShownWait({ queues, summary, crowd }, now),
   };
 }
 

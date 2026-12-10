@@ -2,19 +2,24 @@ import { describe, expect, it } from "vitest";
 import { type MapBusiness, MapQuery, type MapQueue } from "./map";
 import {
   boxFromCorners,
+  businessShownWait,
   clampMapBox,
   LIST_RADIUS_KM,
   listBox,
+  liveQueueRows,
   mapQueryString,
   markerFeatures,
   markerLabel,
   markerStatus,
+  queueShownWait,
   shortWait,
   sortBusinesses,
+  summarizeQueues,
   withinRadius,
 } from "./map-view";
 
 const MIN = 60_000;
+const T = Date.UTC(2026, 11, 10, 10, 0);
 
 function queue(over: Partial<MapQueue> = {}): MapQueue {
   return {
@@ -352,5 +357,158 @@ describe("sortBusinesses (MAP-04)", () => {
     const copy = [...items];
     sortBusinesses(items, "name", null);
     expect(items).toEqual(copy);
+  });
+});
+
+describe("crowd chain on the map (2026-12-10)", () => {
+  /** An open queue with nobody waiting and nobody at a counter: "No wait". */
+  const empty = queue({
+    waiting: 0,
+    inService: 0,
+    waitLowMs: 2 * MIN,
+    waitHighMs: 6 * MIN,
+    updatedAt: T,
+  });
+  const crowdAt = (crowdWaitMin: number, updatedAt = T) => ({
+    count: 24,
+    crowdWaitMin,
+    updatedAt,
+  });
+  const place = (over: Partial<MapBusiness> = {}) => {
+    const queues = over.queues ?? [empty];
+    return biz({
+      id: "OPD",
+      queues,
+      summary: summarizeQueues(queues),
+      ...over,
+    });
+  };
+
+  it("summarizeQueues: the open, not paused queue with the shortest wait", () => {
+    const a = queue({ id: "a", waiting: 4, waitLowMs: 20 * MIN, inService: 1 });
+    const b = queue({
+      id: "b",
+      waiting: 1,
+      waitLowMs: 5 * MIN,
+      waitHighMs: 9 * MIN,
+    });
+    const paused = queue({ id: "p", isPaused: true, waitLowMs: 0 });
+    expect(summarizeQueues([a, b, paused])).toEqual({
+      waiting: 8,
+      waitLowMs: 5 * MIN,
+      waitHighMs: 9 * MIN,
+      anyOpen: true,
+      inService: 0,
+      updatedAt: 1,
+    });
+  });
+
+  it("'No wait' with a 32 min crowd: the crowd drives, one text", () => {
+    const b = place({ crowd: crowdAt(32) });
+    expect(businessShownWait(b, T)).toEqual({
+      shownWaitMin: 32,
+      level: "packed",
+      waitSource: "crowd",
+    });
+    expect(markerLabel(b, T)).toBe("~32 min wait · Packed");
+  });
+
+  it("max of queue and crowd: a longer queue wait wins with its own level", () => {
+    // 3 waiting, 10–20 min: midpoint 15.
+    const b = place({ queues: [queue()], crowd: crowdAt(8) });
+    expect(businessShownWait(b, T)).toEqual({
+      shownWaitMin: 15,
+      level: "busy",
+      waitSource: "queue",
+    });
+    expect(markerLabel(b, T)).toBe("~15 min wait · Busy");
+  });
+
+  it("a stale crowd falls back to the queue alone (no level)", () => {
+    const b = place({ crowd: crowdAt(32, T - 5 * MIN - 1) });
+    expect(businessShownWait(b, T)).toEqual({
+      shownWaitMin: 0,
+      level: null,
+      waitSource: "queue",
+    });
+    expect(markerLabel(b, T)).toBe("No wait");
+    // Fresh at exactly 5 min.
+    expect(
+      businessShownWait(place({ crowd: crowdAt(32, T - 5 * MIN) }), T).level,
+    ).toBe("packed");
+  });
+
+  it("an empty room with no wait reads 'No wait · Quiet'", () => {
+    expect(markerLabel(place({ crowd: crowdAt(0) }), T)).toBe(
+      "No wait · Quiet",
+    );
+  });
+
+  it("paused or closed: the status, then the crowd's level", () => {
+    const paused = place({
+      queues: [{ ...empty, isPaused: true }],
+      crowd: crowdAt(12),
+    });
+    expect(markerLabel(paused, T)).toBe("Paused · Busy");
+    const closed = place({
+      queues: [{ ...empty, isOpen: false, waitLowMs: null, waitHighMs: null }],
+      crowd: crowdAt(40),
+    });
+    expect(markerLabel(closed, T)).toBe("Closed · Packed");
+  });
+
+  it("sort by wait uses the crowd-driven wait", () => {
+    const crowded = place({ id: "Crowded", crowd: crowdAt(32) });
+    const short = biz({ id: "Short" }); // 10–20 min
+    expect(
+      sortBusinesses([crowded, short], "wait", null, T).map((r) => r.id),
+    ).toEqual(["Short", "Crowded"]);
+  });
+
+  it("business page queues and a queue line agree with the map", () => {
+    const rows = liveQueueRows([
+      {
+        id: "q",
+        businessId: "b",
+        name: "OPD",
+        status: "active",
+        joinUrl: "qpeer://q/q",
+        createdAt: 0,
+        updatedAt: 0,
+        live: {
+          status: "open",
+          nowServing: null,
+          waiting: 0,
+          waitLowMs: 2 * MIN,
+          waitHighMs: 6 * MIN,
+          updatedAt: T,
+          inService: 0,
+        },
+      },
+      {
+        id: "old",
+        businessId: "b",
+        name: "Old",
+        status: "archived",
+        joinUrl: "qpeer://q/old",
+        createdAt: 0,
+        updatedAt: 0,
+      },
+    ]);
+    expect(rows).toHaveLength(1);
+    const pageWait = businessShownWait(
+      { queues: rows, summary: summarizeQueues(rows), crowd: crowdAt(32) },
+      T,
+    );
+    expect(pageWait).toEqual(
+      businessShownWait(place({ crowd: crowdAt(32) }), T),
+    );
+    expect(
+      queueShownWait(
+        { waiting: 0, inService: 0, waitLowMs: 2 * MIN, waitHighMs: 6 * MIN },
+        crowdAt(32),
+        T,
+      ).waitSource,
+    ).toBe("crowd");
   });
 });

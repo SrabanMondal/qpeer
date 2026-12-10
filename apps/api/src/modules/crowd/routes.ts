@@ -14,7 +14,9 @@ const unauthorized = () =>
  * head count of its room. Not a Firebase route: the counter's bearer token
  * is its only credential (wrong or revoked → 401). One reading per counter
  * per 1 s (`crowdCounter`, D1 fixed window, 429 `rate_limited`). The
- * server picks the level from that counter's thresholds.
+ * server turns the count into a crowd wait (crowd chain, 2026-12-10:
+ * people ahead × the queue's per-person time ÷ service points) and answers
+ * with the shown wait and level the app shows for the place.
  */
 export const crowdRoutes = new Hono<AppEnv>().post("/crowd", async (c) => {
   const auth = c.req.header("Authorization") ?? "";
