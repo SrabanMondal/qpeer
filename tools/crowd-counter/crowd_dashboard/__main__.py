@@ -31,7 +31,15 @@ def main():
         token = "token set" if t.token_env in cfg.tokens else f"no {t.token_env} in {a.env.name}"
         print(f"  tile {i}: {t.business} · {t.file.name} · {t.mode} · {token}")
     print(f"Dashboard: http://localhost:{a.port}")
-    uvicorn.run(create_app(cfg, a.threads), host=a.host, port=a.port, log_level="warning")
+    # The page holds MJPEG and SSE connections open forever, so a graceful
+    # shutdown would wait on them indefinitely: give it 2 s, then stop.
+    uvicorn.run(
+        create_app(cfg, a.threads),
+        host=a.host,
+        port=a.port,
+        log_level="warning",
+        timeout_graceful_shutdown=2,
+    )
 
 
 if __name__ == "__main__":
