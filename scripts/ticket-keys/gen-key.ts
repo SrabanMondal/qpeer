@@ -5,12 +5,12 @@
  *
  * - private JWK (with kid) → secrets/ticket-signing-key.json (gitignored;
  *   never printed). This file is the `TICKET_SIGNING_KEY` Worker secret:
- *   `npx wrangler secret put TICKET_SIGNING_KEY --env dev < ../../secrets/ticket-signing-key.json`
- *   from apps/api (Git Bash). dev and demo share this key.
+ *   `npx wrangler secret put TICKET_SIGNING_KEY --env demo < ../../secrets/ticket-signing-key.json`
+ *   from apps/api (Git Bash). This is the demo key.
  * - public JWK set → secrets/ticket-public-keys.json.
  * - --env <name> keeps that environment's key apart: the files become
  *   secrets/ticket-signing-key.<name>.json and
- *   secrets/ticket-public-keys.<name>.json, so the dev/demo key is never
+ *   secrets/ticket-public-keys.<name>.json, so the demo key is never
  *   overwritten. Production (pilot part 2) has its own key:
  *   `npm run ticket-keys:gen -- --env production --app`, then
  *   `npx wrangler secret put TICKET_SIGNING_KEY --env production < ../../secrets/ticket-signing-key.production.json`.
@@ -36,11 +36,11 @@ const { values } = parseArgs({
   },
 });
 
-// The dev/demo key keeps the unsuffixed files; production has its own.
+// The demo key keeps the unsuffixed files; production has its own.
 const KEY_ENVS = new Set(["production"]);
 if (values.env !== undefined && !KEY_ENVS.has(values.env)) {
   console.error(
-    `--env must be one of ${[...KEY_ENVS].join(", ")} (leave it out for the dev/demo key).`,
+    `--env must be one of ${[...KEY_ENVS].join(", ")} (leave it out for the demo key).`,
   );
   process.exit(1);
 }

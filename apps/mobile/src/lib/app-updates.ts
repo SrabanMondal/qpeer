@@ -33,7 +33,6 @@ export const PRODUCTION_API_URL =
   "https://qpeer-api-production.qpeer-api.workers.dev";
 
 const SERVER_LABELS: Record<string, string> = {
-  "https://qpeer-api-dev.qpeer-api.workers.dev": "Dev server",
   "https://qpeer-api-demo.qpeer-api.workers.dev": "Demo server",
 };
 

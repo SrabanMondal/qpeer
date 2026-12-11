@@ -2,8 +2,8 @@ import path from "node:path";
 import { Api, Budget, Metrics } from "../../loadtest/lib/http.ts";
 
 /**
- * DEM-06: the demo tools talk only to the `dev` or `demo` Worker (or to a
- * local `wrangler dev` with --local). The base URL comes from a fixed list,
+ * DEM-06: the demo tools talk only to the `demo` Worker (or to a local
+ * `wrangler dev` with --local). The base URL comes from a fixed list,
  * never from free text, and `/v1/health` must report the same environment
  * before anything is written. Every request takes one unit of a hard budget.
  */
@@ -19,7 +19,6 @@ export const DEMO_PUBLIC_JWKS_PATH = path.join(
 );
 
 export const TARGETS = {
-  dev: "https://qpeer-api-dev.qpeer-api.workers.dev",
   demo: "https://qpeer-api-demo.qpeer-api.workers.dev",
 } as const;
 export type TargetEnv = keyof typeof TARGETS;
@@ -32,7 +31,7 @@ export interface Target {
 }
 
 /**
- * `--env dev|demo` picks the deployed Worker; `--local` (with an optional
+ * `--env demo` picks the deployed Worker; `--local` (with an optional
  * `--base-url http://127.0.0.1:8787`) picks wrangler dev. Anything else is
  * refused before a single request.
  */
@@ -48,10 +47,8 @@ export function resolveTarget(o: {
     }
     return { env: "local", baseUrl: new URL(url) };
   }
-  if (o.env !== "dev" && o.env !== "demo") {
-    throw new Error(
-      "Choose the target with --env dev or --env demo (or --local).",
-    );
+  if (o.env !== "demo") {
+    throw new Error("Choose the target with --env demo (or --local).");
   }
   if (o.baseUrl && o.baseUrl.replace(/\/+$/, "") !== TARGETS[o.env]) {
     throw new Error(
@@ -70,7 +67,7 @@ export function makeApi(target: Target, budget: number): Api {
 
 /**
  * `/v1/health` must say the environment we were told to use (local runs of
- * wrangler dev may be `local`, `dev` or `demo`). Anything else aborts.
+ * wrangler dev may be `local` or `demo`). Anything else aborts.
  */
 export async function assertTarget(api: Api, target: Target): Promise<string> {
   const r = await api.req<{ env?: string }>(
@@ -83,11 +80,11 @@ export async function assertTarget(api: Api, target: Target): Promise<string> {
   const ok =
     r.status === 200 &&
     (target.env === "local"
-      ? env === "local" || env === "dev" || env === "demo"
+      ? env === "local" || env === "demo"
       : env === target.env);
   if (!ok) {
     throw new Error(
-      `Refusing: ${target.baseUrl.origin}/v1/health reports env ${JSON.stringify(env)} (status ${r.status}), expected ${target.env === "local" ? "local/dev/demo" : JSON.stringify(target.env)}.`,
+      `Refusing: ${target.baseUrl.origin}/v1/health reports env ${JSON.stringify(env)} (status ${r.status}), expected ${target.env === "local" ? "local/demo" : JSON.stringify(target.env)}.`,
     );
   }
   return env as string;

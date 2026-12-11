@@ -6,7 +6,7 @@
  *
  * Why not plain `eas update`: EXPO_PUBLIC_* values are inlined when the
  * bundle is made, and `eas update` does not read the build profile's `env`
- * in eas.json. Without them an update would talk to the dev server (the
+ * in eas.json. Without them an update would talk to the demo server (the
  * app's default) or carry a local .env.local value. This script takes the
  * channel, the EAS environment and every `env` value from the eas.json
  * build profile, so an update always matches the APKs of that profile.

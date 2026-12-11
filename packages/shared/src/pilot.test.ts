@@ -60,7 +60,7 @@ describe("Pilot shared contracts", () => {
 
   it("health without paymentsEnabled still parses (older servers)", () => {
     expect(
-      HealthResponse.parse({ ok: true, env: "dev", serverTime: 1 })
+      HealthResponse.parse({ ok: true, env: "demo", serverTime: 1 })
         .paymentsEnabled,
     ).toBeUndefined();
   });

@@ -157,7 +157,7 @@ export const MapResponse = z.object({
 
 export type MapResponse = z.infer<typeof MapResponse>;
 
-/** POST /v1/dev/seed-map (dev only): demo businesses around Jammu. */
+/** POST /v1/dev/seed-map (local only): demo businesses around Jammu. */
 export const DevSeedMapResponse = z.object({
   businesses: z.number().int(),
   queues: z.number().int(),
@@ -167,7 +167,7 @@ export const DevSeedMapResponse = z.object({
 
 export type DevSeedMapResponse = z.infer<typeof DevSeedMapResponse>;
 
-/** POST /v1/dev/unseed-map (dev only). */
+/** POST /v1/dev/unseed-map (local only). */
 export const DevUnseedMapResponse = z.object({
   businesses: z.number().int(),
 });

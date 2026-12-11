@@ -97,24 +97,31 @@ Never commit these files. `.gitignore` already excludes them.
 
 ### Cloudflare
 
-The Worker config is `apps/api/wrangler.jsonc`. It has three environments: `dev`, `demo` and `loadtest`. Each one has its own Worker, D1 database and Durable Object binding.
+The Worker config is `apps/api/wrangler.jsonc`. It has three deployed environments: `demo`, `loadtest` and `production`. Each one has its own Worker, D1 database and Durable Object binding. Plain `wrangler dev` runs the top-level config on your machine (`ENVIRONMENT="local"`).
+
+| Environment | Worker | D1 | Use |
+|---|---|---|---|
+| `local` | `wrangler dev` on your machine | local | development, tests |
+| `demo` | `qpeer-api-demo` | `qpeer-demo` | phone testing, demos, seeding |
+| `loadtest` | `qpeer-api-loadtest` | `qpeer-loadtest` | load tests only |
+| `production` | `qpeer-api-production` | `qpeer-prod` | the pilot |
 
 1. If you use your own Cloudflare account, create the databases and put their ids in `wrangler.jsonc`:
 
    ```bash
-   npx wrangler d1 create qpeer-dev
+   npx wrangler d1 create qpeer-demo
    ```
 
 2. Apply the migrations (run this in `apps/api`):
 
    ```bash
-   npx wrangler d1 migrations apply DB --env dev --remote
+   npx wrangler d1 migrations apply DB --env demo --remote
    ```
 
 3. Make sure that nothing is pending:
 
    ```bash
-   npx wrangler d1 migrations list DB --env dev --remote
+   npx wrangler d1 migrations list DB --env demo --remote
    ```
 
 Do not filter the output of these two commands. A filtered output once hid a pending migration (runbook INC-035).
@@ -132,14 +139,14 @@ Set each secret once per environment, from `apps/api`. Pipe the value from a git
 Example (Git Bash, from `apps/api`):
 
 ```bash
-npx wrangler secret put TICKET_SIGNING_KEY --env dev < ../../secrets/ticket-signing-key.json
+npx wrangler secret put TICKET_SIGNING_KEY --env demo < ../../secrets/ticket-signing-key.json
 ```
 
 ### Razorpay webhook
 
 In the Razorpay dashboard (test mode), add a webhook:
 
-- URL: `https://<your dev Worker>/v1/webhooks/razorpay`
+- URL: `https://<your demo Worker>/v1/webhooks/razorpay`
 - Secret: the same value as `RAZORPAY_WEBHOOK_SECRET`
 - Events: `payment.authorized`, `payment.captured`, `payment.failed`, `refund.processed`, `refund.failed`
 
@@ -187,7 +194,7 @@ The app uses native modules (Firebase, Mapbox, Razorpay), so it does not run in 
 
 5. Open the Qpeer app on the phone and pick the Metro server.
 
-JavaScript-only changes reload through Metro and need no new build. By default the app talks to the dev Worker (`EXPO_PUBLIC_API_URL`).
+JavaScript-only changes reload through Metro and need no new build. By default the app talks to the demo Worker (`EXPO_PUBLIC_API_URL`).
 
 For a standalone APK that testers can install without a laptop:
 
@@ -227,10 +234,12 @@ Biome is the only linter. Do not run `expo lint`: it tries to install ESLint (ru
 From `apps/api`. Apply the migrations first, then deploy:
 
 ```bash
-npx wrangler deploy --env dev
+npx wrangler deploy --env demo
 ```
 
-The free Workers plan allows 5 cron triggers per account. Each environment registers one 15-minute trigger, which also runs the hourly and daily jobs (runbook INC-056).
+Use `--env production` for production and `--env loadtest` for the load-test Worker. Always pass `--env`: a plain `wrangler deploy` would create a separate `qpeer-api` Worker.
+
+The free Workers plan allows 5 cron triggers per account. Each environment registers one 15-minute trigger, which also runs the hourly and daily jobs (runbook INC-056). Demo, loadtest and production use 3 of the 5.
 
 ## Load test
 

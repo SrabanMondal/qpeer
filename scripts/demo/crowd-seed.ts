@@ -2,7 +2,6 @@
  * Crowd counter demo seed (2026-12-09).
  *
  *   node scripts/demo/crowd-seed.ts --env demo
- *   node scripts/demo/crowd-seed.ts --env dev
  *   node scripts/demo/crowd-seed.ts --local [--key <path to demo-key.json>]
  *
  * Creates (or updates) the 4 crowd demo businesses around Residency Road,
@@ -40,7 +39,7 @@ const { values } = parseArgs({
 
 if (values.help) {
   console.log(
-    "node scripts/demo/crowd-seed.ts --env dev|demo | --local [--key secrets/demo-key.json] [--out tools/crowd-counter/.env.demo]",
+    "node scripts/demo/crowd-seed.ts --env demo | --local [--key secrets/demo-key.json] [--out tools/crowd-counter/.env.demo]",
   );
   process.exit(0);
 }

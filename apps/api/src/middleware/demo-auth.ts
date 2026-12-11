@@ -7,8 +7,8 @@ import { claimsIssuer, makeSignedKeyVerifier } from "./loadtest-auth";
  * `DEMO_JWKS` secret.
  *
  * Isolation (same idea as `LOADTEST_JWKS`, architecture §19.1):
- * - `demoEnabled` is the single gate: `ENVIRONMENT` must be exactly `demo`,
- *   `dev` or `local` (wrangler dev, tests) AND the secret present. In
+ * - `demoEnabled` is the single gate: `ENVIRONMENT` must be exactly `demo`
+ *   or `local` (wrangler dev, tests) AND the secret present. In
  *   `loadtest` or any other environment a demo token reaches the Firebase
  *   verifier and fails (401), even if the secret were set by mistake.
  * - Verified uids are `demo:<sub>`. Firebase uids never contain `:`, so a
@@ -21,7 +21,6 @@ export const DEMO_AUDIENCE = "qpeer-demo";
 export const DEMO_UID_PREFIX = "demo:";
 export const DEMO_ENVIRONMENTS: ReadonlySet<string> = new Set([
   "local",
-  "dev",
   "demo",
 ]);
 

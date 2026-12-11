@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const DEFAULT_API_URL = "https://qpeer-api-dev.qpeer-api.workers.dev";
+export const DEFAULT_API_URL = "https://qpeer-api-demo.qpeer-api.workers.dev";
 /** MAP-03: the map refreshes every 30 s while visible (production default). */
 export const DEFAULT_MAP_POLL_MS = 30_000;
 

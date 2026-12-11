@@ -100,8 +100,8 @@ const unauthorized = () =>
 /**
  * The verifier for this environment: Firebase everywhere; in the `loadtest`
  * env only (with the `LOADTEST_JWKS` secret), tokens whose issuer is
- * `qpeer-loadtest` go to the load-test verifier instead; in `demo`/`dev`/
- * `local` (with the `DEMO_JWKS` secret), tokens whose issuer is `qpeer-demo`
+ * `qpeer-loadtest` go to the load-test verifier instead; in `demo`/`local`
+ * (with the `DEMO_JWKS` secret), tokens whose issuer is `qpeer-demo`
  * go to the demo verifier (Step 5). Everywhere else such a token reaches the
  * Firebase verifier and fails its issuer check (401).
  */

@@ -52,7 +52,7 @@ const { values } = parseArgs({
 
 if (values.help) {
   console.log(
-    "node scripts/demo/simulate.ts --env dev|demo | --local [--queues 3 | --queue <id> …] [--minutes 20] [--joins-per-min 1.5] [--next-every 45] [--no-show 0.08] [--leave 0.07] [--pass 0.05] [--budget 2500] [--close-at-end]",
+    "node scripts/demo/simulate.ts --env demo | --local [--queues 3 | --queue <id> …] [--minutes 20] [--joins-per-min 1.5] [--next-every 45] [--no-show 0.08] [--leave 0.07] [--pass 0.05] [--budget 2500] [--close-at-end]",
   );
   process.exit(0);
 }

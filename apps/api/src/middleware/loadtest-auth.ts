@@ -12,7 +12,7 @@ import type { TokenVerifier, VerifiedUser } from "./auth";
  * set is the `LOADTEST_JWKS` secret of the `loadtest` env only.
  *
  * Security: `loadtestEnabled` is the single gate. It requires `ENVIRONMENT` to be
- * exactly "loadtest" AND the secret to be present, so in `local`/`dev`/`demo`
+ * exactly "loadtest" AND the secret to be present, so in `local`/`demo`
  * (or any unknown environment) this code path is unreachable even if the
  * secret were set there by mistake.
  */

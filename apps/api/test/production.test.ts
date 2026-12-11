@@ -159,7 +159,8 @@ const TEST_ONLY_ROUTES: readonly [string, string][] = [
 ];
 
 // "production" plus names the code does not know: all default to deny.
-const STRICT = ["production", "prod", "Production", "staging", ""];
+// `dev` was a deployed env until 2026-12-10; it is unknown now.
+const STRICT = ["production", "prod", "Production", "staging", "dev", ""];
 
 describe("Production is the strictest environment (pilot part 2)", () => {
   it.each(STRICT)(
@@ -196,9 +197,9 @@ describe("Production is the strictest environment (pilot part 2)", () => {
     },
   );
 
-  it("control: the same user reaches the dev ping on dev, so the 404s are the gate", async () => {
+  it("control: the same user reaches the dev ping on local, so the 404s are the gate", async () => {
     const tok = await firebaseToken("prod-fb-control");
-    const res = await call("dev", "GET", "/v1/dev/queue-ping/q-ctrl", tok);
+    const res = await call("local", "GET", "/v1/dev/queue-ping/q-ctrl", tok);
     expect(res.status, await res.clone().text()).toBe(200);
   });
 
@@ -235,7 +236,7 @@ describe("Production is the strictest environment (pilot part 2)", () => {
       email: "boss@example.com",
       email_verified: true,
     };
-    for (const environment of ["production", "demo", "loadtest", "dev"]) {
+    for (const environment of ["production", "demo", "loadtest", "local"]) {
       for (const tok of [
         await sign(demoKey, "demo-1", DEMO_ISSUER, DEMO_AUDIENCE, "d", claims),
         await sign(

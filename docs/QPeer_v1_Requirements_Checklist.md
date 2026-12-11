@@ -1,6 +1,6 @@
 # QPeer v1: Requirements Checklist
 
-The working to-do list for v1 (the demo). Design details live in `QPeer_v1_High_Level_Design.md`; this file only lists **what must exist**. Tick an item when it works on a real phone against the `dev` backend, not just in tests.
+The working to-do list for v1 (the demo). Design details live in `QPeer_v1_High_Level_Design.md`; this file only lists **what must exist**. Tick an item when it works on a real phone against the `demo` backend (the `dev` backend until it was deleted on 2026-12-10), not just in tests.
 
 **How to use it**
 - IDs (`BIZ-04`) are stable. Reference them in briefs, branches and NOTES.md.
@@ -231,7 +231,7 @@ M0 ──► M1 ──► M2 ─────────────┐
 - [x] **DEM-03** Past payments and refunds for the Earnings screen
 - [x] **DEM-04** Simulator: drives one or more queues live (joins, Next, leaves, no-shows) at a configurable pace
 - [x] **DEM-05** Reset command: wipes and re-seeds the `demo` environment
-- [x] **DEM-06** Seed and simulator refuse to run against anything except `dev` / `demo`
+- [x] **DEM-06** Seed and simulator refuse to run against anything except `demo` (or a local `wrangler dev`; `dev` was dropped when it was deleted, 2026-12-10)
 
 *Step 5 note (2026-11-14, `feat/step5-insights`):* DEM-01…06 ticked for server-side completion only: `scripts/demo` seed / simulate / reset with integration tests and a full run against a local `wrangler dev --env demo`; not yet run on the deployed `demo` Worker. INS-01…08: API and Insights tab built (API tests, typecheck, Android export); stay open until the phone check.
 
@@ -286,7 +286,7 @@ A scoped pilot with known clinics: the APK is sideloaded from a QR → download 
 
 Part 2 (branch `feat/pilot-2`): production environment and over-the-air updates. Architecture §17, §18 and §23 "Pilot part 2".
 
-- [ ] **PILOT-07** Production Worker `qpeer-api-production` (D1 `qpeer-prod`, payments off, one `*/15` cron = 4 of 5 per account) with none of the dev/demo/loadtest routes or test keys, also for unknown env names (`apps/api/test/production.test.ts`) *(config + tests done; migrations, secrets and deploy are the owner's steps)*
+- [ ] **PILOT-07** Production Worker `qpeer-api-production` (D1 `qpeer-prod`, payments off, one `*/15` cron = 3 of 5 per account since `dev` was deleted) with none of the dev/demo/loadtest routes or test keys, also for unknown env names (`apps/api/test/production.test.ts`) *(config + tests done; migrations, secrets and deploy are the owner's steps)*
 - [ ] **PILOT-08** Production ticket signing key of its own (`ticket-keys:gen -- --env production --app`), private key a Worker secret, public key bundled in the app *(script done; key not generated yet)*
 - [ ] **PILOT-09** EAS `production` profile: sideloaded APK, production API, phone sign-in off, same package `com.qpeer.app` (demo and production APKs replace each other on one phone) *(config done; first build pending)*
 - [ ] **PILOT-10** Over-the-air updates (expo-updates, EAS Update): channel per profile, runtime = app version, check at launch without waiting, apply at the next cold start, "Update ready" row with restart in Profile → About, plus the version and (non-production builds) the server name; `npm run app:update` publishes with the profile's env *(built and typechecked; first update on the phone pending)*

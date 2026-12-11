@@ -25,8 +25,8 @@ import {
 } from "./service";
 
 /**
- * Demo tool routes (Step 5, DEM-01…06). 404 unless `ENVIRONMENT` is `demo`,
- * `dev` or `local` AND the caller was verified by the demo key, so a Firebase
+ * Demo tool routes (Step 5, DEM-01…06). 404 unless `ENVIRONMENT` is `demo`
+ * or `local` AND the caller was verified by the demo key, so a Firebase
  * user can never reach them, even on the demo Worker.
  */
 const requireDemo = () =>

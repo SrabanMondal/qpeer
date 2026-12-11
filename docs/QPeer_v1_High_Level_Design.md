@@ -145,7 +145,7 @@ The QR code encodes `qpeer://q/<queueId>`. Scanning it with the phone camera ope
 | Live | `GET /queues/:id/live?token=` (WebSocket upgrade, forwarded to QueueDO) |
 | Console (staff) | `POST /queues/:id/{next, skip, pause, resume, close}` · `POST /queues/:id/tokens/:tid/{noshow, admit}` |
 | Insights | `GET /businesses/:id/analytics?range=` · `GET /businesses/:id/earnings?range=` |
-| Dev only | `POST /dev/seed`, `POST /dev/simulate` (disabled outside the dev environment) |
+| Dev only | `POST /dev/seed-map`, `POST /dev/unseed-map` (only on a local `wrangler dev`); the demo tools use `/demo/*` with the demo key on demo or local (architecture §19.2) |
 
 The Worker forwards queue operations to `env.QUEUE.idFromName(queueId)`.
 
@@ -443,7 +443,7 @@ Real-looking analytics need weeks of history, so `scripts/` contains:
 - **`seed`:** creates 8–15 businesses (clinics, labs, service centres, salons) around a chosen city centre, with queues, plus **4–8 weeks of synthetic `analytics_hourly`** rows (weekday peaks, a slow upward trend, realistic no-shows) and a few past payments for Earnings.
 - **`simulate`:** drives a live queue through the API at a faster pace (joins, Next, leaves, no-shows), so the map and console move during a demo without a crowd of phones.
 
-Both run only against the **dev** environment.
+Both run only against the **demo** environment (or a local `wrangler dev`).
 
 ---
 
@@ -452,8 +452,11 @@ Both run only against the **dev** environment.
 | Environment | Backend | Used for |
 |---|---|---|
 | `local` | `wrangler dev` (local D1 + Durable Objects) | Fast development and tests |
-| `dev` | Deployed Worker `qpeer-api-dev` + D1 `qpeer-dev` | Phone testing, Razorpay webhooks (need a public URL), seeding |
-| `demo` | Deployed Worker `qpeer-api` + D1 `qpeer-demo` | The demo itself, with clean seeded data |
+| `demo` | Deployed Worker `qpeer-api-demo` + D1 `qpeer-demo` | Phone testing, Razorpay test webhooks (need a public URL), seeding, the demo itself |
+| `loadtest` | Deployed Worker `qpeer-api-loadtest` + D1 `qpeer-loadtest` | Load tests only (simulated users) |
+| `production` | Deployed Worker `qpeer-api-production` + D1 `qpeer-prod` | The pilot (payments off at the start) |
+
+The earlier `dev` environment was deleted on 2026-12-10; `demo` took over its uses.
 
 **Demo settings (placeholders, not business decisions):** reservation fee ₹20, priority fee ₹100, business share 70%, grace 10 min, walk-in quota 50%, join radius 150 m, cancel window up to 15 min before the estimated call. Priority Pass (2026-10-18): OFF by default; when switched on the form prefills 1 priority per 2 regulars, validity "today", cancel refund 50%, no daily cap, upgrade offer hidden below 5 min saving.
 

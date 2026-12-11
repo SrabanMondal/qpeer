@@ -48,43 +48,9 @@
   "triggers": {
     "crons": ["*/15 * * * *"]
   },
+  // Remote envs: demo, loadtest, production (the old `dev` env was deleted
+  // 2026-12-10). Plain `wrangler dev` uses the top-level config ("local").
   "env": {
-    "dev": {
-      "d1_databases": [
-        {
-          "binding": "DB",
-          "database_name": "qpeer-dev",
-          "database_id": "a9adedc6-eaec-475d-9b4c-0e11773cd9c0",
-          "migrations_dir": "drizzle/migrations"
-        }
-      ],
-      "durable_objects": {
-        "bindings": [
-          {
-            "name": "QUEUE",
-            "class_name": "QueueDO"
-          }
-        ]
-      },
-      "migrations": [
-        {
-          "tag": "v1",
-          "new_sqlite_classes": ["QueueDO"]
-        }
-      ],
-      "vars": {
-        "FIREBASE_PROJECT_ID": "qpeer-f6dbe",
-        "ENVIRONMENT": "dev",
-        "PAYMENTS_ENABLED": "true",
-        "ADMIN_FIREBASE_API_KEY": "",
-        "ADMIN_FIREBASE_AUTH_DOMAIN": "",
-        "ADMIN_FIREBASE_APP_ID": "",
-        "WAITLIST_ORIGINS": ""
-      },
-      "triggers": {
-        "crons": ["*/15 * * * *"]
-      }
-    },
     // Step 5 demo: Worker qpeer-api-demo (https://qpeer-api-demo.qpeer-api.workers.dev).
     // Demo tools need the DEMO_JWKS secret (scripts/demo, architecture §19.2).
     // Shares the account's cron limit: only the one */15 trigger (INC-056).
@@ -167,8 +133,8 @@
     // No dev/demo/loadtest routes or test auth here: every such gate is an
     // allow-list that leaves "production" out (test/production.test.ts).
     // Never set DEMO_JWKS or LOADTEST_JWKS on this env. Secrets: NOTES.md
-    // Environments. Cron: dev + demo + loadtest + production = 4 of the
-    // account's 5 (free plan, INC-056).
+    // Environments. Cron: demo + loadtest + production = 3 of the account's
+    // 5 (free plan, INC-056).
     "production": {
       "d1_databases": [
         {

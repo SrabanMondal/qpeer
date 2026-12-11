@@ -126,7 +126,7 @@ async function call(
 }
 
 describe("Loadtest auth isolation (Step 3.5)", () => {
-  it.each(["local", "dev", "demo", "", "LOADTEST", "loadtest ", "production"])(
+  it.each(["local", "demo", "", "LOADTEST", "loadtest ", "production"])(
     "a loadtest-signed token is 401 when ENVIRONMENT=%j (secret set anyway)",
     async (environment) => {
       const tok = await loadtestToken({ sub: `lt-iso-${environment}` });
@@ -143,7 +143,7 @@ describe("Loadtest auth isolation (Step 3.5)", () => {
     expect(
       loadtestEnabled({ ENVIRONMENT: "loadtest", LOADTEST_JWKS: "  " }),
     ).toBe(false);
-    for (const e of ["local", "dev", "demo", "Loadtest"]) {
+    for (const e of ["local", "demo", "production", "Loadtest"]) {
       expect(loadtestEnabled({ ENVIRONMENT: e, LOADTEST_JWKS: "{}" })).toBe(
         false,
       );
@@ -184,10 +184,10 @@ describe("Loadtest auth isolation (Step 3.5)", () => {
     expect(res.status).toBe(401);
   });
 
-  it("a Firebase token still works in loadtest (and in dev)", async () => {
+  it("a Firebase token still works in loadtest (and in demo)", async () => {
     const tok = await firebaseToken("fb-user-in-loadtest");
     expect((await call("loadtest", "GET", "/v1/me", tok)).status).toBe(200);
-    expect((await call("dev", "GET", "/v1/me", tok)).status).toBe(200);
+    expect((await call("demo", "GET", "/v1/me", tok)).status).toBe(200);
   });
 
   it.each([
@@ -217,7 +217,7 @@ describe("Loadtest auth isolation (Step 3.5)", () => {
     const verify = verifierForEnv(
       {
         FIREBASE_PROJECT_ID: TEST_PROJECT_ID,
-        ENVIRONMENT: "dev",
+        ENVIRONMENT: "demo",
         LOADTEST_JWKS: loadtestJwks,
       },
       createLocalJWKSet({ keys: [firebaseJwk] }),
@@ -257,7 +257,7 @@ describe("Loadtest push sender (Step 3.5)", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it.each(["local", "dev", "demo"])(
+  it.each(["local", "demo", "production"])(
     "uses the real Expo transport when ENVIRONMENT=%s",
     async (environment) => {
       const fetchSpy = vi
@@ -275,7 +275,7 @@ describe("Loadtest push sender (Step 3.5)", () => {
 });
 
 describe("Loadtest routes (Step 3.5)", () => {
-  it.each(["local", "dev", "demo"])(
+  it.each(["local", "demo", "production"])(
     "are 404 when ENVIRONMENT=%s (Firebase token)",
     async (environment) => {
       const tok = await firebaseToken(`fb-lt-routes-${environment}`);

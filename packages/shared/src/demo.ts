@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /**
  * Demo tool routes (Step 5, DEM-01…06). Reachable only with a demo-key token
- * on `demo` / `dev` / `local` (architecture doc §19.2); every other caller
+ * on `demo` / `local` (architecture doc §19.2); every other caller
  * gets 404. Used by `scripts/demo` (seed, simulate, reset).
  */
 

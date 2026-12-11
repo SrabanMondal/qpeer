@@ -2,13 +2,13 @@
  * Step 5 demo reset (DEM-05, DEM-06).
  *
  *   node scripts/demo/reset.ts --env demo [--wipe-all] [--no-seed] [--weeks 6] [--owner-phone +91…]
- *   node scripts/demo/reset.ts --env dev            (demo rows only)
+ *   node scripts/demo/reset.ts --local [--wipe-all] …   (wrangler dev on 127.0.0.1:8787)
  *
  * Closes the demo queues, waits for their outboxes, deletes the demo rows
  * (seeded businesses and everything under them, simulated `demo:` users),
- * then seeds again unless --no-seed. `--wipe-all` (demo only) also empties
- * every business, ticket and payment table on the demo environment; user
- * accounts stay, so phones stay signed in. Never touches real data on dev.
+ * then seeds again unless --no-seed. `--wipe-all` also empties every
+ * business, ticket and payment table on the target; user accounts stay, so
+ * phones stay signed in. Without it, only demo rows are touched.
  */
 import { parseArgs } from "node:util";
 import { loadSigner } from "./lib/jwt.ts";
@@ -36,9 +36,6 @@ async function main() {
     local: values.local,
     baseUrl: values["base-url"],
   });
-  if (values["wipe-all"] && target.env === "dev") {
-    throw new Error("--wipe-all only runs against --env demo (or --local).");
-  }
   const weeks = Number(values.weeks);
   if (!Number.isInteger(weeks) || weeks < 4 || weeks > 8) {
     throw new Error("--weeks must be 4 to 8");

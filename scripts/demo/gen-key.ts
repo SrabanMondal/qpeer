@@ -5,7 +5,7 @@
  *
  * - private JWK → secrets/demo-key.json (gitignored; never printed)
  * - public JWK set → secrets/demo-jwks.public.json (the DEMO_JWKS secret of
- *   the `demo` and `dev` Workers)
+ *   the `demo` Worker)
  * - --dev-vars also writes apps/api/.dev.vars.demo (gitignored) for
  *   `wrangler dev --env demo` on this machine.
  */
@@ -29,7 +29,7 @@ const { values } = parseArgs({
 
 if (existsSync(DEMO_PRIVATE_KEY_PATH) && !values.force) {
   console.error(
-    `Refusing to overwrite ${DEMO_PRIVATE_KEY_PATH} (pass --force to rotate the key; then put DEMO_JWKS again on dev and demo).`,
+    `Refusing to overwrite ${DEMO_PRIVATE_KEY_PATH} (pass --force to rotate the key; then put DEMO_JWKS again on demo).`,
   );
   process.exit(1);
 }

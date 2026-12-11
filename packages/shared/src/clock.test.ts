@@ -97,11 +97,12 @@ describe("classifySkew boundaries", () => {
 
 describe("HealthResponse", () => {
   it("needs serverTime", () => {
-    expect(HealthResponse.safeParse({ ok: true, env: "dev" }).success).toBe(
+    expect(HealthResponse.safeParse({ ok: true, env: "demo" }).success).toBe(
       false,
     );
     expect(
-      HealthResponse.safeParse({ ok: true, env: "dev", serverTime: T }).success,
+      HealthResponse.safeParse({ ok: true, env: "demo", serverTime: T })
+        .success,
     ).toBe(true);
   });
 });

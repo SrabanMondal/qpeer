@@ -2,7 +2,6 @@
  * Step 5 demo seed (DEM-01…03, DEM-06).
  *
  *   node scripts/demo/seed.ts --env demo [--weeks 6] [--owner-phone +91…] [--seed qpeer-demo]
- *   node scripts/demo/seed.ts --env dev  …        (demo rows only; real data untouched)
  *   node scripts/demo/seed.ts --local             (wrangler dev on 127.0.0.1:8787)
  *
  * Writes 14 businesses across Jammu with queues, pins, hours and owners, plus
@@ -33,7 +32,7 @@ const { values } = parseArgs({
 
 if (values.help) {
   console.log(
-    "node scripts/demo/seed.ts --env dev|demo | --local [--weeks 4-8] [--owner-phone +91…] [--seed name] [--no-history] [--budget 200]",
+    "node scripts/demo/seed.ts --env demo | --local [--weeks 4-8] [--owner-phone +91…] [--seed name] [--no-history] [--budget 200]",
   );
   process.exit(0);
 }

@@ -7,9 +7,9 @@ import { requireRegistered } from "../../middleware/guards";
 import { seedMap, unseedMap } from "./seed-map";
 
 /** Environments where dev helpers exist; everywhere else (demo, unknown) they are 404. */
-const DEV_ENVIRONMENTS = new Set(["local", "dev"]);
+const DEV_ENVIRONMENTS = new Set(["local"]);
 
-/** Dev helpers are invisible (404) outside `local` and `dev`. */
+/** Dev helpers are invisible (404) outside `local` (`wrangler dev`). */
 const requireDevEnv = () =>
   createMiddleware<AppEnv>(async (c, next) => {
     if (!DEV_ENVIRONMENTS.has(c.env.ENVIRONMENT)) throw notFound();

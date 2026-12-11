@@ -364,8 +364,9 @@ function AboutSection() {
 }
 
 /**
- * Dev builds only: add/remove the 8 "Demo · " businesses around Jammu on the
- * dev Worker (POST /v1/dev/seed-map, /unseed-map). Needs a signed-in account.
+ * Dev builds only: add/remove the 8 "Demo · " businesses around Jammu on a
+ * local Worker (`wrangler dev`; POST /v1/dev/seed-map, /unseed-map are 404 on
+ * demo and production). Needs a signed-in account.
  */
 function DemoMapTools() {
   const { seed, unseed } = useDevMapSeed();
@@ -375,7 +376,7 @@ function DemoMapTools() {
     const ok = await ConfirmDialog.show({
       title: "Add demo businesses?",
       message:
-        "Adds 8 “Demo · ” businesses with open queues around Jammu on the dev server. Everyone using the dev server sees them.",
+        "Adds 8 “Demo · ” businesses with open queues around Jammu on the local server. Everyone using the local server sees them.",
       confirmLabel: "Add",
       destructive: false,
     });
@@ -396,7 +397,7 @@ function DemoMapTools() {
     const ok = await ConfirmDialog.show({
       title: "Remove demo businesses?",
       message:
-        "Deletes every “Demo · ” business, its queues and tickets from the dev server.",
+        "Deletes every “Demo · ” business, its queues and tickets from the local server.",
       confirmLabel: "Remove",
     });
     if (!ok) return;

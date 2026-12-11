@@ -31,7 +31,7 @@ import { CROWD_DEMO_CATALOG, DEMO_CATALOG } from "../src/modules/demo/catalog";
 import { TEST_PROJECT_ID, TestClock } from "./helpers";
 
 /**
- * Step 5 demo tools: the demo key works only on demo/dev/local, its users are
+ * Step 5 demo tools: the demo key works only on demo/local, its users are
  * namespaced `demo:`, the helper routes are invisible to everyone else, and a
  * reset deletes only demo rows.
  */
@@ -146,7 +146,8 @@ async function json<T>(
 }
 
 describe("Demo auth isolation (DEM-06)", () => {
-  it.each(["loadtest", "production", "", "DEMO", "demo "])(
+  // `dev` was a deployed env until 2026-12-10; it is now unknown like any other.
+  it.each(["loadtest", "production", "dev", "", "DEMO", "demo "])(
     "a demo-signed token is 401 when ENVIRONMENT=%j",
     async (environment) => {
       const res = await call(
@@ -159,19 +160,19 @@ describe("Demo auth isolation (DEM-06)", () => {
     },
   );
 
-  it("demoEnabled needs demo/dev/local and a non-empty secret", () => {
-    for (const e of ["demo", "dev", "local"]) {
+  it("demoEnabled needs demo/local and a non-empty secret", () => {
+    for (const e of ["demo", "local"]) {
       expect(demoEnabled({ ENVIRONMENT: e, DEMO_JWKS: "{}" })).toBe(true);
       expect(demoEnabled({ ENVIRONMENT: e, DEMO_JWKS: " " })).toBe(false);
       expect(demoEnabled({ ENVIRONMENT: e })).toBe(false);
     }
-    expect(demoEnabled({ ENVIRONMENT: "loadtest", DEMO_JWKS: "{}" })).toBe(
-      false,
-    );
+    for (const e of ["loadtest", "production", "dev"]) {
+      expect(demoEnabled({ ENVIRONMENT: e, DEMO_JWKS: "{}" })).toBe(false);
+    }
   });
 
-  it("accepted on demo and dev; the uid is namespaced so it can't be a real person", async () => {
-    for (const e of ["demo", "dev"]) {
+  it("accepted on demo and local; the uid is namespaced so it can't be a real person", async () => {
+    for (const e of ["demo", "local"]) {
       const me = await json(
         await call(
           e,
@@ -202,7 +203,7 @@ describe("Demo auth isolation (DEM-06)", () => {
     expect(res.status).toBe(401);
   });
 
-  it("demo routes are 404 for Firebase users (even on demo) and outside demo/dev/local", async () => {
+  it("demo routes are 404 for Firebase users (even on demo) and outside demo/local", async () => {
     const fb = await firebaseToken("fb-demo-probe");
     expect((await call("demo", "GET", "/v1/demo/queues", fb)).status).toBe(404);
     expect((await call("demo", "POST", "/v1/demo/reset", fb, {})).status).toBe(
@@ -213,7 +214,7 @@ describe("Demo auth isolation (DEM-06)", () => {
         .status,
     ).toBe(401);
     expect(
-      (await call("dev", "GET", "/v1/demo/queues", await demoToken("o")))
+      (await call("local", "GET", "/v1/demo/queues", await demoToken("o")))
         .status,
     ).toBe(200);
   });
@@ -224,10 +225,10 @@ describe("Demo seed, history and reset (DEM-01…05)", () => {
     const owner = await demoToken("owner", { registered: true });
     // A real (Firebase) phone account that signed in once.
     const phoneUser = await firebaseToken("fb-phone-owner", "+919811111111");
-    await call("dev", "GET", "/v1/me", phoneUser);
-    // A real business on dev that a reset must never touch.
+    await call("demo", "GET", "/v1/me", phoneUser);
+    // A real business on demo that a reset must never touch.
     const real = await json(
-      await call("dev", "POST", "/v1/businesses", phoneUser, {
+      await call("demo", "POST", "/v1/businesses", phoneUser, {
         name: "Real Clinic",
         category: "clinic",
         location: { lat: 32.73, lng: 74.86 },
@@ -236,9 +237,15 @@ describe("Demo seed, history and reset (DEM-01…05)", () => {
       BusinessView,
     );
     await json(
-      await call("dev", "POST", `/v1/businesses/${real.id}/queues`, phoneUser, {
-        name: "OPD",
-      }),
+      await call(
+        "demo",
+        "POST",
+        `/v1/businesses/${real.id}/queues`,
+        phoneUser,
+        {
+          name: "OPD",
+        },
+      ),
       201,
       QueueView,
     );
@@ -248,7 +255,7 @@ describe("Demo seed, history and reset (DEM-01…05)", () => {
     for (let i = 1; i <= DEMO_CATALOG.length; i++) {
       seeded.push(
         await json(
-          await call("dev", "POST", "/v1/demo/seed", owner, {
+          await call("demo", "POST", "/v1/demo/seed", owner, {
             businessIndex: i,
             ownerPhones: ["+919811111111", "+919800000000"],
           }),
@@ -282,19 +289,19 @@ describe("Demo seed, history and reset (DEM-01…05)", () => {
     }
     // idempotent
     const again = await json(
-      await call("dev", "POST", "/v1/demo/seed", owner, { businessIndex: 1 }),
+      await call("demo", "POST", "/v1/demo/seed", owner, { businessIndex: 1 }),
       200,
       DemoSeedResponse,
     );
     expect(again.created).toBe(false);
     await json(
-      await call("dev", "POST", "/v1/demo/seed", owner, { businessIndex: 99 }),
+      await call("demo", "POST", "/v1/demo/seed", owner, { businessIndex: 99 }),
       400,
       { parse: (v) => v },
     );
 
     const list = await json(
-      await call("dev", "GET", "/v1/demo/queues", owner),
+      await call("demo", "GET", "/v1/demo/queues", owner),
       200,
       DemoQueuesResponse,
     );
@@ -305,7 +312,7 @@ describe("Demo seed, history and reset (DEM-01…05)", () => {
 
     // DEM-02/03: history for business 1.
     const hist = await json(
-      await call("dev", "POST", "/v1/demo/seed/history", owner, {
+      await call("demo", "POST", "/v1/demo/seed/history", owner, {
         businessIndex: 1,
         weeks: 6,
       }),
@@ -316,7 +323,7 @@ describe("Demo seed, history and reset (DEM-01…05)", () => {
     expect(hist.payments).toBeGreaterThan(10);
     // again: replaced, not doubled
     const hist2 = await json(
-      await call("dev", "POST", "/v1/demo/seed/history", owner, {
+      await call("demo", "POST", "/v1/demo/seed/history", owner, {
         businessIndex: 1,
         weeks: 6,
       }),
@@ -341,7 +348,7 @@ describe("Demo seed, history and reset (DEM-01…05)", () => {
     // The phone owner sees it in Insights (analytics + earnings).
     const a = await json(
       await call(
-        "dev",
+        "demo",
         "GET",
         `/v1/businesses/${hist.businessId}/analytics?range=28`,
         phoneUser,
@@ -353,7 +360,7 @@ describe("Demo seed, history and reset (DEM-01…05)", () => {
     expect(a.insights.length).toBeGreaterThan(0);
     const e = await json(
       await call(
-        "dev",
+        "demo",
         "GET",
         `/v1/businesses/${hist.businessId}/earnings?range=28`,
         phoneUser,
@@ -366,7 +373,7 @@ describe("Demo seed, history and reset (DEM-01…05)", () => {
     // public stats show (first_listed_at long ago)
     const pub = await json(
       await call(
-        "dev",
+        "demo",
         "GET",
         `/v1/businesses/${hist.businessId}`,
         await firebaseToken("fb-stranger"),
@@ -380,7 +387,7 @@ describe("Demo seed, history and reset (DEM-01…05)", () => {
     expect(
       (
         await call(
-          "dev",
+          "demo",
           "POST",
           `/v1/demo/queues/${real.id}/priority-pass`,
           owner,
@@ -388,16 +395,10 @@ describe("Demo seed, history and reset (DEM-01…05)", () => {
       ).status,
     ).toBe(404);
 
-    // wipeAll is refused on dev
-    expect(
-      (await call("dev", "POST", "/v1/demo/reset", owner, { wipeAll: true }))
-        .status,
-    ).toBe(403);
-
     // DEM-05: reset (retry while outboxes drain)
     let r: DemoResetResponse | null = null;
     for (let i = 0; i < 10; i++) {
-      const res = await call("dev", "POST", "/v1/demo/reset", owner);
+      const res = await call("demo", "POST", "/v1/demo/reset", owner);
       r = DemoResetResponse.parse(await res.json());
       if (r.done) break;
     }

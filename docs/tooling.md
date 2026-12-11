@@ -30,7 +30,7 @@ Do these once. For each, the table says what to switch on, and **what I need and
 |---|---|
 | Create account | Free plan is enough for v1 |
 | What I need | Run **`npx wrangler login`** once in your own terminal (it opens a browser). Wrangler then works for me on this machine. |
-| Created by me later | Workers `qpeer-api-dev` / `qpeer-api`, D1 databases `qpeer-dev` / `qpeer-demo`, secrets via `wrangler secret put` |
+| Created by me later | Workers `qpeer-api-demo` / `qpeer-api-loadtest` / `qpeer-api-production`, D1 databases `qpeer-demo` / `qpeer-loadtest` / `qpeer-prod`, secrets via `wrangler secret put` (the earlier `dev` Worker and database were deleted on 2026-12-10) |
 
 ### 2.2 Expo (free plan)
 
@@ -58,7 +58,7 @@ Do these once. For each, the table says what to switch on, and **what I need and
 |---|---|
 | Create account | account.mapbox.com → choose **"Start without a credit card"** → verify email. You get a **trial public token** (starts with `pk.`). |
 | Limits | The trial covers mobile maps within limits that can change. Mapbox sends a console alert and an email when you hit them, and **nothing is charged without a card**. Demo use is far below them. |
-| Token scope | The default public token is enough. Optionally create a separate public token named `qpeer-dev` so it can be rotated without touching anything else. |
+| Token scope | The default public token is enough. Optionally create a separate public token named `qpeer-app` so it can be rotated without touching anything else. |
 | Download token (only if asked) | Older Android SDK versions required a **secret** token with the `DOWNLOADS:READ` scope to download the SDK during builds. The current docs don't ask for it. If an EAS build fails asking for one, create it, and I'll store it as an EAS secret. |
 | Before a real launch | Add a card to unlock the free tier (25,000 monthly active users free) and rotate the token |
 | What I need | The public token in `apps/mobile/.env.local` (gitignored) |
@@ -71,7 +71,7 @@ Do these once. For each, the table says what to switch on, and **what I need and
 |---|---|
 | Create account | Test mode works immediately. **No KYC needed for test mode.** |
 | Test API keys | Dashboard → test mode → API keys. **Key ID** (public, goes in the app config) and **Key Secret** (Worker only). |
-| Webhook | URL: `https://qpeer-api-dev.<your-subdomain>.workers.dev/v1/webhooks/razorpay`. Events: `payment.captured`, `payment.failed`, `refund.processed`. Set a **webhook secret**. |
+| Webhook | URL: `https://qpeer-api-demo.<your-subdomain>.workers.dev/v1/webhooks/razorpay`. Events: `payment.captured`, `payment.failed`, `refund.processed`. Set a **webhook secret**. |
 | Payment capture | Turn on **automatic capture** in settings |
 | Route (split payments) | Check whether it can be enabled in test mode. If not, the split lives in our ledger only (already planned). |
 | What I need | Key ID, Key Secret and Webhook Secret in `apps/api/.dev.vars` (gitignored). I copy them to the deployed Worker with `wrangler secret put`. |
@@ -96,7 +96,7 @@ That is the only required install. Android Studio is **not** needed: Expo builds
 
 | Tool | When | Install |
 |---|---|---|
-| **cloudflared** | To let Razorpay webhooks reach a Worker running **locally** (a quick tunnel, no account). The deployed `dev` Worker usually makes this unnecessary. | `winget install Cloudflare.cloudflared` |
+| **cloudflared** | To let Razorpay webhooks reach a Worker running **locally** (a quick tunnel, no account). The deployed `demo` Worker usually makes this unnecessary. | `winget install Cloudflare.cloudflared` |
 | **JDK 17** + **Maestro** | Scripted UI tests on the real phone ("tap Join, expect token"). Useful from Step 2 to re-check the demo script automatically. | `winget install EclipseAdoptium.Temurin.17.JDK`, then Maestro from its GitHub releases |
 
 ### 3.3 Project tools (installed by me, per project)
@@ -128,12 +128,12 @@ Native change (new native library, app.json, permissions)?
    └─ no  → Metro dev server on the PC → app reloads instantly on the phone
 
 Backend change?
-   └─ npm test (local Durable Objects + D1) → wrangler deploy --env dev → phone uses dev Worker
+   └─ npm test (local Durable Objects + D1) → wrangler deploy --env demo → phone uses demo Worker
 ```
 
 - **Metro** (the JavaScript dev server) runs on the PC, and the development build on the phone connects to it over Wi-Fi. Most work happens here, with no rebuilds.
 - **Development builds** are rebuilt only when native parts change. That keeps us well inside the free EAS build limit.
-- The phone talks to the **deployed `dev` Worker**, because Razorpay webhooks and the phone both need a public URL. Local `wrangler dev` is for tests and fast backend work.
+- The phone talks to the **deployed `demo` Worker**, because Razorpay webhooks and the phone both need a public URL. Local `wrangler dev` is for tests and fast backend work.
 
 ---
 
@@ -149,8 +149,8 @@ Most of these are what let me debug **by myself** instead of asking you "what do
 | **App logs** | Metro terminal output (JS logs and errors) | Me |
 | **Native crashes** | `adb logcat` filtered to the app (crashes Metro can't show) | Me |
 | **JS debugger** | React Native DevTools (press `j` in Metro, opens in Chrome) | You, when stepping through code helps |
-| **Worker logs** | `wrangler tail --env dev` (live logs from the deployed API) | Me |
-| **Database** | `wrangler d1 execute qpeer-dev --command "…"`, Drizzle Studio for browsing | Me / you |
+| **Worker logs** | `wrangler tail --env demo` (live logs from the deployed API) | Me |
+| **Database** | `wrangler d1 execute DB --env demo --remote --command "…"`, Drizzle Studio for browsing | Me / you |
 | **Payments** | Razorpay test dashboard: payments, refunds, **webhook delivery logs** | Both |
 | **Push alerts** | Expo push receipts API, Expo's push test tool | Me |
 | **Logins** | Firebase console → Authentication → Users | You |

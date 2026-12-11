@@ -38,9 +38,9 @@ import {
 
 /**
  * Demo tools (Step 5, DEM-01…06; architecture doc §19.2). Only reachable
- * through `demo/routes.ts` (demo-key callers on demo/dev/local). Every write
+ * through `demo/routes.ts` (demo-key callers on demo/local). Every write
  * is scoped by the fixed `de30000x-` ids or the `demo:` uid prefix, so a
- * reset on `dev` never touches anything a real user made.
+ * reset never touches anything a real user made.
  *
  * Per-request limits (free plan): each request runs a handful of D1
  * statements, so the scripts call seed and history once per business.

@@ -9,9 +9,9 @@ export interface Bindings {
   QUEUE: DurableObjectNamespace<QueueDO>;
   FIREBASE_PROJECT_ID: string;
   /**
-   * `local` | `dev` | `demo` | `loadtest` | `production` (wrangler.jsonc).
+   * `local` | `demo` | `loadtest` | `production` (wrangler.jsonc).
    * Every test-only feature checks an allow-list of names (dev routes:
-   * local/dev; demo key + routes: local/dev/demo; load-test key, routes and
+   * local; demo key + routes: local/demo; load-test key, routes and
    * recorded pushes: loadtest; DO test clock: local), so `production` and
    * any unknown name get none of them (test/production.test.ts).
    */
@@ -24,8 +24,8 @@ export interface Bindings {
    */
   LOADTEST_JWKS?: string;
   /**
-   * Step 5: public JWK set of the demo simulator key (secret, `demo`/`dev`).
-   * Ignored unless `ENVIRONMENT` is `demo`, `dev` or `local` (demo-auth.ts).
+   * Step 5: public JWK set of the demo simulator key (secret, `demo`).
+   * Ignored unless `ENVIRONMENT` is `demo` or `local` (demo-auth.ts).
    */
   DEMO_JWKS?: string;
   /**
