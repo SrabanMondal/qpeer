@@ -124,6 +124,20 @@ Waiting on the owner: the college timeline and grading, and whether to build any
 - Later latency win: fold `checkJoin` into `allocate`.
 
 ## Decisions
+- **Product vision (owner, 2026-12-11). The source for the coming `docs/PRODUCT.md` and the hero video.**
+  - The whole journey is automatic and **voice-first**:
+    1. The user *speaks* to the app ("find me X nearby").
+    2. The app recommends places by ratings against the wait.
+    3. It offers "walk in now" or "reserve" based on the wait.
+    4. It sets a leave-by time from the distance, with an alarm and a notification.
+    5. At the place, when the ticket goes live, the app asks for Bluetooth.
+    6. The "special box" (ESP32) in the service room detects arrival.
+    7. **Early call:** when the current service is 20% done (of the average service time), the box calls the next person, who waits about 80% near the room. This absorbs walking time and lateness.
+    8. When the next person enters, the box marks the current person served, which sends the rating notification, and calls the following person.
+  - Already built: live waits, ratings + notification, leave-home-by, remote join + payments (off in the pilot).
+  - New: voice concierge (speech in Hindi/English plus an AI model with tool use over the QPeer API; paid, so ask with costs first), recommendation ranking, alarms, the BLE box, the early call.
+  - My notes: "served" triggered by the next person entering is more robust than relying on signal loss alone (people waiting outside the door). The 20% could adapt per queue to learned lateness.
+  - Open owner questions: the name for the doc and video (QPeer vs WaitMap); whether the hero video shows today's app or the vision (honesty about unbuilt features).
 - Owner agreed 2026-10-16: offline degrades, never blocks (B13); queue state decides "open", hours inform (B16); auto-close 30 min after the last hours range with Keep open (B20); device hash per walk-in (C2); signed offline ticket (C3); per-queue ticket validity with carry-over (C4). Architecture §23.
 - Owner decided 2026-10-18: missed-turn rules A + R1–R4, Priority Pass + upgrade + C1–C6, ratings RT1/RT2, Skip uses the rejoin delay, R2 check code. 2026-10-30: when no regular waits, the priority head is called at once.
 - Owner decided 2026-11-14: businesses created before Step 7 (dev/demo) stay unverified, no migration; the database starts clean at the real release (VER-07).
