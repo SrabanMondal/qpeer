@@ -134,7 +134,11 @@ Waiting on the owner: the college timeline and grading, and whether to build any
     6. The "special box" (ESP32) in the service room detects arrival.
     7. **Early call:** when the current service is 20% done (of the average service time), the box calls the next person, who waits about 80% near the room. This absorbs walking time and lateness.
     8. When the next person enters, the box marks the current person served, which sends the rating notification, and calls the following person.
-  - Already built: live waits, ratings + notification, leave-home-by, remote join + payments (off in the pilot).
+  - Already built: live waits, ratings (an on-screen ask and a 3-day card), remote join + payments (off in the pilot).
+  - Corrected 2026-12-11 by the PRODUCT.md audit:
+    - There is **no rating push** (no `AlertKind` for it).
+    - `leaveHomeBy()` exists in `packages/shared/src/eta.ts` but is **unused** (QUE-15 unticked); the app shows only "Free until" and a head-back alert.
+    - **In the pilot a free join needs the GPS check (150 m), so "join from home" = the paid reservation, which is off.**
   - New: voice concierge (speech in Hindi/English plus an AI model with tool use over the QPeer API; paid, so ask with costs first), recommendation ranking, alarms, the BLE box, the early call.
   - My notes: "served" triggered by the next person entering is more robust than relying on signal loss alone (people waiting outside the door). The 20% could adapt per queue to learned lateness.
   - Owner answered 2026-12-11:
