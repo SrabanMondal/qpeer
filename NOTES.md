@@ -137,7 +137,9 @@ Waiting on the owner: the college timeline and grading, and whether to build any
   - Already built: live waits, ratings + notification, leave-home-by, remote join + payments (off in the pilot).
   - New: voice concierge (speech in Hindi/English plus an AI model with tool use over the QPeer API; paid, so ask with costs first), recommendation ranking, alarms, the BLE box, the early call.
   - My notes: "served" triggered by the next person entering is more robust than relying on signal loss alone (people waiting outside the door). The 20% could adapt per queue to learned lateness.
-  - Open owner questions: the name for the doc and video (QPeer vs WaitMap); whether the hero video shows today's app or the vision (honesty about unbuilt features).
+  - Owner answered 2026-12-11:
+    - The name stays **QPeer** for now.
+    - The hero video shows one full user flow: first what already works (real screens), then a clearly labelled "Coming next" part (the vision).
 - Owner agreed 2026-10-16: offline degrades, never blocks (B13); queue state decides "open", hours inform (B16); auto-close 30 min after the last hours range with Keep open (B20); device hash per walk-in (C2); signed offline ticket (C3); per-queue ticket validity with carry-over (C4). Architecture §23.
 - Owner decided 2026-10-18: missed-turn rules A + R1–R4, Priority Pass + upgrade + C1–C6, ratings RT1/RT2, Skip uses the rejoin delay, R2 check code. 2026-10-30: when no regular waits, the priority head is called at once.
 - Owner decided 2026-11-14: businesses created before Step 7 (dev/demo) stay unverified, no migration; the database starts clean at the real release (VER-07).
