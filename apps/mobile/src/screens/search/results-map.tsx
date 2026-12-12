@@ -13,7 +13,7 @@ import {
   Logger,
   MapView,
   ShapeSource,
-  StyleURL,
+  StyleImport,
   SymbolLayer,
 } from "@rnmapbox/maps";
 import {
@@ -40,6 +40,8 @@ import {
 const FONT = ["Open Sans Bold", "Arial Unicode MS Bold"];
 /** Points stop clustering above this zoom (street level). */
 const CLUSTER_MAX_ZOOM = 14;
+
+const STANDARD_STYLE = "mapbox://styles/mapbox/standard";
 /**
  * Room around the places when the map fits them: top, right, bottom, left.
  * Pins stand above their point (about 40 dp tall) and spread half their
@@ -210,7 +212,11 @@ export function ResultsMap({
   return (
     <MapView
       style={styles.fill}
-      styleURL={dark ? StyleURL.Dark : StyleURL.Light}
+      // Mapbox Standard (owner, 2026-12-12): a real-looking map like Google
+      // Maps instead of the grey Light/Dark data styles. Day or night follows
+      // the app theme; other places' POI labels are hidden so QPeer's pins
+      // stay the focus.
+      styleURL={STANDARD_STYLE}
       scaleBarEnabled={false}
       compassEnabled={false}
       logoPosition={{ bottom: 8, left: 8 }}
@@ -242,6 +248,15 @@ export function ResultsMap({
               }
             : undefined
         }
+      />
+      <StyleImport
+        id="basemap"
+        existing
+        config={{
+          lightPreset: dark ? "night" : "day",
+          showPointOfInterestLabels: false,
+          show3dObjects: false,
+        }}
       />
       {me ? (
         <ShapeSource id="me" shape={me}>
