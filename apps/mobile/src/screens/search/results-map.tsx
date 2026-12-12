@@ -81,6 +81,8 @@ const DOT_RADIUS = 4;
 const DOT_RING = 2;
 /** Half the box searched for a dot, so a dot is a 44 dp target. */
 const DOT_REACH = MAP_MIN_TAP / 2 - (DOT_RADIUS + DOT_RING);
+/** A tap this close to a dot means that dot's place, even over a pill. */
+const DOT_TIGHT = 10;
 
 /**
  * Wait pills (bug 2): close pills no longer cover each other. Mapbox hides
@@ -294,7 +296,7 @@ export function ResultsMap({
     const view = mapView.current;
     if (view) {
       try {
-        const [exact, nearPills, nearDots] = await Promise.all([
+        const [exact, nearPills, nearDots, tightDots] = await Promise.all([
           view.queryRenderedFeaturesAtPoint(
             [x, y],
             [],
@@ -310,11 +312,17 @@ export function ResultsMap({
             [],
             [LAYER.dots],
           ),
+          view.queryRenderedFeaturesInRect(
+            tapRect(x, y, DOT_TIGHT, DOT_TIGHT),
+            [],
+            [LAYER.dots],
+          ),
         ]);
         tap = pickMapTap({
           exact: exact?.features ?? [],
           nearPills: nearPills?.features ?? [],
           nearDots: nearDots?.features ?? [],
+          tightDots: tightDots?.features ?? [],
         });
       } catch {
         // A failed query counts as a tap on the empty map.

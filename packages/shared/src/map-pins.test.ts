@@ -110,6 +110,18 @@ describe("pickMapTap", () => {
     ).toEqual({ kind: "place", id: "c" });
   });
 
+  it("a tap right on a hidden place's dot beats the neighbour's pill", () => {
+    // Phone check 2026-12-12: the dot sat inside a neighbour's pill box.
+    expect(
+      pickMapTap({
+        exact: [pill("a")],
+        nearPills: [pill("a")],
+        nearDots: [pill("a"), pill("c")],
+        tightDots: [pill("c")],
+      }),
+    ).toEqual({ kind: "place", id: "c" });
+  });
+
   it("ignores features without a place id", () => {
     expect(
       pickMapTap({

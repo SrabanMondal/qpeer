@@ -104,6 +104,10 @@ export function ResultRow({
       </Pressable>
       {canJoin(place) ? (
         <Button
+          // A fresh button per look: on Android (new architecture) the
+          // reused one drew the ink fill over a blank label (phone check,
+          // 2026-12-12, even with the label keyed by colour).
+          key={selected ? "join-ink" : "join-outlined"}
           title="Join"
           variant={selected ? "ink" : "outlined"}
           disabled={joinOff}

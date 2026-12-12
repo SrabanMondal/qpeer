@@ -68,6 +68,13 @@ export function pickMapTap<F extends TapFeature>(hits: {
   exact: readonly F[];
   nearPills: readonly F[];
   nearDots: readonly F[];
+  /**
+   * Dots right under the finger (a small box). A hidden place's dot often
+   * sits inside a neighbour's pill box; a tap on the dot means that place,
+   * so these beat a pill hit (phone check, 2026-12-12). Optional for callers
+   * that do not query it.
+   */
+  tightDots?: readonly F[];
 }): MapTap<F> | null {
   const isCluster = (f: F) => Boolean(f.properties?.cluster);
   const isSelected = (f: F) => f.properties?.selected === true;
@@ -80,6 +87,8 @@ export function pickMapTap<F extends TapFeature>(hits: {
   if (selected) return place(selected);
   const cluster = hits.exact.find(isCluster);
   if (cluster) return { kind: "cluster", feature: cluster };
+  const dot = place((hits.tightDots ?? []).find((f) => !isCluster(f)));
+  if (dot) return dot;
   const pill = place(hits.exact.find((f) => !isCluster(f)));
   if (pill) return pill;
 
