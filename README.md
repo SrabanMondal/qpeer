@@ -4,6 +4,14 @@ Qpeer is a live queue map and queue marketplace. Customers find a business on a 
 
 Version 1 is a working demo for Android, with Razorpay in test mode. The demo city is Jammu.
 
+**See how it works → [docs/APP_TOUR.md](docs/APP_TOUR.md)**
+
+<p>
+  <img src="docs/screens/02-map.webp" width="240" alt="Map with live waits">
+  <img src="docs/screens/05-live-ticket.webp" width="240" alt="Live ticket">
+  <img src="docs/screens/14-console.webp" width="240" alt="Staff console">
+</p>
+
 ## Contents
 
 - [Stack](#stack)
