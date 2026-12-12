@@ -203,6 +203,9 @@ export function ResultsMap({
       iconAnchor: "bottom" as const,
       iconAllowOverlap: true,
       iconIgnorePlacement: true,
+      // Mapbox Standard lights every layer by its light preset; at night that
+      // dims our pills, clusters and dot. Emissive 1 keeps them at full colour.
+      iconEmissiveStrength: 1,
       // The selected pill is drawn on top of its neighbours.
       symbolSortKey: ["case", ["get", "selected"], 1, 0] as const,
     }),
@@ -266,6 +269,7 @@ export function ResultsMap({
               circleColor: theme.you,
               circleOpacity: 0.22,
               circleRadius: 16,
+              circleEmissiveStrength: 1,
             }}
           />
           <CircleLayer
@@ -275,6 +279,7 @@ export function ResultsMap({
               circleRadius: 8,
               circleStrokeColor: theme.surface,
               circleStrokeWidth: 3,
+              circleEmissiveStrength: 1,
             }}
           />
         </ShapeSource>
@@ -327,6 +332,7 @@ export function ResultsMap({
             circleRadius: ["step", ["get", "point_count"], 18, 10, 22, 50, 28],
             circleStrokeColor: theme.surface,
             circleStrokeWidth: 2,
+            circleEmissiveStrength: 1,
           }}
         />
         <SymbolLayer
@@ -337,6 +343,7 @@ export function ResultsMap({
             textFont: FONT,
             textSize: 14,
             textColor: theme.onAction,
+            textEmissiveStrength: 1,
             textAllowOverlap: true,
             textIgnorePlacement: true,
           }}
