@@ -164,10 +164,21 @@ export function Button({
       {loading ? (
         <ActivityIndicator size="small" color={content} />
       ) : icon ? (
-        <Icon name={icon} size={ICON[size]} colorValue={content} />
+        <Icon
+          key={content}
+          name={icon}
+          size={ICON[size]}
+          colorValue={content}
+        />
       ) : null}
       <View style={styles.labelWrap}>
+        {/* Keyed by colour: on Android (new architecture) a mounted label
+            kept its old colour when only the colour changed, so a row's Join
+            going outlined → ink drew `onSurface` text on the `action` fill,
+            the same colour in both themes (a blank pill). A new label is
+            drawn in the new colour. */}
         <Text
+          key={content}
           style={[
             LABEL[size],
             styles.label,

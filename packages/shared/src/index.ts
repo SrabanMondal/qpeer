@@ -10,6 +10,7 @@ export * from "./hours";
 export * from "./insights";
 export * from "./live-text";
 export * from "./map";
+export * from "./map-pins";
 export * from "./map-view";
 export * from "./payments";
 export * from "./pilot";
