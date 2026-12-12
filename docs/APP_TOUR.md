@@ -37,16 +37,21 @@ These screenshots come from the demo build on an Android phone, using the demo s
 <td valign="top"><img src="screens/13-queue-qr.webp" width="260" alt="Queue QR code"><br><b>5.</b> Each queue has a QR code to print or share, and customers scan it to join.</td>
 <td valign="top"><img src="screens/14-console.webp" width="260" alt="Staff console"><br><b>6.</b> The console shows who is with you now and who is next, and one big button calls the next person.</td>
 </tr>
+<tr>
+<td valign="top"><img src="screens/15-insights.webp" width="260" alt="Insights"><br><b>7.</b> Insights show how many people you served, the average wait and how often the wait estimate was right, compared with the weeks before.</td>
+<td></td>
+<td></td>
+</tr>
 </table>
 
 ## Crowd counter
 
-<img src="screens/15-crowd-dashboard.webp" width="800" alt="Crowd counter dashboard">
+<img src="screens/16-crowd-dashboard.webp" width="800" alt="Crowd counter dashboard">
 
 The demo crowd counter counts people in four stock video clips on a laptop and sends only the counts to QPeer, which turns them into the waits and Quiet, Busy or Packed tags shown in the app.
 
 ## Admin
 
-<img src="screens/16-admin.webp" width="800" alt="Admin review page">
+<img src="screens/17-admin.webp" width="800" alt="Admin review page">
 
 The admin page lists new businesses to approve or reject, and shows what an approved business changed since approval, with its old and new map pin side by side.
