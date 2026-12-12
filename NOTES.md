@@ -28,6 +28,16 @@ Current task: pilot live; pilot polish **done** 2026-12-08/09.
   - Queues close by cron around 23:30. Re-run `npm run demo:crowd-seed -- --env demo` before a demo: it reopens them and issues new tokens.
   - **Production lacks 0013.** Main's map query joins `crowd_readings`, so apply 0013 before ANY production Worker deploy (owner's OK). The production Worker is still on the pre-crowd code.
   - Known: `detector.py` has a duplicate `touches_inner_border` (left as benched). The bus-stand mask also hides people standing in front of the cardboard figure.
+- **2026-12-12: app tour and map (pushed).**
+  - `docs/APP_TOUR.md` + `docs/screens/` (17 shots, light/dark chosen per screen; raws in `.orch/screens/raw/`). README teaser. `docs/PRODUCT.md` + `docs/archive/INVENTORY.md`; the archive move of 7 superseded docs is waiting on the owner.
+  - Map is now Mapbox **Standard** (`StyleImport` lightPreset day/night, POI labels hidden, `*EmissiveStrength: 1` on our layers).
+  - Map polish:
+    - pills collide by `pillSortKey`, and hidden places keep a dot;
+    - taps go through rendered-feature queries (`pickMapTap` in shared);
+    - the selected Join remounts;
+    - the logo is inset.
+  - Phone-verified on **demo** via OTA. **Not yet on production.**
+  - Known: the Insights "people per day" chart shows "…" instead of dates. Demo data: the phone account is staff on "Residency Road Eye Care", plus the deactivated "Sunrise Family Clinic".
 Next step: owner's call. Open items below; Step 7 (verification/payouts) per Plan.
 
 What the polish branch contained:
