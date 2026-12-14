@@ -233,6 +233,10 @@ export function usePushSetup() {
   useEffect(() => {
     const sub = Notifications.addNotificationReceivedListener((n) => {
       const content = n.request.content;
+      // Bluetooth gate wake messages (ble_start / ble_stop) are silent data
+      // pushes for the check-in service, never a banner.
+      const raw = content.data?.kind;
+      if (raw === "ble_start" || raw === "ble_stop") return;
       const tokenId = tokenIdOf(content.data);
       void queryClient.invalidateQueries({ queryKey: ["token"] });
       void queryClient.invalidateQueries({ queryKey: ["tokens"] });
