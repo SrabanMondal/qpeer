@@ -1,0 +1,13 @@
+{
+  "_note": "Bluetooth gate thresholds (dBm, seconds). Pick enterDbm/exitDbm in the room with: uv run python -m ble_gate calibrate",
+  "enterDbm": -65,
+  "exitDbm": -80,
+  "enterHoldS": 2,
+  "leaveS": 30,
+  "demoLeaveS": 10,
+  "demoMode": true,
+  "emaTauS": 3,
+  "unseenGapS": 3,
+  "resetGapS": 10,
+  "scanningMode": "passive"
+}

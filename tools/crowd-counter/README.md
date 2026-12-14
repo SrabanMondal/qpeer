@@ -49,6 +49,14 @@ Each tile shows the business name, the live count, the chip with QPeer's answer 
 when the count was last sent ("sent to QPeer · 3 s ago"). Without `.env.demo` the dashboard still
 counts, but it sends nothing and shows no chip.
 
+## Bluetooth gate (/counter)
+
+The same app also runs the Bluetooth gate (stage 1 demo) at http://localhost:8000/counter when
+`.env.ble` exists (written by `npm run demo:ble-seed`) or with `--ble`; `--no-tiles` runs the
+gate alone and `--ble-simulate` plays a scripted demo without the radio. Code: `ble_gate/`;
+thresholds: `ble.json`; tests: `uv run pytest`. Setup, the nRF Connect steps and the demo
+script: [BLE_DEMO.md](BLE_DEMO.md).
+
 ## Use a phone camera (IP Webcam)
 
 1. Install **IP Webcam** (Android) on the phone and tap **Start server**. It shows an address

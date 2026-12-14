@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -42,20 +42,28 @@ class SourceBody(BaseModel):
     url: str | None = None
 
 
-def create_app(cfg: Config, detector_threads=2) -> FastAPI:
+def create_app(cfg: Config | None, detector_threads=2, gate=None, gate_start=None) -> FastAPI:
+    """cfg None: no crowd tiles (gate only). gate: the Bluetooth gate for /counter, or None."""
     workers: list[TileWorker] = []
     cpu = CpuMeter()
 
     @asynccontextmanager
     async def lifespan(_app):
-        detector = SharedDetector(cfg.model, threads=detector_threads)
-        for i, t in enumerate(cfg.tiles, start=1):
-            w = TileWorker(i, t, detector, cfg.api_url, cfg.tokens.get(t.token_env))
-            workers.append(w)
-            w.start()
+        if cfg is not None:
+            detector = SharedDetector(cfg.model, threads=detector_threads)
+            for i, t in enumerate(cfg.tiles, start=1):
+                w = TileWorker(i, t, detector, cfg.api_url, cfg.tokens.get(t.token_env))
+                workers.append(w)
+                w.start()
+        if gate is not None:
+            gate.start()
+            if gate_start:
+                gate_start()
         yield
         for w in workers:
             w.stop.set()
+        if gate is not None:
+            gate.stop.set()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -67,7 +75,29 @@ def create_app(cfg: Config, detector_threads=2) -> FastAPI:
 
     @app.get("/")
     def index():
+        if cfg is None and gate is not None:
+            return RedirectResponse("/counter")
         return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
+
+    # Bluetooth gate (stage 1 demo): its own page, so the 2x2 crowd grid stays as it is
+    # and the counter view can go on a second screen at the room's door.
+    @app.get("/counter")
+    def counter():
+        if gate is None:
+            raise HTTPException(404, "The Bluetooth gate is off: start with --ble (or create .env.ble)")
+        return FileResponse(STATIC / "counter.html", headers={"Cache-Control": "no-store"})
+
+    @app.get("/counter/events")
+    async def counter_events(request: Request):
+        if gate is None:
+            raise HTTPException(404, "The Bluetooth gate is off")
+
+        async def gen():
+            while not await request.is_disconnected():
+                yield f"data: {json.dumps(gate.state())}\n\n"
+                await asyncio.sleep(0.5)
+
+        return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
 
     @app.get("/stream/{n}")
     async def stream(n: int, request: Request):
@@ -103,7 +133,8 @@ def create_app(cfg: Config, detector_threads=2) -> FastAPI:
             while not await request.is_disconnected():
                 payload = {
                     "tiles": [w.state() for w in workers],
-                    "api": urlparse(cfg.api_url).netloc if cfg.api_url else None,
+                    "api": urlparse(cfg.api_url).netloc if cfg and cfg.api_url else None,
+                    "counter": gate is not None,
                     "cpu": cpu.read(),
                     "serverTime": int(time.time() * 1000),
                 }
