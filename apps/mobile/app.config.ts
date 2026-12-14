@@ -133,6 +133,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       },
     ],
     "expo-dev-client",
+    // Bluetooth gate stage 2: our own beacon module (modules/qpeer-beacon).
+    // Adds the Bluetooth advertise permissions and the connectedDevice
+    // foreground service. Native config: needs a rebuild.
+    "./modules/qpeer-beacon/app.plugin.js",
     // Mukta, the one face (design guide §2): only the weights in use. On
     // Android the file name is the family name (`Mukta_400Regular`, …), the
     // same keys `useFonts` uses in the root layout.
