@@ -321,6 +321,12 @@ export default function ProfileTab() {
             subtitle="Mapbox test map on Jammu"
             onPress={() => router.push("/map-check")}
           />
+          <ListItem
+            icon="bluetooth"
+            title="Beacon test"
+            subtitle="Advertise a test id from the beacon module"
+            onPress={() => router.push("/beacon-test" as Href)}
+          />
           <DemoMapTools />
         </PlainSection>
       ) : null}
