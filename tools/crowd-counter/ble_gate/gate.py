@@ -17,6 +17,7 @@ import time
 import urllib.error
 import urllib.request
 
+from .beacon import display_id
 from .config import BleSettings
 from .smoothing import BeaconTracker
 
@@ -165,9 +166,11 @@ class Gate:
         t = self.clock()
         g = self.s.gate
         with self.lock:
+            # Rotating ids are shortened for the page (display_id); the full id
+            # is only ever posted to QPeer.
             beacons = [
                 {
-                    "beaconId": bid,
+                    "beaconId": display_id(bid),
                     "rssi": None if tr.smoothed is None else round(tr.smoothed, 1),
                     "state": tr.display(t),
                     "seenAgoS": None if tr.last_seen is None else round(t - tr.last_seen, 1),
@@ -176,7 +179,7 @@ class Gate:
             ]
             return {
                 "beacons": beacons,
-                "events": list(reversed(self.events)),
+                "events": [{**e, "beaconId": display_id(e["beaconId"])} for e in reversed(self.events)],
                 "room": self.room,
                 "roomAt": self.room_at,
                 "scanner": dict(self.scanner),
