@@ -1,5 +1,7 @@
 import {
   DEMO_BUSINESS_SHARE_PCT,
+  type DemoBleSeedBody,
+  type DemoBleSeedResponse,
   type DemoCrowdSeedBody,
   type DemoCrowdSeedResponse,
   type DemoHistoryBody,
@@ -16,14 +18,22 @@ import { and, eq, inArray, like } from "drizzle-orm";
 import type { Db } from "../../db/client";
 import { businesses, businessMembers, queues, users } from "../../db/schema";
 import type { Bindings } from "../../env";
-import { notFound } from "../../lib/errors";
+import { AppError, notFound } from "../../lib/errors";
 import { geohash } from "../../lib/geo";
 import { DAY_MS } from "../../lib/time";
 import { DEMO_UID_PREFIX } from "../../middleware/demo-auth";
+import {
+  bindBeacon,
+  bindingsOf,
+  createReceiver,
+  revokeQueueReceivers,
+} from "../ble/service";
 import { initQueueDO } from "../business/service";
 import { createCounter, revokeAllCounters } from "../crowd/service";
-import { queueStub } from "../queue/do-client";
+import { queueStub, unwrap } from "../queue/do-client";
 import {
+  BLE_DEMO,
+  BLE_DEMO_INDEX,
   CROWD_DEMO_BASE,
   CROWD_DEMO_CATALOG,
   CROWD_DEMO_HOURS,
@@ -317,6 +327,157 @@ export async function seedCrowdDemo(
   };
 }
 
+/**
+ * Bluetooth gate demo (stage 1, 2026-12-14): "Demo · Eye Clinic Room 1",
+ * approved and open, `autoNext` on, about 3 min a person.
+ * - `reset` (default): the queue closes and opens again (a new session:
+ *   numbers restart at 1), 4 staff-added tickets with readable names, the
+ *   first one is called, the room's older receivers are revoked and a new
+ *   one is made (its token in the answer, once), and `QPDEMO01` →
+ *   #1, `QPDEMO02` → #2 unless `bind` says otherwise.
+ * - `bind` without `reset`: only the bindings change (one phone playing
+ *   "current person" and then "next person").
+ */
+export async function seedBleDemo(
+  { db, env, now }: DemoCtx,
+  callerId: string,
+  body: DemoBleSeedBody,
+): Promise<DemoBleSeedResponse> {
+  const s = BLE_DEMO;
+  const id = demoBusinessId(BLE_DEMO_INDEX);
+  const qid = demoQueueId(BLE_DEMO_INDEX, 1);
+  const at = new Date(now);
+  const place = {
+    name: s.name,
+    category: s.category,
+    address: `${s.area}, Jammu`,
+    lat: s.lat,
+    lng: s.lng,
+    geohash: geohash({ lat: s.lat, lng: s.lng }),
+    hoursJson: CROWD_DEMO_HOURS,
+    status: "active" as const,
+    verification: "verified" as const,
+  };
+  await db
+    .insert(businesses)
+    .values({
+      id,
+      ownerUserId: callerId,
+      ...place,
+      phone: null,
+      verifiedAt: at,
+      verifiedBy: "demo-seed",
+      publicStats: true,
+      firstListedAt: new Date(now - 60 * DAY_MS),
+      createdAt: at,
+      updatedAt: at,
+    })
+    .onConflictDoUpdate({
+      target: businesses.id,
+      set: { ...place, updatedAt: at },
+    });
+  await db
+    .insert(businessMembers)
+    .values({
+      businessId: id,
+      userId: callerId,
+      role: "owner",
+      createdAt: at,
+      updatedAt: at,
+    })
+    .onConflictDoNothing();
+  const settings = QueueSettings.parse({
+    serviceMinutesHint: s.serviceMin,
+    autoNext: true,
+  });
+  await db
+    .insert(queues)
+    .values({
+      id: qid,
+      businessId: id,
+      name: s.queue,
+      status: "active",
+      settingsJson: settings,
+      settingsVersion: 1,
+      createdAt: at,
+      updatedAt: at,
+    })
+    .onConflictDoNothing();
+  let row = await db.select().from(queues).where(eq(queues.id, qid)).get();
+  if (!row) throw notFound();
+  if (
+    row.name !== s.queue ||
+    row.status !== "active" ||
+    JSON.stringify(QueueSettings.parse(row.settingsJson)) !==
+      JSON.stringify(settings)
+  ) {
+    const updated = await db
+      .update(queues)
+      .set({
+        name: s.queue,
+        status: "active",
+        settingsJson: settings,
+        settingsVersion: row.settingsVersion + 1,
+        updatedAt: at,
+      })
+      .where(eq(queues.id, qid))
+      .returning();
+    row = updated[0] ?? row;
+  }
+  await initQueueDO(db, env, row);
+  const stub = queueStub(env, qid);
+
+  let token: string | null = null;
+  if (body.reset) {
+    // A new session: the old tickets end, numbers restart at 1.
+    await stub.close();
+    unwrap(await stub.open());
+    for (const name of s.people) unwrap(await stub.addPerson(name));
+    unwrap(await stub.next(1));
+    await revokeQueueReceivers(env.DB, qid, now);
+    token = (
+      await createReceiver(
+        env.DB,
+        id,
+        { queueId: qid, label: s.receiverLabel },
+        now,
+      )
+    ).token;
+  }
+
+  const con = await stub.getState();
+  const tickets = [...con.serving, ...con.grace, ...con.waiting];
+  const binds =
+    body.bind.length > 0 ? body.bind : body.reset ? [...s.beacons] : [];
+  for (const b of binds) {
+    const t = tickets.find((x) => x.series === "R" && x.number === b.number);
+    if (!t) {
+      throw new AppError(404, "not_found", `No active ticket #${b.number}`);
+    }
+    await bindBeacon(env.DB, b.beaconId, t.id, now);
+  }
+  const [{ names }, bound] = await Promise.all([
+    stub.consoleOwners(),
+    bindingsOf(
+      env.DB,
+      tickets.map((t) => t.id),
+      now,
+    ),
+  ]);
+  return {
+    businessId: id,
+    businessName: s.name,
+    queueId: qid,
+    token,
+    tickets: tickets.map((t) => ({
+      label: t.label,
+      name: names[t.id] ?? null,
+      state: t.state,
+      beaconIds: bound.get(t.id) ?? [],
+    })),
+  };
+}
+
 /** GET /v1/demo/queues: the seeded active queues, in catalogue order. */
 export async function listDemoQueues(db: Db): Promise<DemoQueue[]> {
   const rows = await db
@@ -589,6 +750,16 @@ function scopedDeletes(d1: D1Database): [string, D1PreparedStatement][] {
     // Crowd counter demo (2026-12-09).
     biz("crowd_readings"),
     biz("crowd_counters"),
+    // Bluetooth gate demo (2026-12-14): bindings go with their tickets.
+    biz("ble_receivers"),
+    [
+      "ble_bindings",
+      d1
+        .prepare(
+          "DELETE FROM ble_bindings WHERE token_id IN (SELECT id FROM tokens WHERE business_id LIKE ?)",
+        )
+        .bind(BIZ_LIKE),
+    ],
     [
       "push_tickets",
       d1
@@ -627,6 +798,8 @@ const WIPE_ALL_TABLES = [
   "business_notes",
   "crowd_readings",
   "crowd_counters",
+  "ble_bindings",
+  "ble_receivers",
   "tokens",
   "business_members",
   "queues",
