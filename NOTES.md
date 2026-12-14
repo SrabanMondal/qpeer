@@ -38,7 +38,22 @@ Current task: pilot live; pilot polish **done** 2026-12-08/09.
     - the logo is inset.
   - Phone-verified on **demo** via OTA. **Not yet on production.**
   - Known: the Insights "people per day" chart shows "…" instead of dates. Demo data: the phone account is staff on "Residency Road Eye Care", plus the deactivated "Sunrise Family Clinic".
-Next step: owner's call. Open items below; Step 7 (verification/payouts) per Plan.
+- **2026-12-14: Bluetooth gate stage 1 is live on demo and owner-verified with a real phone.** nRF Connect advertises `QPDEMO01`; the laptop (`bleak`) is the receiver; `/counter` page.
+  - Arrived → walked away → #1 served, #2 auto-called.
+  - Migration 0015 is applied on demo only.
+  - Seed: `node scripts/demo/ble-seed.ts --env demo` (PowerShell: call node directly; npm drops `--`). Guide: `tools/crowd-counter/BLE_DEMO.md`.
+  - nRF settings that worked:
+    - service data on UUID `fd32458a-…5d47`, data `515044454D4F3031`;
+    - not connectable;
+    - interval 160 (100 ms);
+    - Tx power 1 (my advice; the owner's phone showed -7 by default).
+- **Stage 2, in progress (owner chose option A: our own Kotlin Expo module; a new APK is fine and shared as a download link).**
+  - 4 slices, run in order:
+    1. server: rotating IDs + FCM `ble_start`/`ble_stop` (brief `.orch/briefs/ble-stage2-slice1-server.md`);
+    2. native sender module (foreground service);
+    3. app integration (triggers, permissions, FCM background wake, QR fallback);
+    4. version 1.0.1 demo APK + full phone test.
+Next step: finish stage 2 slice by slice; other open items below; Step 7 (verification/payouts) per Plan.
 
 What the polish branch contained:
 1. Business screen: one status block (`apps/mobile/src/screens/verification-status.tsx` `BusinessStatus`) instead of "Waiting for approval" + amber "Not listed yet" (said twice). JS-only.
