@@ -1,0 +1,185 @@
+"""Bluetooth gate smoothing, hysteresis and beacon parsing (no radio).
+
+The RSSI sequences below are recorded shapes of a phone near a laptop: one sample about
+every 0.3 s (some gaps, as real advertising has), in dBm.
+"""
+
+import re
+from pathlib import Path
+
+import pytest
+
+from ble_gate import config
+from ble_gate.beacon import QPEER_SERVICE_UUID, beacon_id
+from ble_gate.gate import Gate
+from ble_gate.smoothing import BeaconTracker, GateConfig, run_sequence
+
+CFG = GateConfig(leave_s=10.0)  # demo mode
+REPO = Path(__file__).resolve().parents[3]
+
+
+def seq(start, end, pattern, step=0.3):
+    """Samples from start to end (s), cycling through the RSSI pattern."""
+    out, t, i = [], start, 0
+    while t < end - 1e-9:
+        out.append((round(t, 3), pattern[i % len(pattern)]))
+        t += step
+        i += 1
+    return out
+
+
+FAR = [-88, -91, -86, -90, -93, -87]
+NEAR = [-56, -61, -54, -58, -63, -55, -59]
+DOOR = [-70, -74, -68, -77, -72, -71]  # in between: hysteresis band
+SPIKE = [-90, -89, -52, -91, -90, -88]  # one reflection spike while far
+
+
+def kinds(events):
+    return [k for _, k in events]
+
+
+def test_walk_up_stay_walk_away_gives_arrived_then_left():
+    samples = seq(0, 5, FAR) + seq(5, 25, NEAR)  # then nothing heard: walked away
+    events = run_sequence(CFG, samples, end_t=45)
+    assert kinds(events) == ["arrived", "left"]
+    arrived_t, left_t = events[0][0], events[1][0]
+    # From -89 the 3 s average needs ~4.5 s to pass -65, then 2 s more.
+    assert 10.0 <= arrived_t <= 12.5
+    # Unseen from ~24.9 s for 10 s.
+    assert 34.5 <= left_t <= 36.0
+
+
+def test_a_single_spike_never_arrives():
+    events = run_sequence(CFG, seq(0, 30, SPIKE), end_t=30)
+    assert events == []
+
+
+def test_standing_at_the_door_between_thresholds_does_not_flap():
+    samples = seq(0, 10, NEAR) + seq(10, 60, DOOR)
+    events = run_sequence(CFG, samples, end_t=60)
+    assert kinds(events) == ["arrived"]  # -70 is above exit (-80): still near
+
+
+def test_signal_below_exit_for_leave_s_leaves_even_while_heard():
+    samples = seq(0, 10, NEAR) + seq(10, 40, FAR)
+    events = run_sequence(CFG, samples, end_t=40)
+    assert kinds(events) == ["arrived", "left"]
+    # Smoothed falls below -80 a few seconds after 10 s; left 10 s after that.
+    assert 20.0 <= events[1][0] <= 26.0
+
+
+def test_short_dropouts_do_not_leave():
+    # 4 s gaps (unseen) shorter than leave_s between bursts near the counter.
+    samples = []
+    for k in range(6):
+        samples += seq(k * 7, k * 7 + 3, NEAR)
+    events = run_sequence(CFG, samples, end_t=44)
+    assert kinds(events) == ["arrived"]
+
+
+def test_arrive_needs_two_seconds_above_enter():
+    # 1.5 s above -65, then back to far: no arrival.
+    samples = seq(0, 4, FAR) + seq(4, 5.5, [-50]) + seq(5.5, 15, FAR)
+    assert run_sequence(GateConfig(leave_s=10, ema_tau_s=0.01), samples, end_t=15) == []
+    samples = seq(0, 4, FAR) + seq(4, 7, [-50]) + seq(7, 30, FAR)
+    events = run_sequence(GateConfig(leave_s=10, ema_tau_s=0.01), samples, end_t=30)
+    assert kinds(events) == ["arrived", "left"]
+
+
+def test_production_leave_is_30_s():
+    samples = seq(0, 10, NEAR)
+    events = run_sequence(GateConfig(), samples, end_t=50)
+    assert kinds(events) == ["arrived", "left"]
+    assert 39.5 <= events[1][0] <= 41.0
+
+
+def test_come_back_after_leaving_arrives_again():
+    samples = seq(0, 8, NEAR) + seq(30, 40, NEAR)
+    events = run_sequence(CFG, samples, end_t=55)
+    assert kinds(events) == ["arrived", "left", "arrived", "left"]
+
+
+def test_ema_does_not_depend_on_the_sample_rate():
+    a, b = BeaconTracker(CFG), BeaconTracker(CFG)
+    a.feed(-90, 0.0)
+    b.feed(-90, 0.0)
+    for i in range(1, 31):  # 10 samples a second
+        a.feed(-60, i * 0.1)
+    for i in range(1, 4):  # 1 sample a second
+        b.feed(-60, float(i))
+    assert a.smoothed == pytest.approx(b.smoothed, abs=1.0)
+
+
+def test_display_states():
+    tr = BeaconTracker(CFG)
+    assert tr.display(0) == "gone"
+    tr.feed(-90, 0)
+    assert tr.display(0.5) == "far"
+    for i in range(1, 31):
+        tr.feed(-55, i * 0.3)
+    assert tr.display(9.0) == "near"
+    assert tr.display(13.0) == "gone"
+
+
+# ---------- beacon format ----------
+
+
+def test_beacon_from_service_data():
+    assert beacon_id({QPEER_SERVICE_UUID: b"QPDEMO01"}) == "QPDEMO01"
+    assert beacon_id({QPEER_SERVICE_UUID.upper(): b"qpdemo02"}) == "QPDEMO02"
+    assert beacon_id({QPEER_SERVICE_UUID: b"QPDEMO01\x00\x01"}) == "QPDEMO01"
+
+
+def test_other_devices_are_ignored():
+    assert beacon_id({}) is None
+    assert beacon_id({"0000feaa-0000-1000-8000-00805f9b34fb": b"QPDEMO01"}) is None
+    assert beacon_id({QPEER_SERVICE_UUID: b"QPDEM"}) is None
+    assert beacon_id({QPEER_SERVICE_UUID: b"QP DEMO1"}) is None
+    assert beacon_id({QPEER_SERVICE_UUID: b"\xff\xfe\x00QPDEMO"}) is None
+    assert beacon_id(None, {0x004C: b"QPDEMO01"}, "Galaxy Buds") is None
+    # Fallbacks need the QP prefix.
+    assert beacon_id(None, {0xFFFF: b"ABCDEFGH"}) is None
+    assert beacon_id(None, None, "TV-LIVING") is None
+
+
+def test_fallback_formats():
+    assert beacon_id(None, {0xFFFF: b"QPDEMO01"}) == "QPDEMO01"
+    assert beacon_id(None, None, "QPDEMO02") == "QPDEMO02"
+
+
+def test_service_uuid_matches_shared_constant():
+    ts = (REPO / "packages" / "shared" / "src" / "ble.ts").read_text(encoding="utf-8")
+    m = re.search(r'QPEER_BLE_SERVICE_UUID\s*=\s*"([0-9a-f-]{36})"', ts)
+    assert m and m.group(1) == QPEER_SERVICE_UUID
+
+
+# ---------- the gate (no network: no token) ----------
+
+
+def test_gate_emits_events_and_keeps_only_beacon_ids(tmp_path):
+    t = [0.0]
+    s = config.load(tmp_path / "none.json", tmp_path / "none.env", demo=True)
+    assert s.token is None and s.gate.leave_s == 10
+    gate = Gate(s, clock=lambda: t[0])
+    for i in range(30):
+        t[0] = i * 0.3
+        gate.feed("QPDEMO01", -55)
+    t[0] = 30.0
+    gate.tick()
+    st = gate.state()
+    assert [e["type"] for e in reversed(st["events"])] == ["arrived", "left"]
+    assert st["beacons"][0]["beaconId"] == "QPDEMO01"
+    assert st["hasToken"] is False
+    # Nothing that looks like a Bluetooth address anywhere in the page state.
+    assert not re.search(r"([0-9A-F]{2}:){5}[0-9A-F]{2}", repr(st), re.I)
+
+
+def test_settings_file_and_hysteresis_check(tmp_path):
+    p = tmp_path / "ble.json"
+    p.write_text('{"enterDbm": -60, "exitDbm": -75, "leaveS": 25, "demoLeaveS": 8, "demoMode": false}')
+    s = config.load(p, tmp_path / "none.env")
+    assert (s.gate.enter_dbm, s.gate.exit_dbm, s.gate.leave_s) == (-60, -75, 25)
+    assert config.load(p, tmp_path / "none.env", demo=True).gate.leave_s == 8
+    p.write_text('{"enterDbm": -80, "exitDbm": -70}')
+    with pytest.raises(ValueError):
+        config.load(p, tmp_path / "none.env")

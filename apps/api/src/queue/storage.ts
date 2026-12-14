@@ -22,7 +22,7 @@ import {
  * Schema changes are applied lazily in `migrate()`, keyed by `schema_version`
  * in `meta`. Every value in `meta` is JSON text.
  */
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 /** Active = holds a ticket (Step 4 adds BOOKED and MISSED). */
 const ACTIVE_SQL = "('BOOKED','WAITING','CALLED','GRACE','MISSED')";
@@ -78,6 +78,13 @@ export type TokenRow = {
   cancel_refund_pct: number | null;
   /** Name staff gave a person they added without a phone (schema v4). */
   holder_name: string | null;
+  /**
+   * Bluetooth gate (schema v8): a CALLED ticket heard at the door, i.e. at
+   * the counter (the ticket check). Absent on rows built before v8.
+   */
+  arrived_at?: number | null;
+  /** Bluetooth gate (schema v8): a WAITING ticket heard near the door. */
+  here_at?: number | null;
 };
 
 export type OutboxKind =
@@ -109,6 +116,9 @@ export const HOURLY_FIELDS = [
   "intervals",
   "eta_hits",
   "eta_total",
+  // Bluetooth gate (schema v8): accepted arrived / left events.
+  "ble_arrived",
+  "ble_left",
 ] as const;
 export type HourlyField = (typeof HOURLY_FIELDS)[number];
 export type HourlyCounts = Record<HourlyField, number>;
@@ -171,6 +181,17 @@ export interface Meta {
    * open); the wait estimate's prior when it has enough samples (§9.6).
    */
   service_avg: ServiceAverage | null;
+  /**
+   * Bluetooth gate early call (schema v8): set when a called ticket arrives
+   * at the counter; fires at `dueAt` ("come to the door now" to the next
+   * waiting ticket), then keeps `sentAt` / `sentToId` for the screens.
+   */
+  early_call: {
+    tokenId: string;
+    dueAt: number;
+    sentAt: number | null;
+    sentToId: string | null;
+  } | null;
 }
 
 const META_DEFAULTS: Meta = {
@@ -202,6 +223,7 @@ const META_DEFAULTS: Meta = {
   priority_credits: 0,
   priority_sales: { day: 0, count: 0 },
   service_avg: null,
+  early_call: null,
 };
 
 /** Class rank in the sort key: triage first, then priority, then regular. */
@@ -401,8 +423,27 @@ export class QueueStore {
         "CREATE INDEX IF NOT EXISTS tokens_check_code_idx ON tokens (check_code)",
       );
     }
+    if (version < 8) {
+      // Bluetooth gate (2026-12-14): arrival at the counter, "here, waiting",
+      // and the gate's analytics counts. Idempotent: a DO whose stored
+      // version was set back (tests of older migrations) already has them.
+      this.addColumn("tokens", "arrived_at", "INTEGER");
+      this.addColumn("tokens", "here_at", "INTEGER");
+      this.addColumn("hourly", "ble_arrived", "INTEGER NOT NULL DEFAULT 0");
+      this.addColumn("hourly", "ble_left", "INTEGER NOT NULL DEFAULT 0");
+    }
     this.cache.clear();
     this.set("schema_version", SCHEMA_VERSION);
+  }
+
+  /** `ALTER TABLE … ADD COLUMN` unless the column is already there. */
+  private addColumn(table: string, column: string, decl: string): void {
+    const has = this.sql
+      .exec<{ name: string }>(`PRAGMA table_info(${table})`)
+      .toArray()
+      .some((c) => c.name === column);
+    if (!has)
+      this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`);
   }
 
   // ---------- meta ----------

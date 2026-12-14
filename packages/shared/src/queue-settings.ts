@@ -95,6 +95,14 @@ const settingsFields = {
    * to the front of the next session.
    */
   ticketValidityMin: int(0, TICKET_VALIDITY_MAX_MIN),
+  /**
+   * Bluetooth gate (2026-12-14): when the gate marks the person at the
+   * counter served (they left, or the next person came in), call the next
+   * person at once. Off by default; staff taps work either way. Set on the
+   * admin page's Bluetooth gate block or with `PATCH /v1/queues/:id`; the
+   * app has no switch for it yet.
+   */
+  autoNext: z.boolean(),
 };
 
 /** Defaults from the backend architecture doc, section 8. */
@@ -121,6 +129,7 @@ export const QUEUE_SETTINGS_DEFAULTS = {
   triageDailyCap: 5,
   paidPerUserCap: 2,
   ticketValidityMin: 0,
+  autoNext: false,
 } as const satisfies {
   [K in keyof typeof settingsFields]: z.input<(typeof settingsFields)[K]>;
 };
@@ -198,6 +207,7 @@ const QueueSettingsObject = z.object({
   ticketValidityMin: settingsFields.ticketValidityMin.default(
     d.ticketValidityMin,
   ),
+  autoNext: settingsFields.autoNext.default(d.autoNext),
 });
 
 export const QueueSettings = z.preprocess(

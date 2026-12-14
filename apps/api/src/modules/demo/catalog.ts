@@ -152,6 +152,31 @@ export const CROWD_DEMO_CATALOG: readonly CrowdDemoSpec[] = [
   },
 ];
 
+/**
+ * Bluetooth gate demo (stage 1, 2026-12-14): one service room near
+ * Residency Road with a receiver at its door (the laptop). Business id
+ * `demoBusinessId(BLE_DEMO_INDEX)`, so the demo reset deletes it too.
+ * About 3 min a person, so the early call (20%) comes ~36 s after arrival.
+ */
+export const BLE_DEMO_INDEX = 201;
+export const BLE_DEMO = {
+  name: "Demo · Eye Clinic Room 1",
+  category: "clinic" as BusinessCategory,
+  area: "Residency Road",
+  lat: 32.7316,
+  lng: 74.8611,
+  queue: "Eye OPD",
+  serviceMin: 3,
+  receiverLabel: "Room 1 door (laptop)",
+  /** Made-up people for the demo tickets #1–#4 (staff-added, no phone). */
+  people: ["Asha Verma", "Ravi Kumar", "Meera Gupta", "Imran Sheikh"],
+  /** Beacon id → ticket number bound by a plain seed. */
+  beacons: [
+    { beaconId: "QPDEMO01", number: 1 },
+    { beaconId: "QPDEMO02", number: 2 },
+  ],
+} as const;
+
 /** Every day 06:00–23:00, so the demo queues count as open whenever it runs. */
 export const CROWD_DEMO_HOURS: WeeklyHours = week(
   [r("06:00", "23:00")],

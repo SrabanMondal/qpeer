@@ -1,7 +1,9 @@
 import { env } from "cloudflare:workers";
 import {
   AnalyticsResponse,
+  BleEventResponse,
   BusinessView,
+  DemoBleSeedResponse,
   DemoCrowdSeedResponse,
   DemoHistoryResponse,
   DemoQueuesResponse,
@@ -27,7 +29,11 @@ import {
   DEMO_ISSUER,
   demoEnabled,
 } from "../src/middleware/demo-auth";
-import { CROWD_DEMO_CATALOG, DEMO_CATALOG } from "../src/modules/demo/catalog";
+import {
+  BLE_DEMO,
+  CROWD_DEMO_CATALOG,
+  DEMO_CATALOG,
+} from "../src/modules/demo/catalog";
 import { TEST_PROJECT_ID, TestClock } from "./helpers";
 
 /**
@@ -545,6 +551,114 @@ describe("Crowd counter demo seed", () => {
     expect(r?.done).toBe(true);
     expect(r?.deleted.crowd_counters).toBe(5);
     expect(r?.deleted.crowd_readings).toBe(4);
+  });
+});
+
+describe("Bluetooth gate demo seed", () => {
+  it("the room with autoNext, 4 named tickets, #1 called, QPDEMO01/02 bound, a receiver token; --bind rebinds only; reset deletes it", async () => {
+    const owner = await demoToken("owner", { registered: true });
+    const seed = async (body?: unknown) =>
+      json(
+        await call("demo", "POST", "/v1/demo/ble/seed", owner, body),
+        200,
+        DemoBleSeedResponse,
+      );
+    const first = await seed();
+    expect(first.businessName).toBe(BLE_DEMO.name);
+    expect(first.token).toMatch(/^qpb_/);
+    expect(first.tickets).toEqual([
+      {
+        label: "1",
+        name: "Asha Verma",
+        state: "CALLED",
+        beaconIds: ["QPDEMO01"],
+      },
+      {
+        label: "2",
+        name: "Ravi Kumar",
+        state: "WAITING",
+        beaconIds: ["QPDEMO02"],
+      },
+      { label: "3", name: "Meera Gupta", state: "WAITING", beaconIds: [] },
+      { label: "4", name: "Imran Sheikh", state: "WAITING", beaconIds: [] },
+    ]);
+    const settings = await env.DB.prepare(
+      `SELECT json_extract(settings_json, '$.autoNext') AS auto,
+              json_extract(settings_json, '$.serviceMinutesHint') AS m
+       FROM queues WHERE id = ?`,
+    )
+      .bind(first.queueId)
+      .first();
+    expect(settings).toEqual({ auto: 1, m: 3 });
+    const biz = await env.DB.prepare(
+      "SELECT verification FROM businesses WHERE id = ?",
+    )
+      .bind(first.businessId)
+      .first();
+    expect(biz).toEqual({ verification: "verified" });
+
+    // The receiver token posts; QPDEMO01 is the called #1: at the counter.
+    const event = (token: string, beaconId: string, type: string) =>
+      app().fetch(
+        new Request("http://localhost/v1/ble/events", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ beaconId, type }),
+        }),
+        { ...env, ENVIRONMENT: "demo" },
+      );
+    const arrived = BleEventResponse.parse(
+      await (await event(first.token ?? "", "QPDEMO01", "arrived")).json(),
+    );
+    expect(arrived.outcome).toBe("arrived");
+    expect(arrived.state.current?.name).toBe("Asha Verma");
+
+    // One phone: rebind QPDEMO01 to #2 without starting over.
+    const rebound = await seed({
+      reset: false,
+      bind: [{ beaconId: "QPDEMO01", number: 2 }],
+    });
+    expect(rebound.token).toBeNull();
+    expect(rebound.tickets.map((t) => [t.label, t.state, t.beaconIds])).toEqual(
+      [
+        ["1", "CALLED", []],
+        ["2", "WAITING", ["QPDEMO01", "QPDEMO02"]],
+        ["3", "WAITING", []],
+        ["4", "WAITING", []],
+      ],
+    );
+    // The old receiver token still works after a rebind…
+    expect((await event(first.token ?? "", "QPDEMO02", "arrived")).status).toBe(
+      200,
+    );
+    await expectStatus(
+      await call("demo", "POST", "/v1/demo/ble/seed", owner, {
+        reset: false,
+        bind: [{ beaconId: "QPDEMO01", number: 9 }],
+      }),
+      404,
+    );
+
+    // …and a re-run resets the room: new session, new token, old one revoked.
+    const again = await seed();
+    expect(again.token).not.toBe(first.token);
+    expect(again.tickets[0]).toMatchObject({ label: "1", state: "CALLED" });
+    expect((await event(first.token ?? "", "QPDEMO01", "arrived")).status).toBe(
+      401,
+    );
+
+    let r: DemoResetResponse | null = null;
+    for (let i = 0; i < 10; i++) {
+      const res = await call("demo", "POST", "/v1/demo/reset", owner);
+      r = DemoResetResponse.parse(await res.json());
+      if (r.done) break;
+    }
+    expect(r?.done).toBe(true);
+    expect(r?.deleted.ble_receivers).toBe(2);
+    expect(r?.deleted.ble_bindings).toBe(2);
   });
 });
 

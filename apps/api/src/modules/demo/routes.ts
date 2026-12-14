@@ -1,4 +1,5 @@
 import {
+  DemoBleSeedBody,
   DemoCrowdSeedBody,
   DemoHistoryBody,
   type DemoQueuesResponse,
@@ -19,6 +20,7 @@ import {
   isDemoQueue,
   listDemoQueues,
   resetDemo,
+  seedBleDemo,
   seedCrowdDemo,
   seedDemoBusiness,
   seedDemoHistory,
@@ -53,6 +55,11 @@ export const demoRoutes = new Hono<AppEnv>()
   .post("/demo/crowd/seed", requireRegistered(), async (c) => {
     const body = await parseBody(c, DemoCrowdSeedBody);
     return c.json(await seedCrowdDemo(ctx(c), currentUser(c).id, body));
+  })
+  // Bluetooth gate demo: the room, its tickets, beacon bindings, a receiver.
+  .post("/demo/ble/seed", requireRegistered(), async (c) => {
+    const body = await parseOptionalBody(c, DemoBleSeedBody);
+    return c.json(await seedBleDemo(ctx(c), currentUser(c).id, body));
   })
   // DEM-02, DEM-03: replaces one business's synthetic history.
   .post("/demo/seed/history", async (c) => {

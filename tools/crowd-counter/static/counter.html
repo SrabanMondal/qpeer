@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>QPeer counter</title>
+<link rel="stylesheet" href="/static/dash.css">
+<link rel="stylesheet" href="/static/counter.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">QPeer <span class="dim">counter</span> <span id="room" class="room"></span></div>
+  <div class="meta" id="meta">Connecting…</div>
+</header>
+<main class="ctr">
+  <section class="pane now" aria-labelledby="now-h">
+    <h2 id="now-h" class="cap">At the counter</h2>
+    <div class="big" id="cur-label">–</div>
+    <p class="who" id="cur-name"></p>
+    <p class="sub dim" id="cur-since">Nobody yet</p>
+
+    <h2 class="cap gap">Next</h2>
+    <div class="row"><span class="mid" id="next-label">–</span><span class="who" id="next-name"></span></div>
+    <p class="sub dim" id="next-note"></p>
+
+    <h2 class="cap gap">Early call</h2>
+    <p class="early" id="early">–</p>
+    <p class="sub dim" id="early-note"></p>
+  </section>
+
+  <section class="pane" aria-labelledby="bea-h">
+    <h2 id="bea-h" class="cap">Beacons</h2>
+    <ul class="beacons" id="beacons"></ul>
+    <p class="sub dim" id="thresholds"></p>
+  </section>
+</main>
+<section class="log" aria-labelledby="log-h">
+  <h2 id="log-h" class="cap">Last events</h2>
+  <table>
+    <thead><tr><th>Time</th><th>Beacon</th><th>Event</th><th>Signal</th><th>QPeer</th></tr></thead>
+    <tbody id="events"><tr><td colspan="5" class="dim">No events yet. Walk up to the door with the phone.</td></tr></tbody>
+  </table>
+</section>
+<footer class="foot">
+  <p>Only QPeer beacon ids are shown. Other Bluetooth devices and all device addresses are ignored.</p>
+  <p class="dim"><a href="/">Crowd tiles</a></p>
+</footer>
+<script src="/static/counter.js" defer></script>
+</body>
+</html>

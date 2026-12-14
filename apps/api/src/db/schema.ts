@@ -313,6 +313,9 @@ export const analyticsHourly = sqliteTable(
     intervals: integer("intervals").notNull().default(0),
     etaHits: integer("eta_hits").notNull().default(0),
     etaTotal: integer("eta_total").notNull().default(0),
+    /** Bluetooth gate (migration 0015): accepted arrived / left events. */
+    bleArrived: integer("ble_arrived").notNull().default(0),
+    bleLeft: integer("ble_left").notNull().default(0),
     createdAt: ms("created_at").notNull(),
     updatedAt: ms("updated_at").notNull(),
   },
@@ -644,4 +647,50 @@ export const rateLimits = sqliteTable(
     expiresAt: integer("expires_at").notNull(),
   },
   (t) => [index("rate_limits_expires_at_idx").on(t.expiresAt)],
+);
+
+/**
+ * Bluetooth gate (stage 1 demo, 2026-12-14): a receiver at a service room's
+ * door (the demo: a laptop running `tools/crowd-counter` with `bleak`). It
+ * hears QPeer beacons and posts `arrived` / `left` events for one queue to
+ * `POST /v1/ble/events` with its own bearer token; only the token's SHA-256
+ * is stored (shown once, like a crowd counter's). Revoked receivers keep
+ * their row and are refused.
+ */
+export const bleReceivers = sqliteTable(
+  "ble_receivers",
+  {
+    id: text("id").primaryKey(),
+    businessId: text("business_id").notNull(),
+    queueId: text("queue_id").notNull(),
+    label: text("label").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    createdAt: ms("created_at").notNull(),
+    revokedAt: ms("revoked_at"),
+  },
+  (t) => [
+    uniqueIndex("ble_receivers_token_hash_uq").on(t.tokenHash),
+    index("ble_receivers_business_idx").on(t.businessId),
+  ],
+);
+
+export type BleReceiver = typeof bleReceivers.$inferSelect;
+
+/**
+ * Stage 1 only (demo): a fixed beacon id (e.g. `QPDEMO01`, advertised by
+ * nRF Connect) bound to one ticket. One row per beacon id (the primary
+ * key), so an id names at most one ticket at a time; binding it again
+ * replaces the row. A row past `expires_at` binds nothing. Stage 2 resolves
+ * rotating ids from a per-ticket secret instead; both sit behind
+ * `resolveBeacon` (modules/ble/service.ts).
+ */
+export const bleBindings = sqliteTable(
+  "ble_bindings",
+  {
+    beaconId: text("beacon_id").primaryKey(),
+    tokenId: text("token_id").notNull(),
+    createdAt: ms("created_at").notNull(),
+    expiresAt: ms("expires_at").notNull(),
+  },
+  (t) => [index("ble_bindings_token_idx").on(t.tokenId)],
 );

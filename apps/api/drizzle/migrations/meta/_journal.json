@@ -106,6 +106,13 @@
       "when": 1796903038214,
       "tag": "0014_crowd_wait",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1797231619213,
+      "tag": "0015_ble_gate",
+      "breakpoints": true
     }
   ]
 }

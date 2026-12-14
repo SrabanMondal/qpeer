@@ -65,6 +65,9 @@ export type LiveStatus = z.infer<typeof LiveStatus>;
 /**
  * Alert kinds (ALR-03). `refund_issued` and `missed` (ALR-08: "You missed
  * your turn. Tap I'm here when you arrive.") are sent from Step 4.
+ * `come_now` (Bluetooth gate, 2026-12-14): the early call, "You're next.
+ * Come to the door now.", sent when the person at the counter is 20% into
+ * their service. Older app builds read an unknown kind as a plain alert.
  */
 export const AlertKind = z.enum([
   "head_back",
@@ -75,6 +78,7 @@ export const AlertKind = z.enum([
   "queue_paused",
   "queue_closed",
   "missed",
+  "come_now",
 ]);
 export type AlertKind = z.infer<typeof AlertKind>;
 
@@ -452,8 +456,28 @@ export const ConsoleToken = z.object({
    * /v1/queues/:id/console` (staff, online); never on socket messages.
    */
   holderName: z.string().nullable().optional(),
+  // ----- Bluetooth gate (2026-12-14). Optional so older builds still parse. -----
+  /** A called ticket the gate heard at the door: at the counter since. */
+  arrivedAt: z.number().int().nullable().optional(),
+  /** A waiting ticket the gate heard near the door ("here, waiting"). */
+  hereAt: z.number().int().nullable().optional(),
 });
 export type ConsoleToken = z.infer<typeof ConsoleToken>;
+
+/**
+ * Bluetooth gate early call (2026-12-14) of the person at the counter: due
+ * at `dueAt` (their arrival + 20% of the per-person time); `sentAt` once it
+ * fired, with the label the "come to the door now" alert went to (null when
+ * nobody was waiting).
+ */
+export const EarlyCall = z.object({
+  forTokenId: z.string(),
+  forLabel: z.string(),
+  dueAt: z.number().int(),
+  sentAt: z.number().int().nullable(),
+  sentTo: z.string().nullable(),
+});
+export type EarlyCall = z.infer<typeof EarlyCall>;
 
 /** GET /v1/queues/:id/console and every console action's response. */
 export const ConsoleState = z.object({
@@ -542,6 +566,8 @@ export const ConsoleState = z.object({
     })
     .nullable()
     .optional(),
+  /** Bluetooth gate (2026-12-14): the early call, when there is one. */
+  earlyCall: EarlyCall.nullable().optional(),
 });
 export type ConsoleState = z.infer<typeof ConsoleState>;
 
