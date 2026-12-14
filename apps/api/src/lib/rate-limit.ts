@@ -36,6 +36,10 @@ export const RATE_LIMITS = {
   adminAuthIp: { max: 30, windowMs: 10 * MINUTE_MS },
   /** Crowd readings (`POST /v1/crowd`) per counter. */
   crowdCounter: { max: 1, windowMs: 1 * SECOND_MS },
+  /** Bluetooth gate events (`POST /v1/ble/events`) per receiver. */
+  bleReceiver: { max: 30, windowMs: MINUTE_MS },
+  /** Bluetooth gate screen polls (`GET /v1/ble/state`) per receiver. */
+  bleState: { max: 60, windowMs: MINUTE_MS },
 } satisfies Record<string, Limit>;
 
 export type RateLimits = Record<keyof typeof RATE_LIMITS, Limit>;

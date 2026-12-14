@@ -36,6 +36,7 @@ describe("QueueSettings", () => {
       triageDailyCap: 5,
       paidPerUserCap: 2,
       ticketValidityMin: 0,
+      autoNext: false,
     });
     expect(defaultQueueSettings()).toEqual(QUEUE_SETTINGS_DEFAULTS);
   });

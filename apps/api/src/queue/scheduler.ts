@@ -27,6 +27,8 @@ export interface DueTimes {
   validityExpiry: number | null;
   /** B20: auto-close of the open session. */
   autoClose: number | null;
+  /** Bluetooth gate: the pending early call ("come to the door now"). */
+  earlyCall: number | null;
 }
 
 /** Earliest of the due times, or null when nothing is pending. */

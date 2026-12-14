@@ -340,15 +340,18 @@ async function addAnalytics(
       d1
         .prepare(
           `INSERT INTO analytics_hourly (queue_id, business_id, hour_start, joins, leaves, served, no_shows,
-             cancels, sum_wait_ms, waits, sum_interval_ms, intervals, eta_hits, eta_total, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             cancels, sum_wait_ms, waits, sum_interval_ms, intervals, eta_hits, eta_total,
+             ble_arrived, ble_left, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(queue_id, hour_start) DO UPDATE SET
              joins = joins + excluded.joins, leaves = leaves + excluded.leaves,
              served = served + excluded.served, no_shows = no_shows + excluded.no_shows,
              cancels = cancels + excluded.cancels, sum_wait_ms = sum_wait_ms + excluded.sum_wait_ms,
              waits = waits + excluded.waits, sum_interval_ms = sum_interval_ms + excluded.sum_interval_ms,
              intervals = intervals + excluded.intervals, eta_hits = eta_hits + excluded.eta_hits,
-             eta_total = eta_total + excluded.eta_total, updated_at = excluded.updated_at`,
+             eta_total = eta_total + excluded.eta_total,
+             ble_arrived = ble_arrived + excluded.ble_arrived, ble_left = ble_left + excluded.ble_left,
+             updated_at = excluded.updated_at`,
         )
         .bind(
           a.queueId,
@@ -365,6 +368,9 @@ async function addAnalytics(
           c.intervals,
           c.eta_hits,
           c.eta_total,
+          // Items queued before the gate existed carry no BLE counts.
+          c.ble_arrived ?? 0,
+          c.ble_left ?? 0,
           now,
           now,
         ),

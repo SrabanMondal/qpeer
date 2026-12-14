@@ -32,6 +32,7 @@ export const ALERT_BITS: Record<AlertKind, number> = {
   queue_closed: 32,
   refund_issued: 64,
   missed: 128,
+  come_now: 256,
 };
 
 /** Head-back alert lead: fire when the expected call is this close. */
@@ -97,6 +98,13 @@ export function alertText(
       };
     case "refund_issued":
       return { title: "Refund issued", body: "Your refund is on its way." };
+    case "come_now":
+      // Bluetooth gate early call (2026-12-14): the person ahead is 20%
+      // into their service; the formal call comes when they are done.
+      return {
+        title: `You're next · ${n}`,
+        body: `Come to the door now. ${place}.`,
+      };
   }
 }
 

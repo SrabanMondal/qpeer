@@ -2,6 +2,10 @@ import { DurableObject } from "cloudflare:workers";
 import {
   type AlertKind,
   autoCloseAt,
+  BLE_EARLY_CALL_FRACTION,
+  type BleGateState,
+  type BleGateTicket,
+  type BleOutcome,
   CLAIM_MAX_FAILS,
   CLAIM_WINDOW_MS,
   type ConsoleState,
@@ -9,6 +13,7 @@ import {
   callOrder,
   capInterval,
   creditsAfterCall,
+  type EarlyCall,
   type EndReason,
   ETA_INTERVAL_WINDOW,
   etaHit,
@@ -45,6 +50,7 @@ import {
 } from "@qpeer/shared";
 import { pushTransport } from "../modules/notifications/expo-push";
 import {
+  currentRate,
   type EtaContext,
   estimateFor,
   etaContext,
@@ -1454,124 +1460,126 @@ export class QueueDO extends DurableObject<Env> {
   async next(counter = 1): Promise<DoResult<ConsoleState>> {
     return this.mutate(
       "next",
-      (now, fx) => {
-        const s = this.store;
-        const status = s.get("status");
-        if (status === "closed") return fail("queue_closed", "Queue is closed");
-        if (status === "paused") return fail("queue_paused", "Queue is paused");
-        if (counter > s.get("settings").counters) {
-          return fail("invalid_state", "No such counter", { counter });
-        }
-        const hourStart = istHourStart(now);
-        const prevCalled = s
-          .byState("CALLED")
-          .filter((t) => t.counter === counter);
-        const settings = s.get("settings");
-        const credits = s.get("priority_credits");
-        const { head, lane } = this.nextHead();
-        if (!head && prevCalled.length === 0) {
-          return fail("invalid_state", "Nobody is waiting");
-        }
-
-        const undo: UndoRecord = {
-          at: now,
-          calledId: null,
-          calledPrevSortKey: null,
-          served: [],
-          prev: {
-            ewma: s.get("ewma"),
-            lastCallAt: s.get("last_call_at"),
-            pausedAtLastCall: s.get("paused_at_last_call"),
-            nowServing: s.get("now_serving"),
-            credits,
-          },
-          intervalId: null,
-          hourStart,
-          hourlyDelta: {},
-        };
-        const delta: Partial<HourlyCounts> = {};
-        const add = (k: keyof HourlyCounts, v: number) => {
-          delta[k] = (delta[k] ?? 0) + v;
-        };
-
-        for (const t of prevCalled) {
-          undo.served.push({ id: t.id, calledAt: t.called_at });
-          this.change(t.id, endPatch("SERVED", "served", now), now, fx);
-          add("served", 1);
-        }
-
-        if (head && lane) {
-          // A pass holder's wait starts at check-in, not at purchase.
-          const waitFrom = waitStart(head);
-          const lastCall = s.get("last_call_at");
-          // A head who arrived after the last call found the counter free:
-          // the gap measures when they came, not how long a service takes
-          // (staff adding a person and calling them at once read as seconds).
-          if (lastCall !== null && waitFrom <= lastCall) {
-            const pausedDuring =
-              s.get("paused_total_ms") - s.get("paused_at_last_call");
-            const raw = Math.max(0, now - lastCall - pausedDuring);
-            const capped = capInterval(
-              raw,
-              s.recentIntervals(ETA_INTERVAL_WINDOW),
-            );
-            undo.intervalId = s.addInterval(capped, ETA_INTERVAL_WINDOW);
-            s.set("ewma", ewmaUpdate(s.get("ewma"), capped));
-            add("sum_interval_ms", capped);
-            add("intervals", 1);
-          }
-          s.set("last_call_at", now);
-          s.set("paused_at_last_call", s.get("paused_total_ms"));
-          undo.calledId = head.id;
-          undo.calledPrevSortKey = head.sort_key;
-          const called = this.change(
-            head.id,
-            { state: "CALLED", called_at: now, counter },
-            now,
-            fx,
-          );
-          s.set("now_serving", tokenLabel(called.series, called.number));
-          s.set(
-            "priority_credits",
-            creditsAfterCall(credits, lane, settings.priorityPerRegular),
-          );
-          // C4: a carried-over ticket's wait spans the closed hours; it would
-          // skew the averages, so it is not counted as a wait or ETA sample.
-          // R4: a rejoined ticket's wait sample was taken at its first call;
-          // the time away is left out. An upgrade changed its predicted call.
-          const sample = !head.carried && !head.rejoined;
-          if (sample) add("waits", 1);
-          if (sample) add("sum_wait_ms", now - waitFrom);
-          if (
-            sample &&
-            head.upgrade_order_id === null &&
-            head.eta_low_at_join !== null &&
-            head.eta_high_at_join !== null
-          ) {
-            add("eta_total", 1);
-            if (etaHit(now, head.eta_low_at_join, head.eta_high_at_join)) {
-              add("eta_hits", 1);
-            }
-          }
-          this.alert(called, "called", now);
-          // PRI-11: every call is logged with its time (staff-favouritism audit).
-          this.audit("call", now, {
-            tokenId: head.id,
-            label: tokenLabel(called.series, called.number),
-            lane,
-            creditsBefore: credits,
-            counter,
-          });
-        }
-
-        this.bump(now, delta);
-        undo.hourlyDelta = delta;
-        s.set("undo", undo);
-        fx.changed = true;
-        return ok(null);
-      },
+      (now, fx) => this.nextCore(now, fx, counter),
       (now) => this.consoleState(now),
     );
+  }
+
+  /**
+   * The body of `next` (staff tap) and of the gate's auto-next: serves who
+   * is CALLED at this counter and calls the next head. Fails before any
+   * change (closed, paused, no such counter, nobody waiting).
+   */
+  private nextCore(now: number, fx: Fx, counter: number): DoResult<null> {
+    const s = this.store;
+    const status = s.get("status");
+    if (status === "closed") return fail("queue_closed", "Queue is closed");
+    if (status === "paused") return fail("queue_paused", "Queue is paused");
+    if (counter > s.get("settings").counters) {
+      return fail("invalid_state", "No such counter", { counter });
+    }
+    const hourStart = istHourStart(now);
+    const prevCalled = s.byState("CALLED").filter((t) => t.counter === counter);
+    const settings = s.get("settings");
+    const credits = s.get("priority_credits");
+    const { head, lane } = this.nextHead();
+    if (!head && prevCalled.length === 0) {
+      return fail("invalid_state", "Nobody is waiting");
+    }
+
+    const undo: UndoRecord = {
+      at: now,
+      calledId: null,
+      calledPrevSortKey: null,
+      served: [],
+      prev: {
+        ewma: s.get("ewma"),
+        lastCallAt: s.get("last_call_at"),
+        pausedAtLastCall: s.get("paused_at_last_call"),
+        nowServing: s.get("now_serving"),
+        credits,
+      },
+      intervalId: null,
+      hourStart,
+      hourlyDelta: {},
+    };
+    const delta: Partial<HourlyCounts> = {};
+    const add = (k: keyof HourlyCounts, v: number) => {
+      delta[k] = (delta[k] ?? 0) + v;
+    };
+
+    for (const t of prevCalled) {
+      undo.served.push({ id: t.id, calledAt: t.called_at });
+      this.change(t.id, endPatch("SERVED", "served", now), now, fx);
+      add("served", 1);
+    }
+
+    if (head && lane) {
+      // A pass holder's wait starts at check-in, not at purchase.
+      const waitFrom = waitStart(head);
+      const lastCall = s.get("last_call_at");
+      // A head who arrived after the last call found the counter free:
+      // the gap measures when they came, not how long a service takes
+      // (staff adding a person and calling them at once read as seconds).
+      if (lastCall !== null && waitFrom <= lastCall) {
+        const pausedDuring =
+          s.get("paused_total_ms") - s.get("paused_at_last_call");
+        const raw = Math.max(0, now - lastCall - pausedDuring);
+        const capped = capInterval(raw, s.recentIntervals(ETA_INTERVAL_WINDOW));
+        undo.intervalId = s.addInterval(capped, ETA_INTERVAL_WINDOW);
+        s.set("ewma", ewmaUpdate(s.get("ewma"), capped));
+        add("sum_interval_ms", capped);
+        add("intervals", 1);
+      }
+      s.set("last_call_at", now);
+      s.set("paused_at_last_call", s.get("paused_total_ms"));
+      undo.calledId = head.id;
+      undo.calledPrevSortKey = head.sort_key;
+      const called = this.change(
+        head.id,
+        { state: "CALLED", called_at: now, counter },
+        now,
+        fx,
+      );
+      s.set("now_serving", tokenLabel(called.series, called.number));
+      s.set(
+        "priority_credits",
+        creditsAfterCall(credits, lane, settings.priorityPerRegular),
+      );
+      // C4: a carried-over ticket's wait spans the closed hours; it would
+      // skew the averages, so it is not counted as a wait or ETA sample.
+      // R4: a rejoined ticket's wait sample was taken at its first call;
+      // the time away is left out. An upgrade changed its predicted call.
+      const sample = !head.carried && !head.rejoined;
+      if (sample) add("waits", 1);
+      if (sample) add("sum_wait_ms", now - waitFrom);
+      if (
+        sample &&
+        head.upgrade_order_id === null &&
+        head.eta_low_at_join !== null &&
+        head.eta_high_at_join !== null
+      ) {
+        add("eta_total", 1);
+        if (etaHit(now, head.eta_low_at_join, head.eta_high_at_join)) {
+          add("eta_hits", 1);
+        }
+      }
+      this.alert(called, "called", now);
+      // PRI-11: every call is logged with its time (staff-favouritism audit).
+      this.audit("call", now, {
+        tokenId: head.id,
+        label: tokenLabel(called.series, called.number),
+        lane,
+        creditsBefore: credits,
+        counter,
+      });
+    }
+
+    this.bump(now, delta);
+    undo.hourlyDelta = delta;
+    s.set("undo", undo);
+    fx.changed = true;
+    return ok(null);
   }
 
   /** QUE-12: undo the last Next within 30 s (staff mis-tap). */
@@ -1846,6 +1854,276 @@ export class QueueDO extends DurableObject<Env> {
       },
       (now) => this.consoleState(now),
     );
+  }
+
+  // =====================================================================
+  // RPC: Bluetooth gate (stage 1 demo, owner approved 2026-12-14)
+  // =====================================================================
+
+  /**
+   * The gate at the room's door heard this ticket (the Worker resolved its
+   * beacon to a ticket of this queue).
+   * - CALLED: `arrived_at` = now: at the counter, which is also the ticket
+   *   check. An earlier arrived ticket still CALLED is marked served (the
+   *   next person came in). The early call is scheduled at arrival + 20%
+   *   of the per-person time (§9.6).
+   * - WAITING that got the early call ("come to the door now") while
+   *   someone who arrived is still CALLED: that person is marked served,
+   *   then auto-next (when the queue's `autoNext` is on) calls the next
+   *   person, who is normally this one: then it is at the counter at once.
+   * - Any other WAITING ticket: noted only ("here, waiting", `here_at`).
+   * - Anything else (ended, closed queue): ignored.
+   */
+  async arrived(tokenId: string): Promise<DoResult<GateResult>> {
+    const out = newGateOut();
+    return this.mutate(
+      "arrived",
+      (now, fx) => {
+        this.arrivedCore(tokenId, now, fx, out);
+        return ok(null);
+      },
+      (now) => this.gateResult(out, now),
+    );
+  }
+
+  /**
+   * The gate lost this ticket (the receiver already waited N s). An
+   * arrived CALLED ticket → SERVED, then auto-next when `autoNext` is on.
+   * A WAITING ticket loses its "here, waiting" note. Anything else:
+   * ignored.
+   */
+  async left(tokenId: string): Promise<DoResult<GateResult>> {
+    const out = newGateOut();
+    return this.mutate(
+      "left",
+      (now, fx) => {
+        this.leftCore(tokenId, now, fx, out);
+        return ok(null);
+      },
+      (now) => this.gateResult(out, now),
+    );
+  }
+
+  /** The room as the gate's screen shows it (read only). */
+  async gateState(): Promise<BleGateState> {
+    return this.gateStateAt(this.now());
+  }
+
+  private arrivedCore(
+    tokenId: string,
+    now: number,
+    fx: Fx,
+    out: GateOut,
+  ): void {
+    const s = this.store;
+    const t = s.token(tokenId);
+    if (!t) return;
+    out.label = tokenLabel(t.series, t.number);
+    if (s.get("status") === "closed") return;
+    if (t.state === "CALLED") {
+      if (t.arrived_at != null) {
+        out.outcome = "duplicate";
+        return;
+      }
+      this.gateServeArrived(t.id, now, fx, out);
+      this.markArrived(t.id, now, fx);
+      out.outcome = "arrived";
+      this.bump(now, { ble_arrived: 1 });
+      this.audit("gate_arrived", now, { tokenId: t.id, label: out.label });
+      return;
+    }
+    if (t.state !== "WAITING") return;
+    const earlyCalled = (t.alert_flags & ALERT_BITS.come_now) !== 0;
+    if (earlyCalled && this.arrivedCalled(t.id).length > 0) {
+      // The next person came in: the one at the counter is done.
+      const counter = this.gateServeArrived(t.id, now, fx, out);
+      if (s.get("settings").autoNext) this.autoNext(now, fx, counter, out);
+      const fresh = s.token(t.id);
+      if (fresh?.state === "CALLED") {
+        this.markArrived(t.id, now, fx);
+        out.outcome = "arrived";
+        this.bump(now, { ble_arrived: 1 });
+        this.audit("gate_arrived", now, { tokenId: t.id, label: out.label });
+        return;
+      }
+    }
+    const row = s.token(t.id);
+    if (row?.state !== "WAITING") return;
+    if (row.here_at != null) {
+      out.outcome = out.served.length > 0 ? "served" : "duplicate";
+      return;
+    }
+    this.change(t.id, { here_at: now }, now, fx);
+    this.bump(now, { ble_arrived: 1 });
+    out.outcome = out.served.length > 0 ? "served" : "here_waiting";
+  }
+
+  private leftCore(tokenId: string, now: number, fx: Fx, out: GateOut): void {
+    const s = this.store;
+    const t = s.token(tokenId);
+    if (!t) return;
+    out.label = tokenLabel(t.series, t.number);
+    if (t.state === "CALLED" && t.arrived_at != null) {
+      this.change(t.id, endPatch("SERVED", "served", now), now, fx);
+      this.bump(now, { served: 1, ble_left: 1 });
+      out.served.push(out.label);
+      out.outcome = "served";
+      this.audit("gate_served", now, { tokenId: t.id, label: out.label });
+      if (s.get("settings").autoNext) {
+        this.autoNext(now, fx, t.counter ?? 1, out);
+      }
+      return;
+    }
+    if (t.state === "WAITING" && t.here_at != null) {
+      this.change(t.id, { here_at: null }, now, fx);
+    }
+  }
+
+  /** CALLED tickets that arrived at the counter, but `exceptId`. */
+  private arrivedCalled(exceptId: string): TokenRow[] {
+    return this.store
+      .byState("CALLED")
+      .filter((x) => x.id !== exceptId && x.arrived_at != null);
+  }
+
+  /**
+   * Marks every arrived CALLED ticket but `exceptId` served (the next
+   * person came in). Returns the counter of the first one (auto-next
+   * calls there), or 1.
+   */
+  private gateServeArrived(
+    exceptId: string,
+    now: number,
+    fx: Fx,
+    out: GateOut,
+  ): number {
+    let counter: number | null = null;
+    for (const x of this.arrivedCalled(exceptId)) {
+      this.change(x.id, endPatch("SERVED", "served", now), now, fx);
+      this.bump(now, { served: 1 });
+      const label = tokenLabel(x.series, x.number);
+      out.served.push(label);
+      counter ??= x.counter;
+      this.audit("gate_served", now, { tokenId: x.id, label });
+    }
+    return counter ?? 1;
+  }
+
+  /** Auto-next after a served from the gate (the queue's `autoNext`). */
+  private autoNext(now: number, fx: Fx, counter: number, out: GateOut): void {
+    const s = this.store;
+    const safe = Math.min(Math.max(1, counter), s.get("settings").counters);
+    // Nobody waiting, paused or closed: the served stands, nobody is called.
+    if (!this.nextCore(now, fx, safe).ok) return;
+    const id = s.get("undo")?.calledId ?? null;
+    const called = id ? s.token(id) : null;
+    out.called = called ? tokenLabel(called.series, called.number) : null;
+  }
+
+  /** At the counter now; the early call is due at now + 20% per person. */
+  private markArrived(id: string, now: number, fx: Fx): void {
+    this.change(id, { arrived_at: now, here_at: null }, now, fx);
+    const perPerson = currentRate(this.store).meanMs;
+    this.store.set("early_call", {
+      tokenId: id,
+      dueAt: now + Math.round(BLE_EARLY_CALL_FRACTION * perPerson),
+      sentAt: null,
+      sentToId: null,
+    });
+  }
+
+  /**
+   * The early call (runs in `afterChange`, so on every change and alarm):
+   * once due, "come to the door now" goes to the next waiting ticket in
+   * call order, once per ticket (its `come_now` alert bit). It changes no
+   * state: the formal call still comes at served → next. Dropped when the
+   * person at the counter is no longer there.
+   */
+  private earlyCallTick(now: number, fx: Fx): void {
+    const s = this.store;
+    const ec = s.get("early_call");
+    if (!ec) return;
+    const t = s.token(ec.tokenId);
+    if (t?.state !== "CALLED" || t.arrived_at == null) {
+      s.set("early_call", null);
+      fx.changed = true;
+      return;
+    }
+    if (ec.sentAt !== null || ec.dueAt > now || s.get("status") !== "open") {
+      return;
+    }
+    const head = this.callOrderRows(1)[0] ?? null;
+    if (head) this.alert(head, "come_now", now);
+    s.set("early_call", { ...ec, sentAt: now, sentToId: head?.id ?? null });
+    fx.changed = true;
+    this.audit("early_call", now, {
+      tokenId: head?.id ?? null,
+      forTokenId: ec.tokenId,
+    });
+  }
+
+  private earlyCallView(): EarlyCall | null {
+    const s = this.store;
+    const ec = s.get("early_call");
+    if (!ec) return null;
+    const label = (id: string | null) => {
+      const t = id ? s.token(id) : null;
+      return t ? tokenLabel(t.series, t.number) : null;
+    };
+    return {
+      forTokenId: ec.tokenId,
+      forLabel: label(ec.tokenId) ?? "",
+      dueAt: ec.dueAt,
+      sentAt: ec.sentAt,
+      sentTo: label(ec.sentToId),
+    };
+  }
+
+  private gateTicket(t: TokenRow): BleGateTicket {
+    const ec = this.store.get("early_call");
+    return {
+      tokenId: t.id,
+      label: tokenLabel(t.series, t.number),
+      name: t.holder_name,
+      state: t.state,
+      calledAt: t.called_at,
+      arrivedAt: t.arrived_at ?? null,
+      hereAt: t.here_at ?? null,
+      comeNowAt: ec?.sentToId === t.id ? ec.sentAt : null,
+    };
+  }
+
+  private gateStateAt(now: number): BleGateState {
+    const s = this.store;
+    const labels = s.get("labels");
+    const status = s.get("status");
+    const called = s.byState("CALLED");
+    const arrived = called
+      .filter((t) => t.arrived_at != null)
+      .sort((a, b) => (b.arrived_at ?? 0) - (a.arrived_at ?? 0))[0];
+    const current = arrived ?? s.latestCalled();
+    const head = status === "closed" ? null : this.nextHead().head;
+    return {
+      queueId: s.get("queue_id") ?? "",
+      roomName: roomName(labels.queueName, labels.businessName),
+      status,
+      autoNext: s.get("settings").autoNext,
+      perPersonMs: Math.round(currentRate(s).meanMs),
+      current: current ? this.gateTicket(current) : null,
+      next: head ? this.gateTicket(head) : null,
+      earlyCall: this.earlyCallView(),
+      updatedAt: now,
+    };
+  }
+
+  private gateResult(out: GateOut, now: number): GateResult {
+    return {
+      outcome: out.outcome,
+      label: out.label,
+      served: out.served,
+      called: out.called,
+      state: this.gateStateAt(now),
+    };
   }
 
   // =====================================================================
@@ -2402,6 +2680,8 @@ export class QueueDO extends DurableObject<Env> {
         }
       }
     }
+    // Bluetooth gate: "come to the door now" once the early call is due.
+    this.earlyCallTick(now, fx);
 
     const snap = s.get("snapshot");
     const dirty = snap.dirty || fx.changed;
@@ -2603,7 +2883,15 @@ export class QueueDO extends DurableObject<Env> {
         : null,
       validityExpiry: s.nextValidityExpiry(),
       autoClose: this.autoCloseDeadline(),
+      earlyCall: this.earlyCallDue(),
     };
+  }
+
+  /** When the pending early call fires (open queues only), or null. */
+  private earlyCallDue(): number | null {
+    const ec = this.store.get("early_call");
+    if (!ec || ec.sentAt !== null) return null;
+    return this.store.get("status") === "open" ? ec.dueAt : null;
   }
 
   /**
@@ -3070,6 +3358,8 @@ export class QueueDO extends DurableObject<Env> {
       missedAt: t.missed_at,
       rejoined: t.rejoined === 1,
       checkedInAt: t.checked_in_at,
+      arrivedAt: t.arrived_at ?? null,
+      hereAt: t.here_at ?? null,
     });
     const waiting = this.callOrderRows().map((t, i) => toConsole(t, i + 1));
     const serving = s.byState("CALLED").map((t) => toConsole(t, null));
@@ -3129,8 +3419,38 @@ export class QueueDO extends DurableObject<Env> {
               lane,
             }
           : null,
+      earlyCall: this.earlyCallView(),
     };
   }
+}
+
+/** What a gate event did (collected while it runs, `BleEventResponse` minus the state). */
+interface GateOut {
+  outcome: BleOutcome;
+  label: string | null;
+  served: string[];
+  called: string | null;
+}
+
+const newGateOut = (): GateOut => ({
+  outcome: "ignored",
+  label: null,
+  served: [],
+  called: null,
+});
+
+/** A gate event's answer (the Worker adds nothing but HTTP). */
+export interface GateResult extends GateOut {
+  state: BleGateState;
+}
+
+/** "Demo · Eye Clinic Room 1 · Eye OPD", or one name when they match. */
+function roomName(queueName: string, businessName: string): string {
+  const q = queueName.trim();
+  const b = businessName.trim();
+  if (!b || q.toLowerCase() === b.toLowerCase()) return q || b;
+  if (!q) return b;
+  return `${b} · ${q}`;
 }
 
 const NO_HEAD: { head: TokenRow | null; lane: Lane | null } = {

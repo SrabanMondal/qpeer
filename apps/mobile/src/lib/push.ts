@@ -177,6 +177,7 @@ const TONE_FOR_KIND: Record<AlertKind, ToastTone> = {
   queue_paused: "warning",
   queue_closed: "warning",
   missed: "warning",
+  come_now: "success",
 };
 
 function tokenIdOf(data: Record<string, unknown> | undefined): string | null {

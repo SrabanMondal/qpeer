@@ -210,6 +210,7 @@ dl.props dd { margin:0; overflow-wrap:anywhere; }
 .cc label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); }
 .cc input { height:28px; border:1px solid var(--line2); border-radius:6px; background:var(--bg); padding:0 8px; font-size:13px; }
 .cc input:focus { outline:none; border-color:var(--ink); }
+.cc select { height:28px; border:1px solid var(--line2); border-radius:6px; background:var(--bg); color:inherit; padding:0 6px; font-size:13px; }
 .cc input.lab { width:200px; }
 .cc input.n { width:84px; }
 .cc .err { color:var(--red); font-size:12px; margin-top:6px; min-height:16px; }
@@ -324,6 +325,7 @@ const S = {
   ask:null,                    // { id, kind:"reject"|"pending", note, err, focus }
   busy:false,
   crowd:{},                    // crowd counters per business id, loaded when its details open
+  ble:{},                      // Bluetooth gate receivers per business id, the same way
 };
 
 const auth = getAuth(initializeApp(JSON.parse($("#cfg").textContent)));
@@ -467,7 +469,94 @@ function props(b) {
 
 function detail(b, actions) {
   const map = b.location ? el("div", null, mapPreview(b.location), mapLink(b.location)) : el("div", { class:"meta", text:"No pin yet." });
-  return el("div", null, el("div", { class:"detail" }, props(b), map), actions, crowdBlock(b));
+  return el("div", null, el("div", { class:"detail" }, props(b), map), actions, crowdBlock(b), bleBlock(b));
+}
+
+// ---------- Bluetooth gate (demo 2026-12-14) ----------
+// A receiver at a room's door hears QPeer beacons and posts arrived / left
+// for one queue with its own token (shown once; the server keeps its hash).
+// Auto-next: a served from the gate calls the next person at once.
+function bleState(id) {
+  if (!S.ble[id]) {
+    S.ble[id] = { data:null, err:"", queue:"", label:"", formErr:"", token:null, copied:false, confirm:null };
+    loadBle(id);
+  }
+  return S.ble[id];
+}
+async function loadBle(id) {
+  const g = S.ble[id];
+  try {
+    g.data = await api("/businesses/" + encodeURIComponent(id) + "/ble-receivers"); g.err = "";
+    if (!g.queue && g.data.queues.length) g.queue = g.data.queues[0].id;
+  }
+  catch (e) { if (e instanceof NotAdmin) return notAdmin(); g.err = "Could not load the receivers: " + e.message; }
+  paint();
+}
+async function bleAct(b, path, body, after) {
+  if (S.busy) return;
+  const g = S.ble[b.id];
+  S.busy = true; paint();
+  try { after(await api(path, body)); }
+  catch (e) {
+    S.busy = false;
+    if (e instanceof NotAdmin) return notAdmin();
+    g.formErr = e.message; paint(); return;
+  }
+  S.busy = false;
+  await loadBle(b.id);
+}
+function bleBlock(b) {
+  const g = bleState(b.id);
+  const base = "/businesses/" + encodeURIComponent(b.id) + "/ble-receivers";
+  const box = el("div", { class:"cc", "aria-label":"Bluetooth gate" }, el("h3", { text:"Bluetooth gate" }));
+  if (g.err) return box.append(el("p", { class:"err", role:"alert", text:g.err })), box;
+  if (!g.data) return box.append(el("p", { class:"sub", text:"Loading…" })), box;
+  const qs = g.data.queues;
+  if (!qs.length) return box.append(el("p", { class:"sub", text:"No active queue: a receiver belongs to one queue's door." })), box;
+  const qName = (id) => { const q = qs.find((x) => x.id === id); return q ? q.name : "Archived queue"; };
+  box.append(el("p", { class:"sub", text:"A receiver at a room's door hears the called ticket arrive and leave. " +
+    "Auto-next calls the next person when the gate marks someone served." }));
+  box.append(el("ul", null, ...qs.map((q) => el("li", null,
+    el("span", { class:"what", text:q.name + " · auto-next " + (q.autoNext ? "on" : "off") }),
+    btn(q.autoNext ? "Turn off" : "Turn on", "", () => bleAct(b, "/queues/" + encodeURIComponent(q.id) + "/auto-next",
+      { autoNext:!q.autoNext }, () => toast("Auto-next " + (q.autoNext ? "off" : "on") + ": " + q.name, true)))))));
+  if (g.token) {
+    box.append(el("div", { class:"tok", role:"status" },
+      el("p", { text:"Copy this token into the receiver now. It is shown only once." }),
+      el("code", { id:"ble-token", text:g.token }),
+      el("div", { class:"acts" },
+        btn(g.copied ? "Copied" : "Copy", "pri", async () => {
+          try { await navigator.clipboard.writeText(g.token); g.copied = true; }
+          catch { const t = $("#ble-token"); if (t) getSelection().selectAllChildren(t); }
+          paint();
+        }),
+        btn("Done", "", () => { g.token = null; g.copied = false; paint(); }))));
+  }
+  if (g.data.items.length) {
+    box.append(el("ul", null, ...g.data.items.map((k) => el("li", null,
+      el("span", { class:"what" + (k.revokedAt ? " off" : "") }, k.label + " · " + qName(k.queueId) + " · ",
+        k.revokedAt ? el("span", { title:exact(k.revokedAt), text:"revoked " + ago(k.revokedAt) })
+          : el("span", { title:exact(k.createdAt), text:"added " + ago(k.createdAt) })),
+      k.revokedAt ? null : g.confirm === k.id
+        ? el("span", { class:"acts" },
+            btn("Revoke now", "danger", () => bleAct(b, base + "/" + encodeURIComponent(k.id) + "/revoke", {}, () => { g.confirm = null; toast("Receiver revoked: " + k.label, true); })),
+            btn("Cancel", "", () => { g.confirm = null; paint(); }))
+        : btn("Revoke", "", () => { g.confirm = k.id; paint(); })))));
+  }
+  const select = el("select", { onchange:(e) => { g.queue = e.target.value; } },
+    ...qs.map((q) => el("option", { value:q.id, selected:q.id === g.queue, text:q.name })));
+  box.append(el("form", { novalidate:true, onsubmit:(e) => {
+      e.preventDefault();
+      const label = g.label.trim();
+      if (!label) { g.formErr = "Name the receiver, for example “Room 1 door”."; paint(); return; }
+      g.formErr = "";
+      bleAct(b, base, { queueId:g.queue, label }, (r) => { g.token = r.token; g.copied = false; g.label = ""; });
+    } },
+    el("label", null, "Name", el("input", { class:"lab", type:"text", value:g.label, oninput:(e) => { g.label = e.target.value; } })),
+    el("label", null, "Queue", select),
+    el("button", { class:"btn", type:"submit", disabled:S.busy, text:"Add receiver" })),
+    el("div", { class:"err", role:"alert", text:g.formErr }));
+  return box;
 }
 
 // ---------- Crowd counter (demo 2026-12-09) ----------
@@ -948,7 +1037,7 @@ onAuthStateChanged(auth, (user) => {
   avatar.textContent = (email[0] || "?").toUpperCase();
   avatar.setAttribute("aria-label", "Account " + email);
   if (user) {
-    Object.assign(S, { pend:null, done:null, wait:null, pPage:0, dPage:0, wPage:0, loading:true, open:null, ask:null, cur:0, crowd:{} });
+    Object.assign(S, { pend:null, done:null, wait:null, pPage:0, dPage:0, wPage:0, loading:true, open:null, ask:null, cur:0, crowd:{}, ble:{} });
     paint(); reload();
   } else { $("#content").replaceChildren(); $("#signin-error").textContent = notice; }
 });

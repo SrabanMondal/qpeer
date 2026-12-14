@@ -13,6 +13,7 @@ import {
 } from "./middleware/auth";
 import { requestContext } from "./middleware/request-context";
 import { adminRoutes } from "./modules/admin/routes";
+import { bleRoutes } from "./modules/ble/routes";
 import { businessRoutes } from "./modules/business/routes";
 import { crowdRoutes } from "./modules/crowd/routes";
 import { demoRoutes } from "./modules/demo/routes";
@@ -91,6 +92,8 @@ export function createApp(deps?: AppDeps) {
 
   // Crowd counter (demo, 2026-12-09): the counter's own bearer token, not Firebase.
   app.route("/v1", crowdRoutes);
+  // Bluetooth gate (demo, 2026-12-14): the receiver's own bearer token.
+  app.route("/v1", bleRoutes);
 
   // Everything else under /v1 needs a valid Firebase ID token.
   app.use(

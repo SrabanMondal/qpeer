@@ -654,6 +654,7 @@ describe("QueueDO timers, outbox and persistence", () => {
         farFanout: null,
         validityExpiry: 350,
         autoClose: 320,
+        earlyCall: 310,
       }),
     ).toBe(300);
     expect(
@@ -666,6 +667,7 @@ describe("QueueDO timers, outbox and persistence", () => {
         farFanout: null,
         validityExpiry: null,
         autoClose: null,
+        earlyCall: null,
       }),
     ).toBeNull();
   });

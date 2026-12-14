@@ -1,16 +1,21 @@
 import {
+  AdminAutoNextBody,
   AdminChangesReviewedBody,
   AdminRejectBody,
+  CreateBleReceiverBody,
   CreateCrowdCounterBody,
 } from "@qpeer/shared";
 import { type Context, Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
+import { db } from "../../db/client";
 import type { AppEnv, Bindings } from "../../env";
 import { AppError } from "../../lib/errors";
 import { parseBody, parseQuery } from "../../lib/validate";
 import { requireAdmin } from "../../middleware/admin-auth";
 import type { KeySource } from "../../middleware/auth";
+import * as ble from "../ble/service";
+import { updateQueue } from "../business/service";
 import * as crowd from "../crowd/service";
 import {
   type AdminWebConfig,
@@ -220,6 +225,46 @@ export function adminRoutes(opts: { firebaseKeys?: KeySource } = {}) {
             ),
           ),
       )
+      // Bluetooth gate (demo, 2026-12-14): a business's receivers (one per
+      // queue's door); the token of a new one is in the create answer only.
+      .get("/api/businesses/:id/ble-receivers", async (c) =>
+        c.json(await ble.listReceivers(c.env.DB, c.req.param("id"))),
+      )
+      .post("/api/businesses/:id/ble-receivers", sameOriginJson, async (c) => {
+        const body = await parseBody(c, CreateBleReceiverBody);
+        return c.json(
+          await ble.createReceiver(
+            c.env.DB,
+            c.req.param("id"),
+            body,
+            c.get("clock").now(),
+          ),
+          201,
+        );
+      })
+      .post(
+        "/api/businesses/:id/ble-receivers/:receiverId/revoke",
+        sameOriginJson,
+        async (c) =>
+          c.json(
+            await ble.revokeReceiver(
+              c.env.DB,
+              c.req.param("id"),
+              c.req.param("receiverId"),
+              c.get("clock").now(),
+            ),
+          ),
+      )
+      // The queue's `autoNext` (the app has no switch for it yet).
+      .post("/api/queues/:id/auto-next", sameOriginJson, async (c) => {
+        const body = await parseBody(c, AdminAutoNextBody);
+        const q = await updateQueue(
+          { db: db(c.env.DB), env: c.env, now: c.get("clock").now() },
+          c.req.param("id"),
+          { settings: { autoNext: body.autoNext } },
+        );
+        return c.json({ queueId: q.id, autoNext: body.autoNext });
+      })
       .get("/api/signups", async (c) => {
         const q = parseQuery(c, PageQuery);
         return c.json(await service.listSignups(c.env.DB, q.page));
