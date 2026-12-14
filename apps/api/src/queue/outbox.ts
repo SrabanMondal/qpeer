@@ -46,6 +46,8 @@ export interface TokenUpsertPayload {
   checkCode?: string | null;
   checkedInAt?: number | null;
   missedAt?: number | null;
+  /** Bluetooth gate stage 2: the ticket's beacon secret (absent in older items). */
+  beaconSecret?: string | null;
 }
 
 /**
@@ -245,8 +247,8 @@ function upsertTokenStmt(d1: D1Database, t: TokenUpsertPayload) {
     .prepare(
       `INSERT INTO tokens (id, queue_id, session_id, business_id, user_id, number, series, class, method,
          state, joined_at, called_at, served_at, ended_at, end_reason, payment_id, rev, created_at, updated_at,
-         device_hash, expires_at, check_code, checked_in_at, missed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         device_hash, expires_at, check_code, checked_in_at, missed_at, beacon_secret)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          state = excluded.state, called_at = excluded.called_at, served_at = excluded.served_at,
          ended_at = excluded.ended_at, end_reason = excluded.end_reason, payment_id = excluded.payment_id,
@@ -255,7 +257,8 @@ function upsertTokenStmt(d1: D1Database, t: TokenUpsertPayload) {
          class = excluded.class, expires_at = excluded.expires_at,
          check_code = COALESCE(tokens.check_code, excluded.check_code),
          user_id = COALESCE(tokens.user_id, excluded.user_id),
-         checked_in_at = excluded.checked_in_at, missed_at = excluded.missed_at
+         checked_in_at = excluded.checked_in_at, missed_at = excluded.missed_at,
+         beacon_secret = COALESCE(tokens.beacon_secret, excluded.beacon_secret)
        WHERE excluded.rev > tokens.rev`,
     )
     .bind(
@@ -283,6 +286,7 @@ function upsertTokenStmt(d1: D1Database, t: TokenUpsertPayload) {
       t.checkCode ?? null,
       t.checkedInAt ?? null,
       t.missedAt ?? null,
+      t.beaconSecret ?? null,
     );
 }
 

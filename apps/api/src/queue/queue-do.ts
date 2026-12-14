@@ -3,9 +3,17 @@ import {
   type AlertKind,
   autoCloseAt,
   BLE_EARLY_CALL_FRACTION,
+  BLE_START_PEOPLE_AHEAD,
+  BLE_WAKE_VERSION,
+  BLE_WINDOW_SKEW,
+  type BleBeacon,
   type BleGateState,
   type BleGateTicket,
   type BleOutcome,
+  type BleWakeData,
+  type BleWakeKind,
+  bleBeaconFor,
+  bleWindowIndex,
   CLAIM_MAX_FAILS,
   CLAIM_WINDOW_MS,
   type ConsoleState,
@@ -27,6 +35,7 @@ import {
   type LaneState,
   type LiveStatus,
   lateWindowEndsAt,
+  matchRotatingBeacon,
   newPriorityPeopleAhead,
   newRegularPeopleAhead,
   nextLane,
@@ -48,6 +57,7 @@ import {
   type WeeklyHours,
   withinLateWindow,
 } from "@qpeer/shared";
+import { BeaconIdCache, newBeaconSecret } from "../lib/beacon";
 import { pushTransport } from "../modules/notifications/expo-push";
 import {
   currentRate,
@@ -76,6 +86,7 @@ import {
 import {
   ALERT_BITS,
   alertText,
+  BLE_WAKE_BITS,
   CONSOLE_TAG,
   encode,
   HEAD_BACK_LEAD_MS,
@@ -83,6 +94,7 @@ import {
   LIVE_PING,
   LIVE_PONG,
   NEAR_POSITIONS,
+  placeName,
   type SocketAttachment,
   tokenTag,
 } from "./protocol";
@@ -216,8 +228,11 @@ export interface PaidOutcome {
 }
 
 export interface TokenWithOwner {
+  /** Never carries `beacon`: the Worker adds it for the owner only. */
   token: TokenView;
   userId: string | null;
+  /** Bluetooth gate stage 2: the owner's beacon section (active tickets with a secret). */
+  beacon?: BleBeacon | null;
 }
 
 /** Load-test audit view of one DO (see `auditTokens`). */
@@ -334,6 +349,8 @@ export class QueueDO extends DurableObject<Env> {
   private readonly store: QueueStore;
   private rowChain: Promise<void> = Promise.resolve();
   private sideChain: Promise<void> = Promise.resolve();
+  /** Bluetooth gate stage 2: rotating ids per (secret, window), memory only. */
+  private readonly beaconIds = new BeaconIdCache();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -818,7 +835,11 @@ export class QueueDO extends DurableObject<Env> {
       (now, v) => {
         const row = this.store.token(v.id);
         if (!row) throw new Error("allocated token missing");
-        return { token: this.tokenView(row, now), created: v.created };
+        // Walk-ins and reservations answer their owner (staff-made: none).
+        return {
+          token: this.tokenView(row, now, undefined, input.userId !== null),
+          created: v.created,
+        };
       },
     );
   }
@@ -967,11 +988,20 @@ export class QueueDO extends DurableObject<Env> {
             tokenId: mine.id,
           });
         }
-        this.change(id, { user_id: userId }, now, fx);
+        // Stage 2: a staff-made ticket gets its beacon secret with its owner.
+        this.change(
+          id,
+          {
+            user_id: userId,
+            beacon_secret: t.beacon_secret ?? newBeaconSecret(),
+          },
+          now,
+          fx,
+        );
         this.audit("claim", now, { tokenId: id });
         return ok(null);
       },
-      (now) => this.viewById(id, now),
+      (now) => this.viewById(id, now, true),
     );
   }
 
@@ -1095,6 +1125,9 @@ export class QueueDO extends DurableObject<Env> {
       payment_id: input.paymentId ?? null,
       cancel_refund_pct: null,
       holder_name: input.holderName ?? null,
+      // Stage 2: tickets with an owner get a beacon secret at once; a
+      // staff-made one gets it when it is claimed.
+      beacon_secret: input.userId ? newBeaconSecret() : null,
     });
     this.recordToken(id, now);
     this.bump(now, { joins: 1 });
@@ -1289,6 +1322,8 @@ export class QueueDO extends DurableObject<Env> {
           payment_id: input.paymentId,
           cancel_refund_pct: settings.priorityCancelRefundPct,
           holder_name: null,
+          // Stage 2: kept through check-in (the same row).
+          beacon_secret: newBeaconSecret(),
         });
         this.countSale(now);
         this.recordToken(id, now);
@@ -1297,7 +1332,10 @@ export class QueueDO extends DurableObject<Env> {
         fx.touched.add(id);
         return ok({ id, created: true });
       },
-      (now, v) => ({ token: this.viewById(v.id, now), created: v.created }),
+      (now, v) => ({
+        token: this.viewById(v.id, now, true),
+        created: v.created,
+      }),
     );
   }
 
@@ -1360,7 +1398,7 @@ export class QueueDO extends DurableObject<Env> {
         this.audit("check_in", now, { tokenId, label: `P${number}` });
         return ok(null);
       },
-      (now) => this.viewById(tokenId, now),
+      (now) => this.viewById(tokenId, now, true),
     );
   }
 
@@ -1413,7 +1451,7 @@ export class QueueDO extends DurableObject<Env> {
         this.audit("upgrade", now, { tokenId: t.id });
         return ok(null);
       },
-      (now) => this.viewById(id, now),
+      (now) => this.viewById(id, now, true),
     );
   }
 
@@ -1618,7 +1656,7 @@ export class QueueDO extends DurableObject<Env> {
           s.setAlertFlags(called.id, called.alert_flags & ~ALERT_BITS.called);
         }
         for (const sv of u.served) {
-          this.change(
+          const back = this.change(
             sv.id,
             {
               state: "CALLED",
@@ -1629,6 +1667,12 @@ export class QueueDO extends DurableObject<Env> {
             },
             now,
             fx,
+          );
+          // Stage 2: its ble_stop went out; wake it again (and stop again later).
+          s.setAlertFlags(
+            sv.id,
+            back.alert_flags &
+              ~(BLE_WAKE_BITS.ble_start | BLE_WAKE_BITS.ble_stop),
           );
         }
         s.set("ewma", u.prev.ewma);
@@ -1707,7 +1751,7 @@ export class QueueDO extends DurableObject<Env> {
         const r = this.rejoinCore(t, now, fx);
         return r.ok ? ok(null) : r;
       },
-      (now) => this.viewById(tokenId, now),
+      (now) => this.viewById(tokenId, now, true),
     );
   }
 
@@ -2158,7 +2202,7 @@ export class QueueDO extends DurableObject<Env> {
         this.bump(now, { leaves: 1 });
         return ok(null);
       },
-      (now) => this.viewById(tokenId, now),
+      (now) => this.viewById(tokenId, now, userId !== null),
     );
   }
 
@@ -2203,7 +2247,11 @@ export class QueueDO extends DurableObject<Env> {
         refundPct = r.pct;
         return ok(null);
       },
-      (now) => ({ token: this.viewById(tokenId, now), refund, refundPct }),
+      (now) => ({
+        token: this.viewById(tokenId, now, userId !== null),
+        refund,
+        refundPct,
+      }),
     );
   }
 
@@ -2265,7 +2313,28 @@ export class QueueDO extends DurableObject<Env> {
   async getToken(tokenId: string): Promise<DoResult<TokenWithOwner>> {
     const row = this.store.token(tokenId);
     if (!row) return fail("not_found", "Token not found");
-    return ok({ token: this.tokenView(row, this.now()), userId: row.user_id });
+    return ok({
+      token: this.tokenView(row, this.now()),
+      userId: row.user_id,
+      beacon: beaconOf(row),
+    });
+  }
+
+  /**
+   * Bluetooth gate stage 2: the active ticket of this queue whose rotating
+   * id (16 hex characters, tag `5150`) is `idHex` in the current window ±1
+   * (this DO's clock), or null. Ids are cached per (secret, window).
+   */
+  async resolveBeacon(idHex: string): Promise<string | null> {
+    const now = this.now();
+    this.beaconIds.prune(bleWindowIndex(now) - BLE_WINDOW_SKEW);
+    const candidates = this.store
+      .beaconCandidates()
+      .map((r) => ({ tokenId: r.id, secretHex: r.beacon_secret }));
+    if (candidates.length === 0) return null;
+    return matchRotatingBeacon(idHex, candidates, now, (secret, w) =>
+      this.beaconIds.idOf(secret, w),
+    );
   }
 
   async getState(): Promise<ConsoleState> {
@@ -2405,7 +2474,11 @@ export class QueueDO extends DurableObject<Env> {
       if (!row || !tokenId) return new Response("Not found", { status: 404 });
       attachment = { kind: "token", tokenId };
       tag = tokenTag(tokenId);
-      first = encode({ type: "token", token: this.tokenView(row, now) });
+      // The Worker let only the ticket's owner open this socket.
+      first = encode({
+        type: "token",
+        token: this.tokenView(row, now, undefined, true),
+      });
     }
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
@@ -2591,10 +2664,16 @@ export class QueueDO extends DurableObject<Env> {
     now: number,
     fx: Fx,
   ): TokenRow {
+    const ending =
+      patch.state !== undefined &&
+      ENDED_STATES.has(patch.state) &&
+      this.store.token(id)?.state !== patch.state;
     const row = this.store.updateToken(id, patch);
     this.recordToken(id, now);
     fx.changed = true;
     fx.touched.add(id);
+    // Bluetooth gate stage 2: the app stops advertising when a ticket ends.
+    if (ending) this.wake(row, "ble_stop", now);
     return row;
   }
 
@@ -2629,6 +2708,7 @@ export class QueueDO extends DurableObject<Env> {
       checkCode: t.check_code,
       checkedInAt: t.checked_in_at,
       missedAt: t.missed_at,
+      beaconSecret: t.beacon_secret ?? null,
     };
     s.enqueue("token_upsert", payload, now);
   }
@@ -2682,6 +2762,8 @@ export class QueueDO extends DurableObject<Env> {
     }
     // Bluetooth gate: "come to the door now" once the early call is due.
     this.earlyCallTick(now, fx);
+    // Bluetooth gate stage 2: wake the app to start advertising.
+    this.bleStartTick(status, now);
 
     const snap = s.get("snapshot");
     const dirty = snap.dirty || fx.changed;
@@ -2844,6 +2926,63 @@ export class QueueDO extends DurableObject<Env> {
         title: text.title,
         body: text.body,
       },
+      now,
+    );
+  }
+
+  /**
+   * Bluetooth gate stage 2: `ble_start` to tickets with a secret and an
+   * owner that are `BLE_START_PEOPLE_AHEAD` (3) or fewer from the front of
+   * the call order, or at a counter / in grace, whichever comes first. Once
+   * per ticket (`wake`). Not while the queue is closed.
+   */
+  private bleStartTick(status: LiveStatus, now: number): void {
+    if (status === "closed") return;
+    const s = this.store;
+    const rows = [
+      ...this.callOrderRows(BLE_START_PEOPLE_AHEAD + 1),
+      ...s.byState("CALLED"),
+      ...s.byState("GRACE"),
+    ];
+    for (const r of rows) {
+      if (r.beacon_secret && r.user_id) this.wake(r, "ble_start", now);
+    }
+  }
+
+  /**
+   * A silent Bluetooth wake message (stage 2) through the push outbox, at
+   * most once per ticket per kind (`BLE_WAKE_BITS`). Only tickets with a
+   * beacon secret and an owner; a user without devices gets nothing (the
+   * push step finds no device).
+   */
+  private wake(row: TokenRow, kind: BleWakeKind, now: number): void {
+    const bit = BLE_WAKE_BITS[kind];
+    const current = this.store.token(row.id);
+    if (!current || current.alert_flags & bit) return;
+    if (!current.user_id || !current.beacon_secret) return;
+    const queueId = this.store.get("queue_id");
+    if (!queueId) return;
+    this.store.setAlertFlags(row.id, current.alert_flags | bit);
+    const labels = this.store.get("labels");
+    const wake: BleWakeData =
+      kind === "ble_start"
+        ? {
+            kind,
+            v: BLE_WAKE_VERSION,
+            tokenId: current.id,
+            queueId,
+            placeName: placeName(labels.queueName, labels.businessName),
+          }
+        : {
+            kind,
+            v: BLE_WAKE_VERSION,
+            tokenId: current.id,
+            queueId,
+            state: current.state,
+          };
+    this.store.enqueue(
+      "push",
+      { userId: current.user_id, tokenId: current.id, queueId, kind, wake },
       now,
     );
   }
@@ -3085,7 +3224,8 @@ export class QueueDO extends DurableObject<Env> {
       const row = s.token(att.tokenId);
       if (!row) continue;
       vc ??= this.viewCtx(now);
-      const view = this.tokenView(row, now, vc);
+      // Token sockets are the owner's (authorizeLive checks the owner).
+      const view = this.tokenView(row, now, vc, true);
       const touched = fx.touched.has(row.id);
       const near =
         touched ||
@@ -3115,10 +3255,11 @@ export class QueueDO extends DurableObject<Env> {
   // Internals: views
   // =====================================================================
 
-  private viewById(id: string, now: number): TokenView {
+  /** `forOwner`: the answer goes to the ticket's owner (adds `beacon`). */
+  private viewById(id: string, now: number, forOwner = false): TokenView {
     const row = this.store.token(id);
     if (!row) throw new Error(`token ${id} missing`);
-    return this.tokenView(row, now);
+    return this.tokenView(row, now, undefined, forOwner);
   }
 
   /** Lane counts, credits, ETA inputs and settings shared by the views of one call. */
@@ -3207,10 +3348,16 @@ export class QueueDO extends DurableObject<Env> {
     };
   }
 
+  /**
+   * `forOwner` (Bluetooth gate stage 2): only views that go to the ticket's
+   * owner carry `beacon` (owner HTTP answers, the owner's socket). Staff,
+   * console and every other caller leave it false.
+   */
   private tokenView(
     row: TokenRow,
     now: number,
     vc: ViewCtx = this.viewCtx(now),
+    forOwner = false,
   ): TokenView {
     const s = this.store;
     const status = vc.status;
@@ -3269,6 +3416,7 @@ export class QueueDO extends DurableObject<Env> {
       priority: priorityInfo(vc.settings),
       upgrade: waiting ? this.upgradeOffer(row, vc, now, range) : null,
       cancelRefundPct: this.cancelRefundPct(row, now, vc),
+      ...(forOwner ? ownerBeacon(row) : {}),
     };
   }
 
@@ -3473,6 +3621,23 @@ function isActive(t: TokenRow): boolean {
     t.state === "MISSED"
   );
 }
+
+/**
+ * Bluetooth gate stage 2: the beacon section of an active ticket with a
+ * secret and an owner, else null. For owner views only.
+ */
+function beaconOf(t: TokenRow): BleBeacon | null {
+  if (!t.beacon_secret || !t.user_id || !isActive(t)) return null;
+  return bleBeaconFor(t.beacon_secret);
+}
+
+/** `{ beacon }` for an owner view when there is one, else nothing. */
+function ownerBeacon(t: TokenRow): { beacon?: BleBeacon } {
+  const beacon = beaconOf(t);
+  return beacon ? { beacon } : {};
+}
+
+const ENDED_STATES = new Set(["SERVED", "EXPIRED", "LEFT", "CANCELLED"]);
 
 /** Paid: a remote reservation, a pass, or an upgraded ticket. */
 function isPaid(t: TokenRow): boolean {

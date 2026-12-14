@@ -15,6 +15,7 @@ import threading
 import time
 
 from . import config
+from .beacon import display_id
 from .gate import Gate
 from .scan import adv_beacon, start_scanner
 
@@ -41,7 +42,7 @@ def _calibrate(seconds: float, mode: str):
             while time.monotonic() < end:
                 await asyncio.sleep(1.0)
                 now = time.monotonic()
-                row = [f"{bid} {r:5.0f} dBm" + (" (old)" if now - t > 3 else "") for bid, (r, t) in sorted(last.items())]
+                row = [f"{display_id(bid)} {r:5.0f} dBm" + (" (old)" if now - t > 3 else "") for bid, (r, t) in sorted(last.items())]
                 print(f"[{seconds - (end - now):5.0f} s] " + ("  ".join(row) or "no QPeer beacon heard yet"))
         finally:
             await scanner.stop()
@@ -74,7 +75,7 @@ def _scan_check(seconds: float, mode: str):
         print(f"adapter found: no ({type(e).__name__}: {e})")
         return 1
     print(f"adapter found: yes ({mode} scan, {seconds:.0f} s)")
-    print(f"advertisements heard: {seen['all']}; QPeer beacons: {', '.join(sorted(seen['qpeer'])) or 'none'}")
+    print(f"advertisements heard: {seen['all']}; QPeer beacons: {', '.join(sorted(display_id(b) for b in seen['qpeer'])) or 'none'}")
     return 0
 
 
@@ -90,7 +91,7 @@ def _run(a):
         if e["called"]:
             extra += f" called #{e['called']}"
         label = f" #{e['label']}" if e["label"] and not e["served"] else ""
-        print(f"  {e['beaconId']} {e['type']:<7} rssi {e['rssi']} -> {e['status']} {what}{label}{extra}", flush=True)
+        print(f"  {display_id(e['beaconId'])} {e['type']:<7} rssi {e['rssi']} -> {e['status']} {what}{label}{extra}", flush=True)
 
     gate.on_event = show
     gate.start()

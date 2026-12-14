@@ -22,7 +22,7 @@ import {
  * Schema changes are applied lazily in `migrate()`, keyed by `schema_version`
  * in `meta`. Every value in `meta` is JSON text.
  */
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 /** Active = holds a ticket (Step 4 adds BOOKED and MISSED). */
 const ACTIVE_SQL = "('BOOKED','WAITING','CALLED','GRACE','MISSED')";
@@ -85,6 +85,11 @@ export type TokenRow = {
   arrived_at?: number | null;
   /** Bluetooth gate (schema v8): a WAITING ticket heard near the door. */
   here_at?: number | null;
+  /**
+   * Bluetooth gate stage 2 (schema v9): the ticket's beacon secret, 16
+   * random bytes as hex; null until the ticket has an owner. Never logged.
+   */
+  beacon_secret?: string | null;
 };
 
 export type OutboxKind =
@@ -432,6 +437,10 @@ export class QueueStore {
       this.addColumn("hourly", "ble_arrived", "INTEGER NOT NULL DEFAULT 0");
       this.addColumn("hourly", "ble_left", "INTEGER NOT NULL DEFAULT 0");
     }
+    if (version < 9) {
+      // Bluetooth gate stage 2 (2026-12-14): per-ticket beacon secret.
+      this.addColumn("tokens", "beacon_secret", "TEXT");
+    }
     this.cache.clear();
     this.set("schema_version", SCHEMA_VERSION);
   }
@@ -556,8 +565,8 @@ export class QueueStore {
         joined_at, called_at, counter, grace_until, served_at, ended_at, end_reason,
         payment_order_id, alert_flags, rev, grace_ms, cancel_window_ms, eta_low_at_join, eta_high_at_join,
         device_hash, expires_at, carried, check_code, checked_in_at, missed_at, rejoined,
-        upgrade_order_id, payment_id, cancel_refund_pct, holder_name)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        upgrade_order_id, payment_id, cancel_refund_pct, holder_name, beacon_secret)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       t.id,
       t.session_id,
       t.number,
@@ -592,7 +601,22 @@ export class QueueStore {
       t.payment_id,
       t.cancel_refund_pct,
       t.holder_name,
+      t.beacon_secret ?? null,
     );
+  }
+
+  /**
+   * Bluetooth gate stage 2: active tickets with a beacon secret (the
+   * rotating-id candidates of this queue), oldest first.
+   */
+  beaconCandidates(): { id: string; beacon_secret: string }[] {
+    return this.sql
+      .exec<{ id: string; beacon_secret: string }>(
+        `SELECT id, beacon_secret FROM tokens
+         WHERE beacon_secret IS NOT NULL AND state IN ${ACTIVE_SQL}
+         ORDER BY joined_at, id`,
+      )
+      .toArray();
   }
 
   /** Updates the given columns and bumps `rev`. Returns the new row. */

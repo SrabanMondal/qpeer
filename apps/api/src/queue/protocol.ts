@@ -35,6 +35,13 @@ export const ALERT_BITS: Record<AlertKind, number> = {
   come_now: 256,
 };
 
+/**
+ * Bluetooth wake bits (stage 2), in the same `alert_flags`: each wake
+ * message at most once per ticket. Not reset by skip or rejoin (the app
+ * keeps advertising until the ticket ends).
+ */
+export const BLE_WAKE_BITS = { ble_start: 512, ble_stop: 1024 } as const;
+
 /** Head-back alert lead: fire when the expected call is this close. */
 export const HEAD_BACK_LEAD_MS = 15 * 60_000;
 /** No head-back alert in the first minutes after joining (walk-ins are on site). */
@@ -109,7 +116,7 @@ export function alertText(
 }
 
 /** "Eye OPD, Residency Road Eye Care", or just one name when they match. */
-function placeName(queueName: string, businessName: string): string {
+export function placeName(queueName: string, businessName: string): string {
   const q = queueName.trim();
   const b = businessName.trim();
   if (!b || q.toLowerCase() === b.toLowerCase()) return q || b;

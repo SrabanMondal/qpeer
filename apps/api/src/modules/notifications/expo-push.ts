@@ -1,4 +1,9 @@
-import { type AlertKind, PUSH_CHANNEL_ID } from "@qpeer/shared";
+import {
+  type AlertKind,
+  type BleWakeData,
+  type BleWakeKind,
+  PUSH_CHANNEL_ID,
+} from "@qpeer/shared";
 
 /**
  * Expo Push API (architecture doc §11). Messages go out in batches of ≤ 100;
@@ -11,14 +16,25 @@ const RECEIPTS_URL = "https://exp.host/--/api/v2/push/getReceipts";
 export const EXPO_BATCH = 100;
 const TIMEOUT_MS = 5_000;
 
+/**
+ * A visible alert has a title, body, channel and sound. A Bluetooth wake
+ * message (`ble_start` / `ble_stop`, stage 2) is data-only: no title, body,
+ * sound or channel, `priority: "high"` (Android: FCM high priority) and
+ * `contentAvailable: true` (iOS background). Expo docs: a message with only
+ * `data` is a headless background notification; the app's background
+ * notification task gets it, also when the app is terminated.
+ */
 export interface ExpoMessage {
   to: string;
-  title: string;
-  body: string;
-  data: { tokenId: string; queueId: string; kind: AlertKind };
-  channelId: string;
+  /** Absent on wake messages (data only). */
+  title?: string;
+  body?: string;
+  data: { tokenId: string; queueId: string; kind: AlertKind } | BleWakeData;
+  channelId?: string;
   priority: "high";
-  sound: "default";
+  sound?: "default";
+  /** Wake messages only (iOS background; ignored on Android). */
+  contentAvailable?: true;
 }
 
 export type ExpoTicket =
@@ -111,13 +127,38 @@ export function pushTransport(env: object): PushTransport {
   return expoTransport(typeof token === "string" ? token : undefined);
 }
 
-export interface AlertPush {
-  userId: string;
-  tokenId: string;
-  queueId: string;
-  kind: AlertKind;
-  title: string;
-  body: string;
+export type AlertPush =
+  | {
+      userId: string;
+      tokenId: string;
+      queueId: string;
+      kind: AlertKind;
+      title: string;
+      body: string;
+    }
+  | {
+      /** Bluetooth wake message (stage 2): silent, data only. */
+      userId: string;
+      tokenId: string;
+      queueId: string;
+      kind: BleWakeKind;
+      wake: BleWakeData;
+    };
+
+/** The Expo message of one alert to one device. */
+export function expoMessage(to: string, alert: AlertPush): ExpoMessage {
+  if ("wake" in alert) {
+    return { to, data: alert.wake, priority: "high", contentAvailable: true };
+  }
+  return {
+    to,
+    title: alert.title,
+    body: alert.body,
+    data: { tokenId: alert.tokenId, queueId: alert.queueId, kind: alert.kind },
+    channelId: PUSH_CHANNEL_ID,
+    priority: "high",
+    sound: "default",
+  };
 }
 
 /**
@@ -161,19 +202,7 @@ export async function sendAlerts(
   const messages: ExpoMessage[] = [];
   for (const alert of alerts) {
     for (const to of devices.get(alert.userId) ?? []) {
-      messages.push({
-        to,
-        title: alert.title,
-        body: alert.body,
-        data: {
-          tokenId: alert.tokenId,
-          queueId: alert.queueId,
-          kind: alert.kind,
-        },
-        channelId: PUSH_CHANNEL_ID,
-        priority: "high",
-        sound: "default",
-      });
+      messages.push(expoMessage(to, alert));
     }
   }
 

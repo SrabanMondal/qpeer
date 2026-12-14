@@ -534,12 +534,8 @@ describe("Bluetooth gate: POST /v1/ble/events and the admin block", () => {
     must(await other.stub.next(1));
     const id = beacon();
     await bindBeacon(env.DB, id, x.id, api.clock.t);
-    expect(await resolveBeacon(env.DB, mine.queueId, id, api.clock.t)).toBe(
-      null,
-    );
-    expect(await resolveBeacon(env.DB, other.queueId, id, api.clock.t)).toBe(
-      x.id,
-    );
+    expect(await resolveBeacon(env, mine.queueId, id, api.clock.t)).toBe(null);
+    expect(await resolveBeacon(env, other.queueId, id, api.clock.t)).toBe(x.id);
     const res = await event(r.token, id, "arrived");
     expect(res.outcome).toBe("unknown_beacon");
     expect(res.state.queueId).toBe(mine.queueId);
@@ -554,11 +550,11 @@ describe("Bluetooth gate: POST /v1/ble/events and the admin block", () => {
     const b = await join(q.stub);
     const id = beacon();
     await bindBeacon(env.DB, id, a.id, api.clock.t, 1000);
-    expect(await resolveBeacon(env.DB, q.queueId, id, api.clock.t)).toBe(a.id);
+    expect(await resolveBeacon(env, q.queueId, id, api.clock.t)).toBe(a.id);
     expect(
-      await resolveBeacon(env.DB, q.queueId, id, api.clock.t + 1000),
+      await resolveBeacon(env, q.queueId, id, api.clock.t + 1000),
     ).toBeNull();
     await bindBeacon(env.DB, id, b.id, api.clock.t);
-    expect(await resolveBeacon(env.DB, q.queueId, id, api.clock.t)).toBe(b.id);
+    expect(await resolveBeacon(env, q.queueId, id, api.clock.t)).toBe(b.id);
   });
 });

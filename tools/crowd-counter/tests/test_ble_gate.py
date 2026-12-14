@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from ble_gate import config
-from ble_gate.beacon import QPEER_SERVICE_UUID, beacon_id
+from ble_gate.beacon import QPEER_SERVICE_UUID, beacon_id, display_id
 from ble_gate.gate import Gate
 from ble_gate.smoothing import BeaconTracker, GateConfig, run_sequence
 
@@ -134,12 +134,41 @@ def test_other_devices_are_ignored():
     assert beacon_id({}) is None
     assert beacon_id({"0000feaa-0000-1000-8000-00805f9b34fb": b"QPDEMO01"}) is None
     assert beacon_id({QPEER_SERVICE_UUID: b"QPDEM"}) is None
-    assert beacon_id({QPEER_SERVICE_UUID: b"QP DEMO1"}) is None
     assert beacon_id({QPEER_SERVICE_UUID: b"\xff\xfe\x00QPDEMO"}) is None
+    # Not ASCII and no QP tag: not ours.
+    assert beacon_id({QPEER_SERVICE_UUID: b"AB\x00\x01\x02\x03\x04\x05"}) is None
     assert beacon_id(None, {0x004C: b"QPDEMO01"}, "Galaxy Buds") is None
     # Fallbacks need the QP prefix.
     assert beacon_id(None, {0xFFFF: b"ABCDEFGH"}) is None
     assert beacon_id(None, None, "TV-LIVING") is None
+
+
+def test_rotating_id_with_qp_tag_is_sent_as_hex_and_shown_short():
+    # Stage 2: "QP" + 6 HMAC bytes (the shared known vector, packages/shared/src/ble.test.ts).
+    raw = bytes.fromhex("5150bb9a1704acca")
+    bid = beacon_id({QPEER_SERVICE_UUID: raw})
+    assert bid == "5150bb9a1704acca"
+    assert display_id(bid) == "5150…acca"
+    # Tagged bytes that happen to be printable but not A-Z/0-9 are hex too, never upper-cased.
+    assert beacon_id({QPEER_SERVICE_UUID: b"QP demo1"}) == b"QP demo1".hex()
+    assert beacon_id({QPEER_SERVICE_UUID: b"QPab12cd"}) == b"QPab12cd".hex()
+    # A QPDEMO ASCII id stays ASCII and is shown in full.
+    assert display_id("QPDEMO01") == "QPDEMO01"
+
+
+def test_page_state_shows_rotating_ids_short(tmp_path):
+    t = [0.0]
+    s = config.load(tmp_path / "none.json", tmp_path / "none.env", demo=True)
+    gate = Gate(s, clock=lambda: t[0])
+    for i in range(30):
+        t[0] = i * 0.3
+        gate.feed("5150bb9a1704acca", -55)
+    st = gate.state()
+    assert st["beacons"][0]["beaconId"] == "5150…acca"
+    assert st["events"][0]["beaconId"] == "5150…acca"
+    assert "5150bb9a1704acca" not in repr(st)
+    # The full id is what goes to QPeer.
+    assert gate.events[0]["beaconId"] == "5150bb9a1704acca"
 
 
 def test_fallback_formats():

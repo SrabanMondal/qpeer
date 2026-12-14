@@ -932,7 +932,7 @@ describe("QueueDO alerts", () => {
     await stub.flushOutbox(); // pushes drain in the background (G2)
     expect(push.kinds(a.id)).toEqual(["called"]);
     expect(push.kinds(b.id)).toEqual(["next"]);
-    const msg = push.sent.find((m) => m.data.tokenId === a.id);
+    const msg = push.alerts().find((m) => m.data.tokenId === a.id);
     expect(msg).toMatchObject({
       channelId: "queue-alerts",
       priority: "high",
@@ -951,7 +951,8 @@ describe("QueueDO alerts", () => {
     expect(push.kinds(b.id)).toEqual(["next", "queue_paused"]);
 
     const tickets = await env.DB.prepare(
-      "SELECT kind FROM push_tickets WHERE token_id = ? ORDER BY sent_at",
+      // Bluetooth wake messages (stage 2) have tickets too; not counted here.
+      "SELECT kind FROM push_tickets WHERE token_id = ? AND kind NOT LIKE 'ble_%' ORDER BY sent_at",
     )
       .bind(a.id)
       .all();
@@ -966,9 +967,11 @@ describe("QueueDO alerts", () => {
     const u = crypto.randomUUID();
     await addDevice(u, `ExponentPushToken[c-${u}]`);
     const a = await join(stub, u);
+    await stub.flushOutbox(); // its ble_start (stage 2) goes out first
     push.failNextSends(1);
     must(await stub.close());
-    expect(await stub.flushOutbox()).toBe(1); // the push waits for its retry
+    // queue_closed and the silent ble_stop wait for their retry.
+    expect(await stub.flushOutbox()).toBe(2);
     expect(push.kinds(a.id)).toEqual([]);
     await stub.testAdvanceClock(6_000);
     await runDurableObjectAlarm(stub);
@@ -1087,9 +1090,10 @@ describe("QueueDO alerts", () => {
     const u = crypto.randomUUID();
     const tok = `ExponentPushToken[dead-${u}]`;
     await addDevice(u, tok);
-    push.dead.add(tok);
     const a = await join(stub, u);
     await join(stub);
+    await stub.flushOutbox(); // the join's ble_start (stage 2) still finds it
+    push.dead.add(tok);
     must(await stub.next(1));
     await stub.flushOutbox();
     expect(push.kinds(a.id)).toEqual(["called"]);
