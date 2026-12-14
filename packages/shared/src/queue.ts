@@ -323,8 +323,35 @@ export const TokenView = z.object({
    * when it can still be rated. Absent otherwise (and on socket messages).
    */
   rating: TokenRating.nullable().optional(),
+  // ----- Bluetooth gate stage 2 (2026-12-14). Optional so older builds still parse. -----
+  /**
+   * Only on the owner's own views (HTTP answers to the owner, the owner's
+   * socket) while the ticket is active and has a secret; absent elsewhere.
+   * See `BleBeacon` and `beaconIdFor` (ble.ts).
+   */
+  beacon: z.lazy(() => BleBeacon).optional(),
 });
 export type TokenView = z.infer<typeof TokenView>;
+
+/**
+ * The beacon section of the owner's `TokenView` (Bluetooth gate stage 2).
+ * The app advertises `beaconIdFor(hexToBytes(secret), bleWindowIndex(now,
+ * windowSec, epochSec))` as the service data of `serviceUuid` and moves to
+ * the next id at each window boundary. Never on staff, console, map or
+ * anyone else's views. (Here, not in ble.ts, so the two modules don't
+ * import each other's schemas.)
+ */
+export const BleBeacon = z.object({
+  /** The ticket's secret: 16 bytes as 32 lowercase hex characters. */
+  secret: z.string().regex(/^[0-9a-f]{32}$/),
+  /** Window 0 starts at this unix time (seconds). */
+  epochSec: z.number().int(),
+  /** Window length, seconds. */
+  windowSec: z.number().int().positive(),
+  /** The service UUID to advertise the id under. */
+  serviceUuid: z.string(),
+});
+export type BleBeacon = z.infer<typeof BleBeacon>;
 
 /**
  * Which of two views of the same token to show: the incoming one unless the

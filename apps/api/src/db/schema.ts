@@ -224,6 +224,12 @@ export const tokens = sqliteTable(
     checkedInAt: ms("checked_in_at"),
     /** Step 4: when grace ended (MISSED). */
     missedAt: ms("missed_at"),
+    /**
+     * Bluetooth gate stage 2 (0016): the ticket's beacon secret (16 random
+     * bytes, hex); null until the ticket has an owner. Only the owner's own
+     * token view carries it. Never logged.
+     */
+    beaconSecret: text("beacon_secret"),
     createdAt: ms("created_at").notNull(),
     updatedAt: ms("updated_at").notNull(),
   },

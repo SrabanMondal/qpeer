@@ -1,5 +1,7 @@
+import { hmac } from "@noble/hashes/hmac.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { z } from "zod";
-import { EarlyCall, LiveStatus, TokenState } from "./queue";
+import { type BleBeacon, EarlyCall, LiveStatus, TokenState } from "./queue";
 
 /*
  * Bluetooth gate (stage 1 demo, owner approved 2026-12-14; architecture
@@ -9,8 +11,10 @@ import { EarlyCall, LiveStatus, TokenState } from "./queue";
  * itself and sends only `arrived` / `left` events, never raw readings.
  *
  * Stage 1: the phone runs nRF Connect and advertises a fixed 8-character id
- * (`QPDEMO01`) that the demo seed binds to a ticket. Stage 2: the QPeer app
- * advertises a rotating id; only `resolveBeacon` on the server changes.
+ * (`QPDEMO01`) that the demo seed binds to a ticket. Stage 2 (server slice
+ * 1, 2026-12-14): the QPeer app advertises a rotating id made from a
+ * per-ticket secret (`beaconIdFor`); `resolveBeacon` on the server tries
+ * rotating ids first and the static demo bindings after.
  */
 
 /**
@@ -21,12 +25,238 @@ import { EarlyCall, LiveStatus, TokenState } from "./queue";
  */
 export const QPEER_BLE_SERVICE_UUID = "fd32458a-cc90-47d9-917e-7b8c98725d47";
 
-/** A beacon id: 8 characters, A–Z and 0–9 (the receiver upper-cases). */
+/** A beacon id is 8 bytes of service data. */
 export const BLE_BEACON_ID_LENGTH = 8;
+
+/**
+ * A beacon id as the receiver sends it (`POST /v1/ble/events`):
+ * - stage 1 static demo id: the 8 bytes as ASCII, A–Z and 0–9 (`QPDEMO01`);
+ * - stage 2 rotating id: the 8 bytes as 16 lowercase hex characters
+ *   (`5150` + 12 more, see `beaconIdFor`).
+ * The receiver sends ASCII only when all 8 bytes are A–Z / 0–9, else hex.
+ */
 export const BleBeaconId = z
   .string()
-  .regex(/^[A-Z0-9]{8}$/, "Expected 8 characters, A-Z and 0-9");
+  .regex(
+    /^(?:[A-Z0-9]{8}|[0-9a-f]{16})$/,
+    "Expected 8 characters A-Z/0-9, or 16 lowercase hex characters",
+  );
 export type BleBeaconId = z.infer<typeof BleBeaconId>;
+
+// ---------- Stage 2: rotating ids (owner approved 2026-12-14) ----------
+
+/**
+ * Rotating beacon id format (stage 2). 8 bytes of service data under
+ * `QPEER_BLE_SERVICE_UUID`:
+ *
+ *   byte 0–1  0x51 0x50  ("QP"), a fixed tag so receivers can filter
+ *   byte 2–7  the first 6 bytes of HMAC-SHA256(secret, window)
+ *
+ * - `secret`: 16 random bytes per ticket, made by the server when the ticket
+ *   gets an owner; sent only to the owner (`TokenView.beacon`).
+ * - `window`: floor((unix seconds − epochSec) ÷ windowSec), written as an
+ *   8-byte big-endian unsigned integer (the HMAC message).
+ * - `windowSec` = 300 (my estimate, to be tuned): the id changes every
+ *   5 minutes, so a stranger can't follow one phone for long.
+ * The server accepts the current window ±1 (clock skew), so a phone whose
+ * clock is up to one window off still resolves.
+ *
+ * The stage 1 demo ids (`QPDEMO01`) also start with "QP" (ASCII 0x51 0x50),
+ * so one receiver filter takes both.
+ */
+export const BLE_BEACON_TAG = Uint8Array.of(0x51, 0x50);
+/** Bytes of the per-ticket secret. */
+export const BLE_SECRET_BYTES = 16;
+/** Length of a rotating window, seconds (my estimate; tune it). */
+export const BLE_WINDOW_SEC = 300;
+/** Window 0 starts at this unix time (seconds). */
+export const BLE_EPOCH_SEC = 0;
+/** Windows either side of the current one the server still accepts. */
+export const BLE_WINDOW_SKEW = 1;
+
+/** The window index at `nowMs` (epoch ms). */
+export function bleWindowIndex(
+  nowMs: number,
+  windowSec = BLE_WINDOW_SEC,
+  epochSec = BLE_EPOCH_SEC,
+): number {
+  return Math.floor((nowMs / 1000 - epochSec) / windowSec);
+}
+
+/** The HMAC message of a window: 8 bytes, big-endian unsigned. */
+export function bleWindowMessage(windowIndex: number): Uint8Array {
+  if (!Number.isSafeInteger(windowIndex) || windowIndex < 0) {
+    throw new RangeError("windowIndex must be a non-negative safe integer");
+  }
+  const out = new Uint8Array(8);
+  let v = windowIndex;
+  for (let i = 7; i >= 0; i--) {
+    out[i] = v % 256;
+    v = Math.floor(v / 256);
+  }
+  return out;
+}
+
+/** The beacon id from an HMAC-SHA256 output: the tag + its first 6 bytes. */
+export function beaconIdFromMac(mac: Uint8Array): Uint8Array {
+  const out = new Uint8Array(BLE_BEACON_ID_LENGTH);
+  out.set(BLE_BEACON_TAG, 0);
+  out.set(mac.subarray(0, BLE_BEACON_ID_LENGTH - BLE_BEACON_TAG.length), 2);
+  return out;
+}
+
+/**
+ * HMAC-SHA256 as a function, so the server can use Web Crypto (async) and
+ * the app the portable one. Both give the same bytes (a test checks).
+ */
+export type HmacSha256 = (
+  key: Uint8Array,
+  message: Uint8Array,
+) => Uint8Array | Promise<Uint8Array>;
+
+/** Portable HMAC-SHA256 (@noble/hashes, pure JS: runs in React Native). */
+export const portableHmacSha256: HmacSha256 = (key, message) =>
+  hmac(sha256, key, message);
+
+/**
+ * The rotating beacon id of a ticket in a window (8 bytes). Synchronous and
+ * portable (pure JS): this is the one the app calls (slice 3).
+ */
+export function beaconIdFor(
+  secret: Uint8Array,
+  windowIndex: number,
+): Uint8Array {
+  return beaconIdFromMac(hmac(sha256, secret, bleWindowMessage(windowIndex)));
+}
+
+/** The same with any HMAC implementation (the Worker passes Web Crypto). */
+export async function beaconIdWith(
+  mac: HmacSha256,
+  secret: Uint8Array,
+  windowIndex: number,
+): Promise<Uint8Array> {
+  return beaconIdFromMac(await mac(secret, bleWindowMessage(windowIndex)));
+}
+
+/** True when the 8 bytes start with the QPeer tag ("QP"). */
+export function hasBeaconTag(id: Uint8Array): boolean {
+  return (
+    id.length === BLE_BEACON_ID_LENGTH &&
+    id[0] === BLE_BEACON_TAG[0] &&
+    id[1] === BLE_BEACON_TAG[1]
+  );
+}
+
+/**
+ * The 8 bytes of a beacon id as the receiver sent it (ASCII or hex, see
+ * `BleBeaconId`); null when malformed.
+ */
+export function beaconIdBytes(id: string): Uint8Array | null {
+  if (/^[0-9a-f]{16}$/.test(id)) return hexToBytes(id);
+  if (/^[A-Z0-9]{8}$/.test(id)) {
+    return Uint8Array.from(id, (ch) => ch.charCodeAt(0));
+  }
+  return null;
+}
+
+/** The owner's `TokenView.beacon` for a secret (schema `BleBeacon` in queue.ts). */
+export function bleBeaconFor(secretHex: string): BleBeacon {
+  return {
+    secret: secretHex,
+    epochSec: BLE_EPOCH_SEC,
+    windowSec: BLE_WINDOW_SEC,
+    serviceUuid: QPEER_BLE_SERVICE_UUID,
+  };
+}
+
+/** Lowercase hex of bytes. */
+export function bytesToHex(bytes: Uint8Array): string {
+  let s = "";
+  for (const b of bytes) s += b.toString(16).padStart(2, "0");
+  return s;
+}
+
+/** Bytes of an even-length hex string (throws when malformed). */
+export function hexToBytes(hex: string): Uint8Array {
+  if (hex.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(hex)) {
+    throw new RangeError("Expected hex");
+  }
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = Number.parseInt(hex.slice(2 * i, 2 * i + 2), 16);
+  }
+  return out;
+}
+
+/**
+ * The ticket a rotating id names: each candidate's id for the windows
+ * `window − skew … window + skew` (current window first) is compared with
+ * `idHex`. `idOf` may cache. Null when no candidate matches.
+ */
+export async function matchRotatingBeacon(
+  idHex: string,
+  candidates: readonly { tokenId: string; secretHex: string }[],
+  nowMs: number,
+  idOf: (secretHex: string, windowIndex: number) => Promise<string> | string,
+  skew = BLE_WINDOW_SKEW,
+): Promise<string | null> {
+  if (!/^5150[0-9a-f]{12}$/.test(idHex)) return null;
+  const w = bleWindowIndex(nowMs);
+  const windows = [w];
+  for (let d = 1; d <= skew; d++) windows.push(w - d, w + d);
+  for (const win of windows) {
+    if (win < 0) continue;
+    for (const c of candidates) {
+      if ((await idOf(c.secretHex, win)) === idHex) return c.tokenId;
+    }
+  }
+  return null;
+}
+
+/** Wake when a ticket has at most this many people ahead (or is called). */
+export const BLE_START_PEOPLE_AHEAD = 3;
+
+/**
+ * Bluetooth wake messages (stage 2). Silent, high-priority data-only pushes
+ * through the Expo push service: no `title`, no `body`, no sound, no
+ * channel; `priority: "high"` (Android: FCM high priority, wakes a sleeping
+ * phone) and `contentAvailable: true` (iOS background). The app's
+ * background notification task (slice 3) reads `data` and decides what to
+ * show; the push itself shows nothing.
+ *
+ * - `ble_start`: the ticket has a beacon secret and an owner, and it is
+ *   `BLE_START_PEOPLE_AHEAD` (3) or fewer from the front, or it was called,
+ *   whichever comes first. Once per ticket.
+ * - `ble_stop`: the ticket ended (served, left, cancelled, expired). Once.
+ *   Sent for every ticket with a secret and an owner (even when no start
+ *   was sent: the app may have started advertising from the screen).
+ */
+export const BleWakeKind = z.enum(["ble_start", "ble_stop"]);
+export type BleWakeKind = z.infer<typeof BleWakeKind>;
+
+/** Version of the wake payload. */
+export const BLE_WAKE_VERSION = 1;
+
+/** `data` of a wake message (Expo puts it in the FCM data payload). */
+export const BleWakeData = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("ble_start"),
+    v: z.literal(BLE_WAKE_VERSION),
+    tokenId: z.string(),
+    queueId: z.string(),
+    /** "Eye OPD, Residency Road Eye Care" (for the foreground notification). */
+    placeName: z.string(),
+  }),
+  z.object({
+    kind: z.literal("ble_stop"),
+    v: z.literal(BLE_WAKE_VERSION),
+    tokenId: z.string(),
+    queueId: z.string(),
+    /** SERVED, LEFT, CANCELLED or EXPIRED. */
+    state: TokenState,
+  }),
+]);
+export type BleWakeData = z.infer<typeof BleWakeData>;
 
 /** Receiver tokens start with this, so a leaked one is easy to recognise. */
 export const BLE_TOKEN_PREFIX = "qpb_";

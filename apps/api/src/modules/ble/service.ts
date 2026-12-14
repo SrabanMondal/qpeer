@@ -6,8 +6,11 @@ import {
   type BleGateState,
   type BleReceiversResponse,
   type BleReceiverView,
+  beaconIdBytes,
+  bytesToHex,
   type CreateBleReceiverBody,
   type CreateBleReceiverResponse,
+  hasBeaconTag,
   QueueSettings,
 } from "@qpeer/shared";
 import type { Bindings } from "../../env";
@@ -24,9 +27,9 @@ import { queueStub, unwrap } from "../queue/do-client";
  * token's SHA-256 is stored, exactly like a crowd counter's.
  *
  * Which ticket a beacon id names is decided in one place, `resolveBeacon`.
- * Stage 1 reads a fixed binding (`ble_bindings`, made by the demo seed);
- * stage 2 will derive rotating ids from a per-ticket secret there, and
- * nothing else changes.
+ * Stage 2 (2026-12-14): rotating ids derived from a per-ticket secret
+ * (resolved by the QueueDO); stage 1's fixed bindings (`ble_bindings`, made
+ * by the demo seed) stay as the fallback for the demo.
  */
 
 interface ReceiverRow {
@@ -92,22 +95,33 @@ export async function receiverByToken(
 
 /**
  * The ticket of `queueId` that `beaconId` names right now, or null. The one
- * place that maps a beacon to a ticket (stage 2 changes only this).
- * Stage 1: a binding that has not expired, whose ticket belongs to this
- * queue; a beacon bound to another queue's ticket is unknown here.
+ * place that maps a beacon to a ticket.
+ * 1. Stage 2 rotating id (8 bytes starting with the "QP" tag): the queue's
+ *    QueueDO compares it with the ids of its active tickets that have a
+ *    secret, for the current window ±1 (`QueueDO.resolveBeacon`). Only this
+ *    queue's tickets are candidates, so another queue's beacon is unknown.
+ * 2. Stage 1 static demo binding (fallback): a binding that has not
+ *    expired, whose ticket belongs to this queue.
  */
 export async function resolveBeacon(
-  d1: D1Database,
+  env: Pick<Bindings, "DB" | "QUEUE">,
   queueId: string,
   beaconId: string,
   now: number,
 ): Promise<string | null> {
-  const r = await d1
-    .prepare(
-      `SELECT b.token_id FROM ble_bindings b
+  const bytes = beaconIdBytes(beaconId);
+  if (!bytes) return null;
+  if (hasBeaconTag(bytes)) {
+    const id = await queueStub(env, queueId).resolveBeacon(bytesToHex(bytes));
+    if (id) return id;
+  }
+  // Static ids are stored as their ASCII text (`QPDEMO01`).
+  if (!/^[A-Z0-9]{8}$/.test(beaconId)) return null;
+  const r = await env.DB.prepare(
+    `SELECT b.token_id FROM ble_bindings b
        JOIN tokens t ON t.id = b.token_id
        WHERE b.beacon_id = ? AND b.expires_at > ? AND t.queue_id = ?`,
-    )
+  )
     .bind(beaconId, now, queueId)
     .first<{ token_id: string }>();
   return r?.token_id ?? null;
@@ -174,7 +188,7 @@ export async function postEvent(
 ): Promise<BleEventResponse> {
   const stub = queueStub(env, receiver.queueId);
   const tokenId = await resolveBeacon(
-    env.DB,
+    env,
     receiver.queueId,
     body.beaconId,
     now,

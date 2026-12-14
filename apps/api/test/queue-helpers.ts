@@ -133,12 +133,26 @@ export function fakePush() {
     failNextSends(n: number) {
       failSends = n;
     },
+    /** Visible alert kinds sent for this ticket (Bluetooth wakes left out). */
     kinds(tokenId: string) {
       return sent
-        .filter((m) => m.data.tokenId === tokenId)
+        .filter((m) => m.data.tokenId === tokenId && !isWake(m))
         .map((m) => m.data.kind);
     },
+    /** Silent Bluetooth wake messages (stage 2) sent for this ticket. */
+    wakes(tokenId: string) {
+      return sent.filter((m) => m.data.tokenId === tokenId && isWake(m));
+    },
+    /** Visible alerts only (Bluetooth wakes left out). */
+    alerts() {
+      return sent.filter((m) => !isWake(m));
+    },
   };
+}
+
+/** A Bluetooth wake message (stage 2): data only, no title. */
+export function isWake(m: ExpoMessage): boolean {
+  return m.data.kind === "ble_start" || m.data.kind === "ble_stop";
 }
 
 export async function addDevice(userId: string, token: string) {
