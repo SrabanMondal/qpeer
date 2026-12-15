@@ -17,12 +17,17 @@ def adv_beacon(adv) -> str | None:
     return beacon_id(adv.service_data, adv.manufacturer_data, adv.local_name)
 
 
+def usable_rssi(rssi) -> bool:
+    """False for "no valid reading": Windows reports -127, the Bluetooth spec 127."""
+    return rssi is not None and -127 < rssi <= 20
+
+
 async def _scan(on_sample, stop: threading.Event, mode: str, status: dict):
     from bleak import BleakScanner
 
     def callback(_device, adv):  # _device (with its address) is ignored on purpose
         bid = adv_beacon(adv)
-        if bid is not None and adv.rssi is not None:
+        if bid is not None and usable_rssi(adv.rssi):
             on_sample(bid, float(adv.rssi))
 
     modes = [mode] + (["active"] if mode == "passive" else [])

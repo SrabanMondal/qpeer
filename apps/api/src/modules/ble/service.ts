@@ -93,6 +93,12 @@ export async function receiverByToken(
     : null;
 }
 
+/** A beacon's ticket; `windowIndex` is null for a static demo id. */
+export interface ResolvedBeacon {
+  tokenId: string;
+  windowIndex: number | null;
+}
+
 /**
  * The ticket of `queueId` that `beaconId` names right now, or null. The one
  * place that maps a beacon to a ticket.
@@ -108,12 +114,12 @@ export async function resolveBeacon(
   queueId: string,
   beaconId: string,
   now: number,
-): Promise<string | null> {
+): Promise<ResolvedBeacon | null> {
   const bytes = beaconIdBytes(beaconId);
   if (!bytes) return null;
   if (hasBeaconTag(bytes)) {
-    const id = await queueStub(env, queueId).resolveBeacon(bytesToHex(bytes));
-    if (id) return id;
+    const hit = await queueStub(env, queueId).resolveBeacon(bytesToHex(bytes));
+    if (hit) return hit;
   }
   // Static ids are stored as their ASCII text (`QPDEMO01`).
   if (!/^[A-Z0-9]{8}$/.test(beaconId)) return null;
@@ -124,7 +130,7 @@ export async function resolveBeacon(
   )
     .bind(beaconId, now, queueId)
     .first<{ token_id: string }>();
-  return r?.token_id ?? null;
+  return r ? { tokenId: r.token_id, windowIndex: null } : null;
 }
 
 /**
@@ -187,13 +193,8 @@ export async function postEvent(
   now: number,
 ): Promise<BleEventResponse> {
   const stub = queueStub(env, receiver.queueId);
-  const tokenId = await resolveBeacon(
-    env,
-    receiver.queueId,
-    body.beaconId,
-    now,
-  );
-  if (!tokenId) {
+  const hit = await resolveBeacon(env, receiver.queueId, body.beaconId, now);
+  if (!hit) {
     return {
       outcome: "unknown_beacon",
       label: null,
@@ -204,8 +205,8 @@ export async function postEvent(
   }
   return unwrap(
     body.type === "arrived"
-      ? await stub.arrived(tokenId)
-      : await stub.left(tokenId),
+      ? await stub.arrived(hit.tokenId, hit.windowIndex)
+      : await stub.left(hit.tokenId, hit.windowIndex),
   );
 }
 

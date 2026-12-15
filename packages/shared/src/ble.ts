@@ -199,7 +199,7 @@ export async function matchRotatingBeacon(
   nowMs: number,
   idOf: (secretHex: string, windowIndex: number) => Promise<string> | string,
   skew = BLE_WINDOW_SKEW,
-): Promise<string | null> {
+): Promise<{ tokenId: string; windowIndex: number } | null> {
   if (!/^5150[0-9a-f]{12}$/.test(idHex)) return null;
   const w = bleWindowIndex(nowMs);
   const windows = [w];
@@ -207,7 +207,8 @@ export async function matchRotatingBeacon(
   for (const win of windows) {
     if (win < 0) continue;
     for (const c of candidates) {
-      if ((await idOf(c.secretHex, win)) === idHex) return c.tokenId;
+      if ((await idOf(c.secretHex, win)) === idHex)
+        return { tokenId: c.tokenId, windowIndex: win };
     }
   }
   return null;
@@ -297,7 +298,8 @@ export type BleEventBody = z.infer<typeof BleEventBody>;
  *   person came in), see `served` and `called`;
  * - `duplicate`: nothing new (already arrived, already noted);
  * - `ignored`: the ticket is in no state the gate acts on (ended, never
- *   arrived, queue closed);
+ *   arrived, queue closed), or `left` named an older rotating id of a
+ *   ticket already heard with a newer one (an id switch, not a leave);
  * - `unknown_beacon`: no ticket of this receiver's queue has this beacon id.
  */
 export const BleOutcome = z.enum([

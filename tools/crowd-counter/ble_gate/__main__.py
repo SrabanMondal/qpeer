@@ -17,7 +17,7 @@ import time
 from . import config
 from .beacon import display_id
 from .gate import Gate
-from .scan import adv_beacon, start_scanner
+from .scan import adv_beacon, start_scanner, usable_rssi
 
 
 def _calibrate(seconds: float, mode: str):
@@ -31,7 +31,8 @@ def _calibrate(seconds: float, mode: str):
         if bid is None:
             other[0] += 1
             return
-        last[bid] = (float(adv.rssi), time.monotonic())
+        if usable_rssi(adv.rssi):
+            last[bid] = (float(adv.rssi), time.monotonic())
 
     async def main():
         scanner = BleakScanner(detection_callback=cb, scanning_mode=mode)

@@ -1917,12 +1917,20 @@ export class QueueDO extends DurableObject<Env> {
    *   person, who is normally this one: then it is at the counter at once.
    * - Any other WAITING ticket: noted only ("here, waiting", `here_at`).
    * - Anything else (ended, closed queue): ignored.
+   * `windowIndex`: the window of the rotating id that was heard (null for
+   * a static demo id); the newest one is kept for `left`.
    */
-  async arrived(tokenId: string): Promise<DoResult<GateResult>> {
+  async arrived(
+    tokenId: string,
+    windowIndex: number | null = null,
+  ): Promise<DoResult<GateResult>> {
     const out = newGateOut();
     return this.mutate(
       "arrived",
       (now, fx) => {
+        if (windowIndex !== null) {
+          this.store.noteBeaconWindow(tokenId, windowIndex);
+        }
         this.arrivedCore(tokenId, now, fx, out);
         return ok(null);
       },
@@ -1935,13 +1943,19 @@ export class QueueDO extends DurableObject<Env> {
    * arrived CALLED ticket → SERVED, then auto-next when `autoNext` is on.
    * A WAITING ticket loses its "here, waiting" note. Anything else:
    * ignored.
+   * The phone changes its rotating id every window and the receiver cannot
+   * link the two, so the old id going quiet looks like a leave. When a
+   * newer id of this ticket was already heard, `left` is ignored.
    */
-  async left(tokenId: string): Promise<DoResult<GateResult>> {
+  async left(
+    tokenId: string,
+    windowIndex: number | null = null,
+  ): Promise<DoResult<GateResult>> {
     const out = newGateOut();
     return this.mutate(
       "left",
       (now, fx) => {
-        this.leftCore(tokenId, now, fx, out);
+        this.leftCore(tokenId, windowIndex, now, fx, out);
         return ok(null);
       },
       (now) => this.gateResult(out, now),
@@ -2002,11 +2016,18 @@ export class QueueDO extends DurableObject<Env> {
     out.outcome = out.served.length > 0 ? "served" : "here_waiting";
   }
 
-  private leftCore(tokenId: string, now: number, fx: Fx, out: GateOut): void {
+  private leftCore(
+    tokenId: string,
+    windowIndex: number | null,
+    now: number,
+    fx: Fx,
+    out: GateOut,
+  ): void {
     const s = this.store;
     const t = s.token(tokenId);
     if (!t) return;
     out.label = tokenLabel(t.series, t.number);
+    if (windowIndex !== null && windowIndex < (t.beacon_window ?? 0)) return;
     if (t.state === "CALLED" && t.arrived_at != null) {
       this.change(t.id, endPatch("SERVED", "served", now), now, fx);
       this.bump(now, { served: 1, ble_left: 1 });
@@ -2323,9 +2344,12 @@ export class QueueDO extends DurableObject<Env> {
   /**
    * Bluetooth gate stage 2: the active ticket of this queue whose rotating
    * id (16 hex characters, tag `5150`) is `idHex` in the current window ±1
-   * (this DO's clock), or null. Ids are cached per (secret, window).
+   * (this DO's clock) and that window, or null. Ids are cached per
+   * (secret, window).
    */
-  async resolveBeacon(idHex: string): Promise<string | null> {
+  async resolveBeacon(
+    idHex: string,
+  ): Promise<{ tokenId: string; windowIndex: number } | null> {
     const now = this.now();
     this.beaconIds.prune(bleWindowIndex(now) - BLE_WINDOW_SKEW);
     const candidates = this.store
