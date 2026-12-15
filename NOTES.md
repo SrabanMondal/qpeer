@@ -1,115 +1,73 @@
 # QPeer Build Progress Notes
 
 ## Status
-<!-- updated 2026-12-09 -->
-Current task: pilot live; pilot polish **done** 2026-12-08/09.
-- Merged and pushed. Migration 0012 applied to dev, demo and production. Workers deployed.
-- First OTA update published: production branch, runtime 1.0.0, update group `9a0e8f40-3df1-4389-85f4-52bfc84a7fca`. The phone picked it up after two cold starts; the business screen shows the single status block.
-- Not yet checked on the phone: the "You left the queue" toast. The admin page on production was not walked through by the owner ("that's enough").
-- **Engineering page live:** https://qpeer.pages.dev/engineering (`apps/site/engineering.html` + `assets/eng.css`; brief `.orch/briefs/site-engineering-page.md`).
-  - Shows the architecture and write-path diagrams, hard problems, load test, free-plan limits and privacy.
-  - noindex, and disallowed in robots.txt. Linked only from the footer ("How it's built").
-  - The owner presents with two pages: `/` = product story, `/engineering` = system design.
-  - **Owner rule:** no incident numbers (INC-…) on public pages. "Those incidents are my story to tell through mouth, not through text."
-  - Numbers on it come from the 2026-10-16 08:03 green full run: 300 customers, 10 queues, 300 s, 1,576 requests.
-- **Crowd counter demo (2026-12-09)** is merged and live on **demo**. It answers the college's "camera" ask, with the camera as a crowd counter only.
-  - Briefs: `.orch/briefs/crowd-model-check.md` and `crowd-demo-build.md`. Model results: `.orch/crowd/bench/RESULTS.md`. Media and models: `.orch/crowd/media/` (SOURCES.md).
-  - Server: migration 0013 (`crowd_counters` with hashed tokens, `crowd_readings`), `POST /v1/crowd` (counter token), admin counter block, and `crowd` on `/v1/map` and the business detail (null after 5 min).
-  - App: crowd tag on the map, rows and business page. `EXPO_PUBLIC_MAP_POLL_MS=5000` in the demo profile only.
-  - Dashboard: `tools/crowd-counter` (uv, FastAPI, `uv run python -m crowd_dashboard` → localhost:8000).
-    - 4 Pexels clips feed 4 demo businesses near Residency Road. Tokens are in the gitignored `tools/crowd-counter/.env.demo`.
-    - YOLOX-tiny runs every 2 s per tile, on the whole frame or 2×2 tiles + whole (the street queue).
-    - It must send its own User-Agent: Cloudflare answers 403 to `Python-urllib`.
-  - Live check 2026-12-09: all 4 tiles posted to demo, and the readings changed in D1.
-  - **The crowd demo runs on the DEMO env** (owner, 2026-12-09). It is "the older APK env with lots of demo businesses and Razorpay test payments": demo has 19 businesses and about 1,067 payments, dev has 6.
-    - A brief misunderstanding seeded dev too. Dev now also has 0013, a dev Worker deploy and 4 crowd businesses, plus 5 s map refresh in the preview profile. All of that is harmless and was left in place.
-    - `.env.demo` points at demo.
-    - The demo APK is EAS build `e75d2f4d-4408-433c-8c4d-d2db3da60453`. Builds `f5421f60…` and `4e180521…` were cancelled. The owner installs the demo APK in place of production.
-  - Queues close by cron around 23:30. Re-run `npm run demo:crowd-seed -- --env demo` before a demo: it reopens them and issues new tokens.
-  - **Production lacks 0013.** Main's map query joins `crowd_readings`, so apply 0013 before ANY production Worker deploy (owner's OK). The production Worker is still on the pre-crowd code.
-  - Known: `detector.py` has a duplicate `touches_inner_border` (left as benched). The bus-stand mask also hides people standing in front of the cardboard figure.
-- **2026-12-12: app tour and map (pushed).**
-  - `docs/APP_TOUR.md` + `docs/screens/` (17 shots, light/dark chosen per screen; raws in `.orch/screens/raw/`). README teaser. `docs/PRODUCT.md` + `docs/archive/INVENTORY.md`; the archive move of 7 superseded docs is waiting on the owner.
-  - Map is now Mapbox **Standard** (`StyleImport` lightPreset day/night, POI labels hidden, `*EmissiveStrength: 1` on our layers).
-  - Map polish:
-    - pills collide by `pillSortKey`, and hidden places keep a dot;
-    - taps go through rendered-feature queries (`pickMapTap` in shared);
-    - the selected Join remounts;
-    - the logo is inset.
-  - Phone-verified on **demo** via OTA. **Not yet on production.**
-  - Known: the Insights "people per day" chart shows "…" instead of dates. Demo data: the phone account is staff on "Residency Road Eye Care", plus the deactivated "Sunrise Family Clinic".
-- **2026-12-14: Bluetooth gate stage 1 is live on demo and owner-verified with a real phone.** nRF Connect advertises `QPDEMO01`; the laptop (`bleak`) is the receiver; `/counter` page.
-  - Arrived → walked away → #1 served, #2 auto-called.
-  - Migration 0015 is applied on demo only.
-  - Seed: `node scripts/demo/ble-seed.ts --env demo` (PowerShell: call node directly; npm drops `--`). Guide: `tools/crowd-counter/BLE_DEMO.md`.
-  - nRF settings that worked:
-    - service data on UUID `fd32458a-…5d47`, data `515044454D4F3031`;
-    - not connectable;
-    - interval 160 (100 ms);
-    - Tx power 1 (my advice; the owner's phone showed -7 by default).
-- **Stage 2, in progress (owner chose option A: our own Kotlin Expo module; a new APK is fine and shared as a download link).**
-  - 4 slices, run in order:
-    1. server: rotating IDs + FCM `ble_start`/`ble_stop` (brief `.orch/briefs/ble-stage2-slice1-server.md`);
-    2. native sender module (foreground service);
-    3. app integration (triggers, permissions, FCM background wake, QR fallback);
-    4. version 1.0.1 demo APK + full phone test.
-Next step: finish stage 2 slice by slice; other open items below; Step 7 (verification/payouts) per Plan.
+<!-- updated 2026-12-15 -->
+Current task: **Bluetooth check-in, stage 2, slice 2 (native sender module).** State: built and committed on its branch, **not merged, not tested on a phone**.
+Next step: the owner connects and unlocks the phone (they said they will after compacting, "then you can test it out"; they know it replaces the demo app). Then:
+1. `adb devices`. Download the dev-client APK and `adb install -r` it: https://expo.dev/artifacts/eas/p99ZpGLvTdBRdsqhrXhCFT47Po_Nvec_6uDfZZI1yuw.apk (EAS build `ea8466cb-b860-4360-80db-b8a931e7d17d`, `development` profile, demo API).
+2. Start Metro **from the slice 2 worktree** `.claude/worktrees/agent-ab36c01247a45b0e4/apps/mobile` (it has `.env.local`), with `adb reverse` ("Dev client" in the phone how-to). Open Profile → Developer → "Beacon test".
+3. On the laptop, in `tools/crowd-counter`: `uv run python -m ble_gate calibrate`. It must hear the rotating hex ID that the test screen lists.
+4. Run the 5 cases: screen on; screen off 2 min; app swiped away; ID switch (30 s windows); Bluetooth off → error.
+5. If they pass: merge `feat/ble-stage2-native` (commits `9e69306`, `02ab336`; `npm run check` passed in the worktree), push, remove the worktree (about 500 junctions, see Working rules).
 
-What the polish branch contained:
-1. Business screen: one status block (`apps/mobile/src/screens/verification-status.tsx` `BusinessStatus`) instead of "Waiting for approval" + amber "Not listed yet" (said twice). JS-only.
-2. Ended ticket: no toast repeating "You left the queue"; cancel shows a toast only when there is a refund. JS-only.
-3. Admin page: no `prompt()/confirm()` (in-app browser blocks them: Reject threw "prompt() is not supported", Back to pending looked dead though the server changed state); inline reason/confirm; list refetches after each action; `cache: "no-store"`.
-4. "Changed since approval": table `business_changes` (migration 0012); owner edits of name/category/address/pin on an APPROVED business keep it visible but record old→new; admin "Looks fine" (`POST /admin/api/businesses/:id/changes/reviewed {until}`) or "Back to pending". Hours/phone/queues not tracked; pending/rejected not tracked (subagent's call); any approval decision marks changes reviewed (subagent's call).
-5. Admin redesign 2 (`apps/api/src/modules/admin/page.ts`; brief `.orch/briefs/admin-redesign-2.md`; shots `.orch/admin/v2/`). Redesign 1 (stat cards, pill tabs, status pills, drawer) was rejected by the owner as "generic AI slop". Redesign 2 is built from owner-picked references in `.orch/admin/refs/` (Linear list and Triage, HEY Screener, Wikipedia diff; owner's Pinterest board "Premium product UI"). It is one quiet page in Inter, light and dark by system setting, with these sections:
-   - New businesses: Approve/Reject on the row, keys j/k/1/2, inline required reason.
-   - Changed since approval: the row expands to an old|new diff with two OSM pin maps and "Moved X m".
-   - Waitlist, with CSV download.
-   - All businesses: folded, searchable; uses new `status=decided` on `GET /admin/api/businesses`.
-   The focused-row arrow is a drawn Lucide-style CSS mask (owner asked for a better arrow). OSM maps are [unverified] under the real CSP. Known nit: OSM attribution covers the bottom of the small maps.
+To put the demo app back: `.orch/apk/qpeer-demo-1.0.0-crowd.apk`.
+
+**Check first [unverified]:** the adb phone is a Samsung A9 SM-A920F, which I believe stops at Android 10. If so, it cannot exercise the Android 12+ "Nearby devices" permission or the Android 14 foreground-service rules. The owner's nRF Connect screenshot (2026-12-14) looked like a different, 5G phone. Ask which phone to test on, and test on both if possible.
+
+**Stage 2 slices** (owner chose our own Kotlin Expo module; a new APK is fine, they want a download link):
+1. **Server: done, live on demo.** Brief `ble-stage2-slice1-server.md`. Per-ticket secret shown only to the owner (`TokenView.beacon`); 8-byte ID = "QP" + 6 HMAC bytes, 300 s window (my estimate), server accepts ±1; silent pushes `ble_start` (3 or fewer ahead, or called) and `ble_stop` (ticket ends). Migration 0016 on demo. The app ignores these pushes as banners (OTA sent).
+2. **Native module: see above.** Brief `ble-stage2-slice2-native.md`; API in the module's README.
+3. **App integration: not started, no brief yet.** Must know:
+   - The wake message carries no secret, so the phone must have stored it already.
+   - In the background task call `start` at once, before any network call: Android 12+ gives about 10 s after a high-priority FCM message.
+   - Add `expo-task-manager`.
+   - Ask for permissions and "turn on Bluetooth" on the ticket screen (`BLUETOOTH_CONNECT` is needed before that dialog).
+   - Stop when the queue closes: a carried-over ticket gets no `ble_stop`.
+   - Confirm on a phone that the wake push shows nothing [unverified].
+   - Declined or failed → counter QR, then the staff tap.
+4. **Release: not started.** `version` 1.0.0 → 1.0.1, demo APK via EAS, send the owner the link, full test with real tickets (app open, app killed, screen off, battery saver).
+
+**Bluetooth stage 1: live on demo, and the owner tested it** (2026-12-14): arrived → walked away → #1 served, #2 called. Guide: `tools/crowd-counter/BLE_DEMO.md`. Page: http://localhost:8000/counter.
+- The early call ("come to the door now" at 20% of the per-person time) passed only in the local simulated run. Demo tickets have no phone, so no real push has been seen.
+- Auto-next is a server/admin setting; the app has no switch for it.
+- Arrived above −65 dBm for 2 s; left below −80 dBm or unheard for 30 s (10 s in demo mode). Not calibrated in a real room.
+
+**Live on demo only, not on production:**
+- Crowd counter and crowd → wait → level; Mapbox Standard map and map fixes; Bluetooth server.
+- **Production has migrations up to 0012. Apply 0013–0016 before ANY production Worker deploy** (owner's OK needed): main's code needs them.
+
+**Before a demo** (queues close by cron about 23:30; re-seeding reopens them and issues new tokens). PowerShell drops npm's `--`, so call node directly:
+- `node scripts/demo/crowd-seed.ts --env demo`
+- `node scripts/demo/ble-seed.ts --env demo` (one phone: `--bind QPDEMO01=2` to play the next person)
+- in `tools/crowd-counter`: `uv run python -m crowd_dashboard` (`--no-tiles` for the gate alone)
+
+**Agreed or proposed next:**
+- **Concierge, text first, voice later:** the owner's idea, I agreed. After Bluetooth. Build with a fake model; ask with costs before any paid call.
+- **4 quick wins, proposed, not decided:** leave-by time with a reminder, rating push after served, "best pick nearby", time-based early call without the gate.
+- **Hero video:** outline in `docs/PRODUCT.md` §11; storyboard not started. Full-size shots in both modes: `.orch/screens/raw/` (some show the phone's location, keep private).
+
+**Waiting on the owner:**
+- Razorpay test webhook (Environments).
+- Moving the 7 superseded docs to `docs/archive/` (`docs/archive/INVENTORY.md`), and edits to `docs/PRODUCT.md`.
+- Site hero says "Join from anywhere", but a free join needs GPS within 150 m in the pilot: soften it?
+- College timeline and grading (asked, not answered), and a campus pilot for real-use evidence.
+
+**Known bugs:**
+- Insights "People served per day" chart shows "…" instead of dates.
+- `tools/crowd-counter/detector.py` defines `touches_inner_border` twice (left as benchmarked).
+
+**Owner rules for this project:**
+- No incident numbers on public pages: "Those incidents are my story to tell through mouth, not through text."
+- Presenting: `/` is the product story, `/engineering` is the system design (noindex, linked from the footer).
+- The camera only counts people. It never decides served, and no frames are stored.
+
+**College critique (2026-12-09), the reason for the crowd counter and Bluetooth:** "too simple", "needs a human operator", "use cameras, make it automatic". Our answer: automatic by default, manual by exception. Also proposed, not built: service time = check-in → next "Next", arrival delay = call → check-in (`arrived_at` exists only in the queue's own storage so far).
 
 **Live now (production):**
-- API `https://qpeer-api-production.qpeer-api.workers.dev` (D1 `qpeer-prod`, migrations 0000–0011, `PAYMENTS_ENABLED=false`, ticket key `ticket-6244db7c`, secret `ADMIN_EMAILS` = srabanmondal1@gmail.com, `ADMIN_FIREBASE_*` vars for the Firebase web app "QPeer admin", `WAITLIST_ORIGINS` = qpeer.pages.dev + previews).
-- Admin `/admin` behind Google sign-in (owner signed in OK). Site https://qpeer.pages.dev (v2 two-sided story, Fraunces headlines; `/pilot` links production APK EAS build 5a94820a 1.0.0; `/privacy`).
-- Production APK `.orch/apk/qpeer-production-1.0.0.apk` installed on the owner's phone and checked 2026-12-08 21:08–21:22: Google-only sign-in (account picker shows "continue to QPeer"), no money UI anywhere, new business → "Waiting for approval" → approved on /admin → appeared on Home ("QPeer Test Clinic · 13 m · No wait") → joined #1 → left. All OK.
-- Test data on production: business "QPeer Test Clinic" (owner Google account 5pom0pom5@gmail.com "po mon", queue OPD open), set back to **pending** (hidden from map). Reject/deactivate it or keep for the next test.
-- The phone's app is signed in as 5pom0pom5@gmail.com (owner picked it), Customer mode.
-
-**College critique (2026-12-09), plan proposed, NOT decided.** The college's objections:
-- the app is "too simple";
-- it "needs a human operator" (staff taps make the data unreliable);
-- "use cameras, make it automatic".
-
-Proposed answer: "automatic by default, manual only by exception". In this order:
-1. **Measurement fix, no hardware.** Service time = check-in → next "Next"; arrival delay = call → check-in. Today's call-to-call interval mixes the two.
-2. **Reverse-BLE gate.**
-   - While a ticket is active, the app advertises a ticket ID that rotates every few minutes, from a foreground service.
-   - An ESP32 receiver (₹400–800) at the counter reports signal strength over Wi-Fi.
-   - The called ticket comes near → checked in; its signal is lost → served. Two receivers give the direction.
-   - Only the server maps IDs to tickets.
-   - Chosen over phone-side scanning, because Android limits background scans.
-   - Rejected as primary: GPS geofence, UWB, NFC, Wi-Fi, ultrasound.
-   - **Owner confirmed this flow on 2026-12-10 and added it to the plan:**
-     1. The called ticket's signal is heard at the counter → arrived, which is the ticket check.
-     2. The signal is gone for about 30–60 s → served → auto-next.
-   - Rules:
-     - A ticket heard before it is called is only noted as "here, waiting".
-     - No-shows use the existing grace / MISSED / rejoin flow.
-     - Auto-next is a per-queue toggle, and the staff tap is always available.
-     - The receiver goes at the counter or cabin door, not in the waiting room.
-     - The edge device smooths the signal strength and sends only arrived/left events, never raw readings.
-   - **Stage 1, demo:**
-     - The laptop is the receiver (Python `bleak` on Windows), with a device token like the crowd counter.
-     - The phone advertises a test ID with the nRF Connect app, mapped to a demo ticket. No app change.
-   - **Stage 2, product:**
-     - The QPeer app advertises from a native BLE module plus an Android foreground service, with a visible notification. This needs a new APK; the owner is fine with that.
-     - It asks for the "Nearby devices" permission (`BLUETOOTH_ADVERTISE`, no location) and shows the system "turn on Bluetooth" dialog. Apps can't turn Bluetooth on silently since Android 13.
-     - It asks when the ticket is 2–3 places from the front, and advertises only until the ticket ends.
-     - If the user declines: counter QR scan, then the staff tap.
-3. **Camera only as an on-device room counter.** It stores a count only, never frames, and checks the app's queue against reality. A camera for "served" or at the exit gate was rejected: it can't tell which ticket left, companions and staff corrupt the count, and it's a privacy problem.
-4. **Campus pilot** (fee counter or exam cell) for evidence from real use.
-5. Fallbacks: counter-QR scan, then a staff tap.
-
-Waiting on the owner: the college timeline and grading, and whether to build any of this.
+- API `https://qpeer-api-production.qpeer-api.workers.dev`: D1 `qpeer-prod`, `PAYMENTS_ENABLED=false`, ticket key `ticket-6244db7c`, `ADMIN_EMAILS` = srabanmondal1@gmail.com.
+- Admin `/admin` (Google sign-in). Site https://qpeer.pages.dev; `/pilot` links production APK EAS build 5a94820a, 1.0.0 (local copy `.orch/apk/qpeer-production-1.0.0.apk`).
+- Test business "QPeer Test Clinic" (owner account 5pom0pom5@gmail.com) is **pending**, hidden from the map.
+- Demo leftovers: that account is staff on "Residency Road Eye Care" and owns the deactivated "Sunrise Family Clinic".
 
 **Small open items:** Google sign-in branding in Google Cloud console (app name QPeer, logo, support email) so the web popup says "QPeer" (owner step, optional); new-account data deletion has no admin action — manual DB job on request (owner not yet answered whether to build one); demo-era phone sign-ins persist after installing the production APK over a demo one; section 7 of the site needs real partner names; name discussion parked (QPeer kept; WaitMap favoured).
 - Lesson: never put Markdown with backticks inside a double-quoted shell string (2026-12-07 it ran the quoted commands, incl. a stray Pages preview deploy). Edit NOTES with the Edit tool or write blocks from a file.
@@ -123,9 +81,9 @@ Waiting on the owner: the college timeline and grading, and whether to build any
   - Code cleanup done (`chore/remove-dev-env`): no `env.dev`, `deploy:dev` or `--env dev` left; the app default and the eas `development`/`preview` profiles use demo; allow-lists are local/demo; docs list local, demo, loadtest, production.
   - Plain `wrangler dev` (local) is unaffected.
   - The Razorpay **test** webhook pointed at dev, so it is now dead. Owner step: point it at demo `/v1/webhooks/razorpay` and set `RAZORPAY_WEBHOOK_SECRET` on demo. Until then, demo payments are confirmed by the app's verify call and the 15-min `recover_orders` cron.
-- `demo` Worker `https://qpeer-api-demo.qpeer-api.workers.dev`, D1 `qpeer-demo`; migrations 0000–0013; seeded (above). Now the only non-production env besides loadtest.
+- `demo` Worker `https://qpeer-api-demo.qpeer-api.workers.dev`, D1 `qpeer-demo`; migrations 0000–0016; seeded. Now the only non-production env besides loadtest.
 - `loadtest` Worker `https://qpeer-api-loadtest.qpeer-api.workers.dev`, D1 `qpeer-loadtest`; `LOADTEST_JWKS`.
-- `production` Worker `https://qpeer-api-production.qpeer-api.workers.dev` (name `qpeer-api-production`: wrangler adds `-<env>`), D1 `qpeer-prod` (`b5e8c4b2-…`, created by the owner 2026-12-07); `PAYMENTS_ENABLED="false"`. No dev/demo/loadtest routes or test keys (allow-list gates, `apps/api/test/production.test.ts`).
+- `production` Worker `https://qpeer-api-production.qpeer-api.workers.dev` (name `qpeer-api-production`: wrangler adds `-<env>`), D1 `qpeer-prod` (`b5e8c4b2-…`, created by the owner 2026-12-07; migrations 0000–0012); `PAYMENTS_ENABLED="false"`. No dev/demo/loadtest routes or test keys (allow-list gates, `apps/api/test/production.test.ts`).
   - Secrets needed: `TICKET_SIGNING_KEY` (its own key, `secrets/ticket-signing-key.production.json`), `ADMIN_EMAILS` (Google emails allowed on `/admin`). Optional: `EXPO_ACCESS_TOKEN` (only with Expo push security). Not while payments are off: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` (no Razorpay webhook points at production). **Never** `DEMO_JWKS` or `LOADTEST_JWKS` (ignored there anyway).
   - Vars to fill in `wrangler.jsonc` + redeploy when ready: `ADMIN_FIREBASE_API_KEY`, `ADMIN_FIREBASE_AUTH_DOMAIN`, `ADMIN_FIREBASE_APP_ID` (empty API key → the `/admin` page says sign-in is not configured), `WAITLIST_ORIGINS` (product page).
   - **Admin sign-in setup (owner, 2026-12-08):** (1) Firebase console → Project settings → General → Your apps → Add app → Web, nickname `QPeer admin` (no Hosting) → copy `apiKey`, `authDomain`, `appId` (public, not secrets) into `ADMIN_FIREBASE_API_KEY`, `ADMIN_FIREBASE_AUTH_DOMAIN`, `ADMIN_FIREBASE_APP_ID` in `wrangler.jsonc` `env.production.vars` (and demo if wanted). (2) Firebase console → Authentication → Settings → Authorized domains → add `qpeer-api-production.qpeer-api.workers.dev` (and `qpeer-api-demo…` if wanted). (3) Google provider is already on (the app uses it). (4) `ADMIN_EMAILS` secret is already set on production; redeploy `npx wrangler deploy --env production` (apps/api), open `/admin`, sign in. Popup blocked → the page falls back to a redirect, which can fail in browsers that block third-party storage (architecture §23 "Decided 2026-12-08").
@@ -143,7 +101,8 @@ Waiting on the owner: the college timeline and grading, and whether to build any
 ## Plan
 1. ~~UI redesign~~ done 2026-12-06.
 2. ~~Step 6 extras~~ (claim code, verified ratings, business note) done + polished 2026-12-07.
-2b. **Pilot release** (2026-12-07/08): parts 1–3 live; polish batch `fix/pilot-polish-1` to merge (Status).
+2b. ~~Pilot release~~ live 2026-12-08, polish merged.
+2c. **Bluetooth stage 2**, then the text concierge (Status).
 3. **Step 7: Business verification and payouts** (decided by the owner, 2026-11-14; build after Step 6): Razorpay Route linked account per business, business share transferred per paid ticket, Razorpay KYC = identity check, "Verify location" at the pin, "Report this business", admin document review for free-only businesses. Owner must enable Route on the Razorpay test account first. HLD §6.8, architecture §23, checklist VER-01…07, PAYOUT-01…05.
 4. **Finish:** ~~NFR-11 rate limits~~ (pilot-1, 2026-12-07); leave-home-by; optional R8 shrinking; full demo rehearsal on `demo` with the phone; server `q=` text search for bigger cities.
 - Later latency win: fold `checkJoin` into `allocate`.
@@ -189,6 +148,8 @@ Waiting on the owner: the college timeline and grading, and whether to build any
 
 ## Working rules
 - Real work → Opus subagents with a brief in `.orch/briefs/`, one branch per task, `isolation: worktree` (subagents link/copy node_modules, `expo-env.d.ts`, `.expo/types` from main). I review, run `npm run check`, merge `--no-ff`, push. After: stop any leftover node processes holding the worktree (by PID) and delete it with `Remove-Item -LiteralPath '\\?\G:\dev\qpeer\.claude\worktrees\<name>' -Recurse -Force` (long paths), then `git worktree prune`.
+- Worktree `node_modules`: the root one must be a **real folder with one junction per entry** of main's, and its `@qpeer` folder must link to the worktree's own packages. A single root junction makes tests run main's old `@qpeer/shared`. `apps/api`, `apps/mobile` and `packages/shared` can be plain junctions.
+- Removing a worktree: unlink every junction first (`cmd /c rmdir` on each reparse point), then `Remove-Item` with the **literal** `\\?\` path (a variable in the path is blocked), then `git worktree unlock` and `prune`. Never delete recursively through junctions.
 - Commits: one line `<type>: <message>`, no body, no trailer, no engine names (`COMMIT_GUIDELINES.md`, gitignored).
 - Never change phone settings without the owner's OK (approved: airplane mode; the owner approved switching to light mode 2026-12-06, done via the in-app switch instead). Never `am force-stop` when testing alerts. Never type the phone PIN; ask the owner to unlock.
 - UI work: follow the app-ui skill (`C:\Users\HP\temp\.claude\skills\app-ui`): moment → archetype → mockup → render (`scripts/render-mockup.mjs --pw C:/Users/HP/temp/teaching-visuals/node_modules/playwright-core`) → 8-test critique, 2 rounds, before code.
