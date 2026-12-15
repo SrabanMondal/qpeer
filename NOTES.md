@@ -1,22 +1,24 @@
 # QPeer Build Progress Notes
 
 ## Status
-<!-- updated 2026-12-15 -->
-Current task: **Bluetooth check-in, stage 2, slice 2 (native sender module).** State: built and committed on its branch, **not merged, not tested on a phone**.
-Next step: the owner connects and unlocks the phone (they said they will after compacting, "then you can test it out"; they know it replaces the demo app). Then:
-1. `adb devices`. Download the dev-client APK and `adb install -r` it: https://expo.dev/artifacts/eas/p99ZpGLvTdBRdsqhrXhCFT47Po_Nvec_6uDfZZI1yuw.apk (EAS build `ea8466cb-b860-4360-80db-b8a931e7d17d`, `development` profile, demo API).
-2. Start Metro **from the slice 2 worktree** `.claude/worktrees/agent-ab36c01247a45b0e4/apps/mobile` (it has `.env.local`), with `adb reverse` ("Dev client" in the phone how-to). Open Profile → Developer → "Beacon test".
-3. On the laptop, in `tools/crowd-counter`: `uv run python -m ble_gate calibrate`. It must hear the rotating hex ID that the test screen lists.
-4. Run the 5 cases: screen on; screen off 2 min; app swiped away; ID switch (30 s windows); Bluetooth off → error.
-5. If they pass: merge `feat/ble-stage2-native` (commits `9e69306`, `02ab336`; `npm run check` passed in the worktree), push, remove the worktree (about 500 junctions, see Working rules).
+<!-- updated 2026-12-16 -->
+Current task: **Bluetooth check-in, stage 2.** Slice 2 (native sender module) is tested on a phone and merged. Slice 3 is next.
+Next step: fix the ID-switch bug below, then write the slice 3 brief.
 
-To put the demo app back: `.orch/apk/qpeer-demo-1.0.0-crowd.apk`.
+**Slice 2 phone test (2026-12-16, Samsung A9, Android 10, laptop `ble_gate calibrate`): all 5 cases passed.**
+- Bluetooth off: error `bluetooth_off`, no crash; once Bluetooth came on it sent by itself after 0.18 s.
+- Screen on: the right ID was heard. Switches at 30 s matched the listed IDs.
+- App swiped away, then screen off for 150 s: still heard, and the ID switched on time at 00:10:00. Heard fresh (within 3 s) in 96 of 150 seconds, so gaps over 3 s are normal.
+- **Not tested:** Android 12+ "Nearby devices" permission and Android 14 foreground-service rules (this phone has neither); battery saver; ticket secrets from the server.
 
-**Check first [unverified]:** the adb phone is a Samsung A9 SM-A920F, which I believe stops at Android 10. If so, it cannot exercise the Android 12+ "Nearby devices" permission or the Android 14 foreground-service rules. The owner's nRF Connect screenshot (2026-12-14) looked like a different, 5G phone. Ask which phone to test on, and test on both if possible.
+**Bug, must fix before slice 3 is tested with tickets (found by reading the code, not reproduced):** at an ID switch the receiver sends `left` for the old ID after `leaveS` (30 s; 10 s in demo mode). The server still accepts the previous window, so `left()` serves a person who is still at the counter. Proposed fix: the QueueDO remembers the newest window heard per ticket and ignores `left` for an older one; add a test.
+**Also:** Windows sometimes reports -127 dBm (no valid reading) and the receiver averages it in; `scan.py` should drop it.
+
+**Dev client again:** APK `.orch/apk/qpeer-dev-beacon.apk`; launch entry `metro-beacon` in `C:\Users\HP\temp\.claude\launch.json` (Metro must run from `apps/mobile` and prefer IPv4, or the phone cannot reach it); `adb reverse tcp:8081 tcp:8081`; open `qpeer://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8081`, then `qpeer://beacon-test`. The slice 2 worktree `agent-ab36c01247a45b0e4` is kept for this (junctions inside). Demo app back: `.orch/apk/qpeer-demo-1.0.0-crowd.apk` (done 2026-12-16).
 
 **Stage 2 slices** (owner chose our own Kotlin Expo module; a new APK is fine, they want a download link):
 1. **Server: done, live on demo.** Brief `ble-stage2-slice1-server.md`. Per-ticket secret shown only to the owner (`TokenView.beacon`); 8-byte ID = "QP" + 6 HMAC bytes, 300 s window (my estimate), server accepts ±1; silent pushes `ble_start` (3 or fewer ahead, or called) and `ble_stop` (ticket ends). Migration 0016 on demo. The app ignores these pushes as banners (OTA sent).
-2. **Native module: see above.** Brief `ble-stage2-slice2-native.md`; API in the module's README.
+2. **Native module: done, merged, phone-tested (see above).** Brief `ble-stage2-slice2-native.md`; API in the module's README.
 3. **App integration: not started, no brief yet.** Must know:
    - The wake message carries no secret, so the phone must have stored it already.
    - In the background task call `start` at once, before any network call: Android 12+ gives about 10 s after a high-priority FCM message.
