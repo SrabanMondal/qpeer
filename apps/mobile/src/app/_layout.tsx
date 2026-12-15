@@ -123,6 +123,10 @@ export default function RootLayout() {
               <Stack.Screen name="sign-in" options={{ title: "Sign in" }} />
               <Stack.Screen name="map-check" options={{ title: "Map check" }} />
               <Stack.Screen
+                name="beacon-test"
+                options={{ title: "Beacon test" }}
+              />
+              <Stack.Screen
                 name="business/new"
                 options={{ title: "New business" }}
               />
