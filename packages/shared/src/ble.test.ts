@@ -63,7 +63,7 @@ describe("rotating beacon ids (stage 2)", () => {
     for (const d of [-1, 0, 1]) {
       expect(
         await matchRotatingBeacon(idOf(SECRET, w + d), cands, now, idOf),
-      ).toBe("mine");
+      ).toEqual({ tokenId: "mine", windowIndex: w + d });
     }
     for (const d of [-2, 2]) {
       expect(

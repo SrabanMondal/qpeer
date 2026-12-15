@@ -344,10 +344,13 @@ describe("resolveBeacon: rotating ids", () => {
     const secret = t.beacon?.secret ?? "";
     const { w } = await midWindow(stub);
     for (const d of [-1, 0, 1]) {
-      expect(await stub.resolveBeacon(idHex(secret, w + d))).toBe(t.id);
+      expect(await stub.resolveBeacon(idHex(secret, w + d))).toEqual({
+        tokenId: t.id,
+        windowIndex: w + d,
+      });
       expect(
         await resolveBeacon(env, queueId, idHex(secret, w + d), Date.now()),
-      ).toBe(t.id);
+      ).toEqual({ tokenId: t.id, windowIndex: w + d });
     }
     for (const d of [-2, 2]) {
       expect(await stub.resolveBeacon(idHex(secret, w + d))).toBeNull();
@@ -355,7 +358,9 @@ describe("resolveBeacon: rotating ids", () => {
     // The window moves on: the old "current" id is now −2.
     await stub.testAdvanceClock(2 * WINDOW_MS);
     expect(await stub.resolveBeacon(idHex(secret, w))).toBeNull();
-    expect(await stub.resolveBeacon(idHex(secret, w + 2))).toBe(t.id);
+    expect((await stub.resolveBeacon(idHex(secret, w + 2)))?.tokenId).toBe(
+      t.id,
+    );
   });
 
   it("a beacon of another queue's ticket is unknown here; an ended ticket resolves to nothing", async () => {
@@ -369,7 +374,9 @@ describe("resolveBeacon: rotating ids", () => {
     );
     const id = idHex(x.beacon?.secret ?? "", w);
     expect(await resolveBeacon(env, mine.queueId, id, Date.now())).toBeNull();
-    expect(await resolveBeacon(env, other.queueId, id, Date.now())).toBe(x.id);
+    expect(
+      (await resolveBeacon(env, other.queueId, id, Date.now()))?.tokenId,
+    ).toBe(x.id);
     must(await other.stub.leave(x.id, null));
     expect(await other.stub.resolveBeacon(id)).toBeNull();
   });
@@ -412,18 +419,78 @@ describe("resolveBeacon: rotating ids", () => {
     expect((await post("5150aabbccddee")).status).toBe(400);
   });
 
+  it("an id switch is not a leave: `left` for the old id is ignored once the new id was heard", async () => {
+    const q = await seedQueue();
+    const a = await join(q.stub);
+    const b = await join(q.stub);
+    must(await q.stub.next(1));
+    const secret = a.beacon?.secret ?? "";
+    const { w } = await midWindow(q.stub);
+    const r = await createReceiver(
+      env.DB,
+      q.businessId,
+      { queueId: q.queueId, label: "Door" },
+      Date.now(),
+    );
+    const post = async (
+      type: "arrived" | "left",
+      window: number,
+      of = secret,
+    ) =>
+      expectOk(
+        await api.call(
+          "POST",
+          "/v1/ble/events",
+          null,
+          { beaconId: idHex(of, window), type },
+          { Authorization: `Bearer ${r.token}` },
+        ),
+        200,
+        BleEventResponse,
+      );
+    const stateOf = async (id: string) =>
+      must(await q.stub.getToken(id)).token.state;
+
+    expect((await post("arrived", w)).outcome).toBe("arrived");
+    await q.stub.testAdvanceClock(WINDOW_MS);
+    expect((await post("arrived", w + 1)).outcome).toBe("duplicate");
+    const old = await post("left", w);
+    expect(old.outcome).toBe("ignored");
+    expect(old.served).toEqual([]);
+    expect(await stateOf(a.id)).toBe("CALLED");
+
+    // Really gone: the newest id is lost.
+    const gone = await post("left", w + 1);
+    expect(gone.outcome).toBe("served");
+    expect(await stateOf(a.id)).toBe("SERVED");
+
+    // A waiting ticket keeps its "here, waiting" note over a switch too.
+    const bs = b.beacon?.secret ?? "";
+    expect((await post("arrived", w + 1, bs)).outcome).toBe("here_waiting");
+    await q.stub.testAdvanceClock(WINDOW_MS);
+    expect((await post("arrived", w + 2, bs)).outcome).toBe("duplicate");
+    await post("left", w + 1, bs);
+    expect((await post("arrived", w + 2, bs)).outcome).toBe("duplicate");
+  });
+
   it("stage 1 static demo bindings still work (fallback)", async () => {
     const q = await seedQueue();
     const a = await join(q.stub);
     must(await q.stub.next(1));
     await bindBeacon(env.DB, "QPDEMO42", a.id, Date.now());
-    expect(await resolveBeacon(env, q.queueId, "QPDEMO42", Date.now())).toBe(
-      a.id,
+    expect(await resolveBeacon(env, q.queueId, "QPDEMO42", Date.now())).toEqual(
+      {
+        tokenId: a.id,
+        windowIndex: null,
+      },
     );
     // A static id without the QP tag works too (not sent to the DO).
     await bindBeacon(env.DB, "ZZDEMO01", a.id, Date.now());
-    expect(await resolveBeacon(env, q.queueId, "ZZDEMO01", Date.now())).toBe(
-      a.id,
+    expect(await resolveBeacon(env, q.queueId, "ZZDEMO01", Date.now())).toEqual(
+      {
+        tokenId: a.id,
+        windowIndex: null,
+      },
     );
     expect(must(await q.stub.arrived(a.id)).outcome).toBe("arrived");
   });

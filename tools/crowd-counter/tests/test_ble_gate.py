@@ -12,6 +12,7 @@ import pytest
 from ble_gate import config
 from ble_gate.beacon import QPEER_SERVICE_UUID, beacon_id, display_id
 from ble_gate.gate import Gate
+from ble_gate.scan import usable_rssi
 from ble_gate.smoothing import BeaconTracker, GateConfig, run_sequence
 
 CFG = GateConfig(leave_s=10.0)  # demo mode
@@ -141,6 +142,10 @@ def test_other_devices_are_ignored():
     # Fallbacks need the QP prefix.
     assert beacon_id(None, {0xFFFF: b"ABCDEFGH"}) is None
     assert beacon_id(None, None, "TV-LIVING") is None
+
+
+def test_invalid_signal_readings_are_dropped():
+    assert [r for r in (None, -127, 127, -126, -37, 4) if usable_rssi(r)] == [-126, -37, 4]
 
 
 def test_rotating_id_with_qp_tag_is_sent_as_hex_and_shown_short():

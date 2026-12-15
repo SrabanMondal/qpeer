@@ -22,7 +22,7 @@ import {
  * Schema changes are applied lazily in `migrate()`, keyed by `schema_version`
  * in `meta`. Every value in `meta` is JSON text.
  */
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 /** Active = holds a ticket (Step 4 adds BOOKED and MISSED). */
 const ACTIVE_SQL = "('BOOKED','WAITING','CALLED','GRACE','MISSED')";
@@ -90,6 +90,11 @@ export type TokenRow = {
    * random bytes as hex; null until the ticket has an owner. Never logged.
    */
   beacon_secret?: string | null;
+  /**
+   * Bluetooth gate stage 2 (schema v10): the newest rotating-id window the
+   * gate reported `arrived` for; null until then.
+   */
+  beacon_window?: number | null;
 };
 
 export type OutboxKind =
@@ -441,6 +446,10 @@ export class QueueStore {
       // Bluetooth gate stage 2 (2026-12-14): per-ticket beacon secret.
       this.addColumn("tokens", "beacon_secret", "TEXT");
     }
+    if (version < 10) {
+      // Bluetooth gate stage 2 (2026-12-16): newest id window heard.
+      this.addColumn("tokens", "beacon_window", "INTEGER");
+    }
     this.cache.clear();
     this.set("schema_version", SCHEMA_VERSION);
   }
@@ -640,6 +649,15 @@ export class QueueStore {
   /** Sets alert bits without bumping `rev` (not part of the durable record). */
   setAlertFlags(id: string, flags: number): void {
     this.sql.exec("UPDATE tokens SET alert_flags = ? WHERE id = ?", flags, id);
+  }
+
+  /** Notes the newest rotating-id window heard, without bumping `rev`. */
+  noteBeaconWindow(id: string, windowIndex: number): void {
+    this.sql.exec(
+      "UPDATE tokens SET beacon_window = MAX(COALESCE(beacon_window, 0), ?) WHERE id = ?",
+      windowIndex,
+      id,
+    );
   }
 
   /** Tokens the user holds here (BOOKED and MISSED count, Step 4). */
