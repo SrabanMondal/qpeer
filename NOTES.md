@@ -3,7 +3,7 @@
 ## Status
 <!-- updated 2026-12-16 -->
 Current task: **Bluetooth check-in, stage 2.** Slice 2 (native sender module) is tested on a phone and merged. Slice 3 is next.
-Next step: fix the ID-switch bug below, then write the slice 3 brief.
+Next step: deploy the ID-switch fix to demo (below). **Then wait: the owner asked to hold slice 3 until they say go.**
 
 **Slice 2 phone test (2026-12-16, Samsung A9, Android 10, laptop `ble_gate calibrate`): all 5 cases passed.**
 - Bluetooth off: error `bluetooth_off`, no crash; once Bluetooth came on it sent by itself after 0.18 s.
@@ -11,8 +11,9 @@ Next step: fix the ID-switch bug below, then write the slice 3 brief.
 - App swiped away, then screen off for 150 s: still heard, and the ID switched on time at 00:10:00. Heard fresh (within 3 s) in 96 of 150 seconds, so gaps over 3 s are normal.
 - **Not tested:** Android 12+ "Nearby devices" permission and Android 14 foreground-service rules (this phone has neither); battery saver; ticket secrets from the server.
 
-**Bug, must fix before slice 3 is tested with tickets (found by reading the code, not reproduced):** at an ID switch the receiver sends `left` for the old ID after `leaveS` (30 s; 10 s in demo mode). The server still accepts the previous window, so `left()` serves a person who is still at the counter. Proposed fix: the QueueDO remembers the newest window heard per ticket and ignores `left` for an older one; add a test.
-**Also:** Windows sometimes reports -127 dBm (no valid reading) and the receiver averages it in; `scan.py` should drop it.
+**ID-switch bug: fixed and merged (2026-12-16), NOT deployed to demo yet.** At an ID switch the receiver sends `left` for the old ID; the server served a person still at the counter (reproduced in a test). Now the QueueDO keeps the newest window that `arrived` (`tokens.beacon_window`, DO schema v10, no D1 migration) and ignores `left` for an older one. The receiver also drops invalid readings (-127 / 127 dBm).
+- Deploy was blocked: the Wrangler login expired and the owner must run `wrangler login`. Then: `cd apps/api && npx wrangler deploy --env demo`.
+- Known limit: the new ID must be heard as `arrived` (above -65 dBm for 2 s) before the old one times out (30 s; 10 s in demo mode). Someone standing between -65 and -80 dBm at the switch would still be marked served. Check this in the slice 4 room test.
 
 **Dev client again:** APK `.orch/apk/qpeer-dev-beacon.apk`; launch entry `metro-beacon` in `C:\Users\HP\temp\.claude\launch.json` (Metro must run from `apps/mobile` and prefer IPv4, or the phone cannot reach it); `adb reverse tcp:8081 tcp:8081`; open `qpeer://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8081`, then `qpeer://beacon-test`. The slice 2 worktree `agent-ab36c01247a45b0e4` is kept for this (junctions inside). Demo app back: `.orch/apk/qpeer-demo-1.0.0-crowd.apk` (done 2026-12-16).
 
