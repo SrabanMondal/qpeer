@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from ble_gate import config
+from ble_gate import gate as gate_module
 from ble_gate.beacon import QPEER_SERVICE_UUID, beacon_id, display_id
 from ble_gate.gate import Gate
 from ble_gate.scan import usable_rssi
@@ -206,6 +207,148 @@ def test_gate_emits_events_and_keeps_only_beacon_ids(tmp_path):
     assert st["hasToken"] is False
     # Nothing that looks like a Bluetooth address anywhere in the page state.
     assert not re.search(r"([0-9A-F]{2}:){5}[0-9A-F]{2}", repr(st), re.I)
+
+
+# ---------- id switch: `seen` ----------
+
+OLD, NEW = "5150aaaaaaaaaaaa", "5150bbbbbbbbbbbb"
+WEAK = [-70, -72, -69, -71]
+
+
+class FakeQPeer:
+    """The server's rules for one called ticket: OLD is window 1 of it, NEW window 2."""
+
+    WINDOW = {OLD: 1, NEW: 2}
+
+    def __init__(self):
+        self.posts = []
+        self.newest = 0
+        self.state = "called"  # -> "arrived" -> "served"
+        self.fail = []  # answers for the next `seen`: (status, did the server act on it)
+
+    def request(self, _url, _token, _method, _path, body=None):
+        kind, w = body["type"], self.WINDOW[body["beaconId"]]
+        self.posts.append((kind, body["beaconId"]))
+        status, acts = self.fail.pop(0) if kind == "seen" and self.fail else (200, True)
+        outcome = self.act(kind, w) if acts else None
+        return status, ({"outcome": outcome} if status == 200 else None)
+
+    def act(self, kind, w):
+        if kind == "arrived":
+            self.newest = max(self.newest, w)
+            self.state = "arrived"
+            return "arrived"
+        if self.state != "arrived" or w < self.newest:
+            return "ignored"
+        if kind == "seen":
+            self.newest = w
+            return "present"
+        self.state = "served"
+        return "served"
+
+
+@pytest.fixture
+def play(tmp_path, monkeypatch):
+    """play(phones, end): runs the gate over {id: samples}; its outbox goes to a FakeQPeer."""
+    qp = FakeQPeer()
+    monkeypatch.setattr(gate_module, "_request", qp.request)
+    t = [0.0]
+    s = config.load(tmp_path / "none.json", tmp_path / "none.env", demo=True)
+    s.api_url, s.token = "http://test", "qpb_test"
+    gate = Gate(s, clock=lambda: t[0])
+
+    def run(phones, end, online=lambda _t: True):
+        heard = sorted((at, bid, rssi) for bid, samples in phones.items() for at, rssi in samples)
+        while t[0] < end:
+            t[0] = round(t[0] + 0.1, 3)
+            while heard and heard[0][0] <= t[0]:
+                _, bid, rssi = heard.pop(0)
+                gate.feed(bid, rssi)
+            gate.tick()
+            while online(t[0]) and not gate._outbox.empty():
+                gate._send(gate._outbox.get())
+        return qp
+
+    run.qp, run.gate = qp, gate
+    return run
+
+
+def test_weak_phone_stays_through_an_id_switch_and_is_served_when_it_leaves(play):
+    phones = {OLD: seq(0, 10, NEAR) + seq(10, 40, WEAK), NEW: seq(40, 80, WEAK)}
+    qp = play(phones, 79)
+    assert qp.posts == [("arrived", OLD), ("seen", NEW), ("left", OLD)]
+    assert qp.state == "arrived"
+    play({}, 95)  # nothing heard any more
+    assert qp.posts[3:] == [("left", NEW)]
+    assert qp.state == "served"
+
+
+def test_passer_by_with_a_weak_signal_never_arrives(play):
+    qp = play({NEW: seq(0, 20, WEAK)}, 60)
+    assert qp.posts == [("seen", NEW), ("left", NEW)]
+    assert qp.state == "called"
+
+
+def test_walking_away_across_the_switch_is_still_served(play):
+    # The new id is heard for 3 s at the edge, then fades below -80 and is gone.
+    phones = {OLD: seq(0, 20, NEAR), NEW: seq(20, 23, WEAK) + seq(23, 30, [-95])}
+    qp = play(phones, 60)
+    assert qp.posts == [("arrived", OLD), ("seen", NEW), ("left", OLD), ("left", NEW)]
+    assert qp.state == "served"
+
+
+def test_new_id_too_weak_to_be_seen_is_served_by_the_old_one(play):
+    qp = play({OLD: seq(0, 20, NEAR), NEW: seq(20, 30, [-92])}, 60)
+    assert qp.posts == [("arrived", OLD), ("left", OLD)]
+    assert qp.state == "served"
+
+
+def test_gone_before_the_answer_to_seen_is_still_served(play):
+    # The network hangs from the switch until long after the phone has gone.
+    phones = {OLD: seq(0, 20, NEAR), NEW: seq(20, 24, WEAK)}
+    qp = play(phones, 200, online=lambda t: t < 20 or t > 190)
+    assert qp.posts == [("arrived", OLD), ("seen", NEW), ("left", OLD), ("left", NEW)]
+    assert qp.state == "served"
+
+
+@pytest.mark.parametrize("status", [None, 429, 503])
+@pytest.mark.parametrize("acted", [True, False])
+def test_failed_seen_is_sent_again_while_heard(play, status, acted):
+    play.qp.fail = [(status, acted)]
+    qp = play({OLD: seq(0, 20, NEAR), NEW: seq(20, 60, WEAK)}, 59)
+    assert qp.posts == [("arrived", OLD), ("seen", NEW), ("seen", NEW), ("left", OLD)]
+    assert qp.state == "arrived"
+
+
+def test_lost_answer_to_seen_and_gone_is_still_served(play):
+    # QPeer noted the new id but the answer was lost, and the phone left before a retry.
+    play.qp.fail = [(None, True)]
+    qp = play({OLD: seq(0, 20, NEAR), NEW: seq(20, 24, WEAK)}, 60)
+    assert qp.posts[-2:] == [("left", OLD), ("left", NEW)]
+    assert qp.state == "served"
+
+
+def test_older_qpeer_that_refuses_seen_is_not_asked_again(play):
+    play.qp.fail = [(400, False)]
+    qp = play({NEW: seq(0, 30, WEAK)}, 29)
+    assert qp.posts == [("seen", NEW)]
+
+
+def test_seen_then_arrived_gives_one_left(play):
+    qp = play({NEW: seq(0, 10, WEAK) + seq(10, 30, NEAR)}, 60)
+    assert qp.posts == [("seen", NEW), ("arrived", NEW), ("left", NEW)]
+    assert play.gate.trackers[NEW].owes_left is False
+
+
+def test_seen_only_for_weak_rotating_ids():
+    assert run_sequence(CFG, seq(0, 20, WEAK), end_t=40) == []  # static demo id
+    strong = run_sequence(CFG, seq(0, 20, NEAR), end_t=40, rotating=True)
+    assert kinds(strong) == ["arrived", "left"]
+    far = run_sequence(CFG, seq(0, 20, FAR), end_t=40, rotating=True)
+    assert far == []
+    # Again only after it was gone.
+    twice = seq(0, 20, WEAK) + seq(40, 50, WEAK)
+    assert kinds(run_sequence(CFG, twice, end_t=49, rotating=True)) == ["seen", "left", "seen"]
 
 
 def test_settings_file_and_hysteresis_check(tmp_path):

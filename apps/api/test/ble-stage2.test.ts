@@ -490,6 +490,135 @@ describe("resolveBeacon: rotating ids", () => {
     expect((await post("arrived", w + 2, bs)).outcome).toBe("duplicate");
   });
 
+  /** A queue with a receiver: posts events like the laptop does, reads tickets. */
+  async function gateFor() {
+    const q = await seedQueue();
+    const r = await createReceiver(
+      env,
+      q.businessId,
+      { queueId: q.queueId, label: "Door" },
+      Date.now(),
+    );
+    const post = async (
+      type: "arrived" | "seen" | "left",
+      of: TokenView,
+      window: number,
+    ) =>
+      expectOk(
+        await api.call(
+          "POST",
+          "/v1/ble/events",
+          null,
+          { beaconId: idHex(of.beacon?.secret ?? "", window), type },
+          { Authorization: `Bearer ${r.token}` },
+        ),
+        200,
+        BleEventResponse,
+      );
+    /** Everything the gate could change: tickets, meta (early call), counts. */
+    const snapshot = () =>
+      runInDurableObject(q.stub, (_i: QueueDO, state) => {
+        const all = (sql: string) => state.storage.sql.exec(sql).toArray();
+        return {
+          tokens: all("SELECT * FROM tokens ORDER BY id"),
+          early: all("SELECT * FROM meta WHERE key = 'early_call'"),
+          outbox: all("SELECT COUNT(*) AS n FROM outbox"),
+        };
+      });
+    const stateOf = async (id: string) =>
+      must(await q.stub.getToken(id)).token.state;
+    return { ...q, post, snapshot, stateOf };
+  }
+
+  it("a weak phone at the counter: `seen` keeps the place over the switch; its own `left` serves", async () => {
+    const g = await gateFor();
+    const a = await join(g.stub);
+    must(await g.stub.next(1));
+    const { w } = await midWindow(g.stub);
+    expect((await g.post("arrived", a, w)).outcome).toBe("arrived");
+    await g.stub.testAdvanceClock(WINDOW_MS);
+
+    const before = await g.snapshot();
+    const seen = await g.post("seen", a, w + 1);
+    expect(seen).toMatchObject({
+      outcome: "present",
+      label: a.label,
+      served: [],
+      called: null,
+    });
+    // Only the window is noted: no state, early call, count or outbox row.
+    const after = await g.snapshot();
+    expect(after).toEqual({
+      ...before,
+      tokens: before.tokens.map((t) => ({ ...t, beacon_window: w + 1 })),
+    });
+
+    expect((await g.post("left", a, w)).outcome).toBe("ignored");
+    expect(await g.stateOf(a.id)).toBe("CALLED");
+    // A late `seen` of the old id does not bring it back.
+    expect((await g.post("seen", a, w)).outcome).toBe("ignored");
+    // The signal gets strong: nothing new.
+    expect((await g.post("arrived", a, w + 1)).outcome).toBe("duplicate");
+    // Walked away with the new id.
+    expect((await g.post("left", a, w + 1)).served).toEqual([a.label]);
+    expect(await g.stateOf(a.id)).toBe("SERVED");
+  });
+
+  it("here, waiting with a weak phone: the note survives the switch and goes with the new id", async () => {
+    const g = await gateFor();
+    const a = await join(g.stub);
+    const { w } = await midWindow(g.stub);
+    const hereAt = async () => (await g.snapshot()).tokens[0]?.here_at;
+    expect((await g.post("arrived", a, w)).outcome).toBe("here_waiting");
+    await g.stub.testAdvanceClock(WINDOW_MS);
+    expect((await g.post("seen", a, w + 1)).outcome).toBe("present");
+    await g.post("left", a, w);
+    expect(await hereAt()).not.toBeNull();
+    await g.post("left", a, w + 1);
+    expect(await hereAt()).toBeNull();
+    expect(await g.stateOf(a.id)).toBe("WAITING");
+  });
+
+  it("`seen` and `left` of someone not present change nothing (called or waiting)", async () => {
+    const g = await gateFor();
+    const called = await join(g.stub);
+    const waiting = await join(g.stub);
+    must(await g.stub.next(1));
+    const { w } = await midWindow(g.stub);
+    const before = await g.snapshot();
+    for (const t of [called, waiting]) {
+      for (const type of ["seen", "left"] as const) {
+        expect(await g.post(type, t, w)).toMatchObject({
+          outcome: "ignored",
+          label: t.label,
+          served: [],
+          called: null,
+        });
+      }
+    }
+    expect(await g.snapshot()).toEqual(before);
+    // They can still arrive with that id.
+    expect((await g.post("arrived", called, w)).outcome).toBe("arrived");
+  });
+
+  it("walked away over the switch: served by the new id if it was seen, else by the old one", async () => {
+    for (const heardNew of [true, false]) {
+      const g = await gateFor();
+      const a = await join(g.stub);
+      must(await g.stub.next(1));
+      const { w } = await midWindow(g.stub);
+      await g.post("arrived", a, w);
+      await g.stub.testAdvanceClock(WINDOW_MS);
+      if (heardNew) await g.post("seen", a, w + 1);
+      const old = await g.post("left", a, w);
+      expect(old.outcome).toBe(heardNew ? "ignored" : "served");
+      if (heardNew) {
+        expect((await g.post("left", a, w + 1)).outcome).toBe("served");
+      }
+      expect(await g.stateOf(a.id)).toBe("SERVED");
+    }
+  });
+
   it("stage 1 static demo bindings still work (fallback)", async () => {
     const q = await seedQueue();
     const a = await join(q.stub);

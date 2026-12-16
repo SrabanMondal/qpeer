@@ -55,9 +55,14 @@ def _service_id(data: bytes) -> str | None:
     return _ascii_id(raw)
 
 
+def is_rotating(bid: str) -> bool:
+    """True for a stage 2 rotating id (hex), False for a static ASCII id."""
+    return _HEX_ID.match(bid) is not None
+
+
 def display_id(bid: str) -> str:
     """How an id is shown and printed: ASCII ids in full, rotating ids shortened."""
-    if _HEX_ID.match(bid):
+    if is_rotating(bid):
         return f"{bid[:4]}…{bid[-4:]}"
     return bid
 

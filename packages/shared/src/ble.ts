@@ -8,7 +8,7 @@ import { type BleBeacon, EarlyCall, LiveStatus, TokenState } from "./queue";
  * doc §12 "Bluetooth gate"). A receiver at the door of a service room
  * listens for QPeer beacons. A phone near the door means its ticket has
  * arrived; gone for a while means it left. The receiver smooths the signal
- * itself and sends only `arrived` / `left` events, never raw readings.
+ * itself and sends only events (`BleEventType`), never raw readings.
  *
  * Stage 1: the phone runs nRF Connect and advertises a fixed 8-character id
  * (`QPDEMO01`) that the demo seed binds to a ticket. Stage 2 (server slice
@@ -289,7 +289,15 @@ export const BLE_BINDING_TTL_MS = 12 * 60 * 60_000;
 
 // ---------- POST /v1/ble/events (the receiver) ----------
 
-export const BleEventType = z.enum(["arrived", "left"]);
+/**
+ * - `arrived`: the beacon is near (strong signal).
+ * - `seen`: a rotating id is heard, but not near (weak signal). Checks nobody
+ *   in: it only tells the server that a person who is already present now has
+ *   this id, so the old id going quiet is not a leave. Older receivers never
+ *   send it.
+ * - `left`: a beacon that arrived or was seen is gone.
+ */
+export const BleEventType = z.enum(["arrived", "seen", "left"]);
 export type BleEventType = z.infer<typeof BleEventType>;
 
 /** POST /v1/ble/events body (`Authorization: Bearer <receiver token>`). */
@@ -312,9 +320,12 @@ export type BleEventBody = z.infer<typeof BleEventBody>;
  * - `served`: the ticket at the counter was served (it left, or the next
  *   person came in), see `served` and `called`;
  * - `duplicate`: nothing new (already arrived, already noted);
+ * - `present`: `seen` named a ticket that is already at the counter, or noted
+ *   near the door: its new id is known now, nothing else changed;
  * - `ignored`: the ticket is in no state the gate acts on (ended, never
- *   arrived, queue closed), or `left` named an older rotating id of a
- *   ticket already heard with a newer one (an id switch, not a leave);
+ *   arrived, queue closed), `seen` named a ticket that is not present, or the
+ *   event named an older rotating id of a ticket already heard with a newer
+ *   one (for `left`: an id switch, not a leave);
  * - `unknown_beacon`: no ticket of this receiver's queue has this beacon id.
  */
 export const BleOutcome = z.enum([
@@ -322,6 +333,7 @@ export const BleOutcome = z.enum([
   "here_waiting",
   "served",
   "duplicate",
+  "present",
   "ignored",
   "unknown_beacon",
 ]);

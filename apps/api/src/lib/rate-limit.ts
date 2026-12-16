@@ -36,8 +36,14 @@ export const RATE_LIMITS = {
   adminAuthIp: { max: 30, windowMs: 10 * MINUTE_MS },
   /** Crowd readings (`POST /v1/crowd`) per counter. */
   crowdCounter: { max: 1, windowMs: 1 * SECOND_MS },
-  /** Bluetooth gate events (`POST /v1/ble/events`) per receiver. */
-  bleReceiver: { max: 30, windowMs: MINUTE_MS },
+  /**
+   * Bluetooth gate events (`POST /v1/ble/events`) per receiver. All phones
+   * change their id at the same moment, on a minute boundary, and each one the
+   * receiver hears then costs two events in that minute: `seen` or `arrived`
+   * for the new id, `left` for the old one. Phones of neighbouring queues
+   * count too. 120 = 50 phones (an estimate of a full hall) + 20 spare.
+   */
+  bleReceiver: { max: 120, windowMs: MINUTE_MS },
   /** Bluetooth gate screen polls (`GET /v1/ble/state`) per receiver. */
   bleState: { max: 60, windowMs: MINUTE_MS },
 } satisfies Record<string, Limit>;

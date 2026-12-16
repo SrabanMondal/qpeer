@@ -23,8 +23,8 @@ import { queueStub, unwrap } from "../queue/do-client";
  * Bluetooth gate (stage 1 demo, owner approved 2026-12-14; architecture
  * doc §12 "Bluetooth gate"). A receiver is a box at a service room's door
  * (the demo: the laptop) that listens for QPeer beacons and posts
- * `arrived` / `left` for one queue with its own bearer token. Only the
- * token's SHA-256 is stored, exactly like a crowd counter's.
+ * `arrived` / `seen` / `left` for one queue with its own bearer token. Only
+ * the token's SHA-256 is stored, exactly like a crowd counter's.
  *
  * Which ticket a beacon id names is decided in one place, `resolveBeacon`.
  * Stage 2 (2026-12-14): rotating ids derived from a per-ticket secret
@@ -203,11 +203,14 @@ export async function postEvent(
       state: await stub.gateState(),
     };
   }
-  return unwrap(
-    body.type === "arrived"
-      ? await stub.arrived(hit.tokenId, hit.windowIndex)
-      : await stub.left(hit.tokenId, hit.windowIndex),
-  );
+  switch (body.type) {
+    case "arrived":
+      return unwrap(await stub.arrived(hit.tokenId, hit.windowIndex));
+    case "seen":
+      return unwrap(await stub.seen(hit.tokenId, hit.windowIndex));
+    case "left":
+      return unwrap(await stub.left(hit.tokenId, hit.windowIndex));
+  }
 }
 
 /** `GET /v1/ble/state`: the room for the receiver's screen. */
