@@ -1,8 +1,10 @@
 import {
   AnalyticsResponse,
+  BleWakeKind,
   EarningsResponse,
   isActiveState,
   MapBusiness,
+  newerTokenView,
   TicketPublicJwk,
   TokenView,
 } from "@qpeer/shared";
@@ -17,8 +19,11 @@ import { z } from "zod";
  * plain garbage reads as "missing", never as a crash. Values are cached in
  * memory, and `useStored` re-renders when a value changes.
  *
- * Nothing secret and none of the user's coordinates are stored here (saved
- * places carry the businesses' own pins only).
+ * None of the user's coordinates are stored here (saved places carry the
+ * businesses' own pins only). One secret is: a ticket's Bluetooth check-in
+ * secret (`view.beacon`), which the background wake needs on the phone. It
+ * is worth something only while that ticket is active, and this storage is
+ * private to the app. Never log a saved view.
  */
 
 const PREFIX = "qpeer:";
@@ -77,6 +82,17 @@ export const JoinPlace = z.object({
 });
 export type JoinPlace = z.infer<typeof JoinPlace>;
 
+/** What the Bluetooth check-in remembers (`lib/ble-checkin.ts`). */
+export const BleMemory = z.object({
+  /** The last wake message per ticket id, and when the phone got it. */
+  wakes: z.record(z.string(), z.object({ kind: BleWakeKind, at: z.number() })),
+  /** Tickets the person stopped from the notification. */
+  muted: z.array(z.string()),
+  /** "Nearby devices" was refused for good: only the settings can change it. */
+  blocked: z.boolean(),
+});
+export type BleMemory = z.infer<typeof BleMemory>;
+
 /** Every key: its schema and version. Bump `v` when the shape changes. */
 const KEYS = {
   /** Tickets per Firebase uid, by token id. */
@@ -130,6 +146,8 @@ const KEYS = {
     v: 1,
     schema: z.record(z.string(), z.record(z.string(), JoinPlace)),
   },
+  /** Bluetooth check-in (`BleMemory`). */
+  bleCheckin: { v: 1, schema: BleMemory },
 } as const;
 
 export type StorageKey = keyof typeof KEYS;
@@ -215,6 +233,19 @@ export async function writeStored<K extends StorageKey>(
   }
 }
 
+/** Calls `cb` after every change of a value; returns the unsubscribe. */
+export function subscribeStored(key: StorageKey, cb: () => void): () => void {
+  let set = listeners.get(key);
+  if (!set) {
+    set = new Set();
+    listeners.set(key, set);
+  }
+  set.add(cb);
+  return () => {
+    set?.delete(cb);
+  };
+}
+
 /** Reads and writes a value from React; `ready` is false until loaded. */
 export function useStored<K extends StorageKey>(
   key: K,
@@ -224,17 +255,7 @@ export function useStored<K extends StorageKey>(
   set: (v: StoredValue<K> | undefined) => void;
 } {
   const value = useSyncExternalStore(
-    (cb) => {
-      let set = listeners.get(key);
-      if (!set) {
-        set = new Set();
-        listeners.set(key, set);
-      }
-      set.add(cb);
-      return () => {
-        set?.delete(cb);
-      };
-    },
+    (cb) => subscribeStored(key, cb),
     () => cache.get(key) as StoredValue<K> | undefined,
   );
   const [ready, setReady] = useState(loaded.has(key));
@@ -262,9 +283,10 @@ const ENDED_KEEP_MS = 24 * 3_600_000;
 const MAX_TICKETS = 30;
 
 /**
- * Saves the newest view of a ticket for `uid` (keeps a known signed ticket
- * when the new view has none, e.g. from the socket). Old ended tickets are
- * pruned on the way.
+ * Saves the newest view of a ticket for `uid` (keeps what the new view does
+ * not say, e.g. the signed ticket on a socket view: `newerTokenView`). Old
+ * ended tickets are pruned on the way. `now`: when the view was asked for or
+ * received.
  */
 export async function saveTicketView(
   uid: string,
@@ -275,13 +297,7 @@ export async function saveTicketView(
   const mine = { ...(all[uid] ?? {}) };
   const old = mine[view.id];
   if (old && old.view.rev > view.rev) return;
-  mine[view.id] = {
-    view: {
-      ...view,
-      signedTicket: view.signedTicket ?? old?.view.signedTicket ?? null,
-    },
-    savedAt: now,
-  };
+  mine[view.id] = { view: newerTokenView(old?.view, view), savedAt: now };
   // Step 4: BOOKED passes and MISSED tickets are active too (they keep their
   // check code, validity and rejoin time for the offline view).
   const kept = Object.values(mine)

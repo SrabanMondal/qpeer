@@ -27,6 +27,7 @@ import { createQueryClient, useAppFocusRefetch } from "@/lib/network";
 import { usePushSetup } from "@/lib/push";
 import { preloadStorage } from "@/lib/storage";
 import { useApplyThemeChoice } from "@/lib/theme-choice";
+import { useBleCheckinSetup } from "@/lib/use-ble-checkin";
 
 if (config.mapboxToken) {
   Mapbox.setAccessToken(config.mapboxToken);
@@ -59,9 +60,13 @@ const APP_FONTS = {
  */
 export const unstable_settings = { anchor: "(tabs)" };
 
-/** Push setup (ALR-01–06) needs the auth and query providers above it. */
-function PushSetup() {
+/**
+ * Push setup (ALR-01–06) and the Bluetooth check-in need the auth and query
+ * providers above them.
+ */
+function BackgroundSetup() {
   usePushSetup();
+  useBleCheckinSetup();
   return null;
 }
 
@@ -187,7 +192,7 @@ export default function RootLayout() {
                 options={{ title: "Payments" }}
               />
             </Stack>
-            <PushSetup />
+            <BackgroundSetup />
             <ToastHost />
             <ClockGuard />
           </ThemeProvider>

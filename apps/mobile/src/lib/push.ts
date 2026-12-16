@@ -1,4 +1,4 @@
-import { AlertKind, PUSH_CHANNEL_ID } from "@qpeer/shared";
+import { AlertKind, PUSH_CHANNEL_ID, parseBleWake } from "@qpeer/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import Constants from "expo-constants";
 import * as Device from "expo-device";
@@ -19,14 +19,18 @@ import { showToast, type ToastTone } from "@/lib/toast";
  */
 
 // Foreground: no system heads-up banner (the in-app banner shows instead),
-// but keep it in the notification list and play the sound.
+// but keep it in the notification list and play the sound. A Bluetooth wake
+// message (handled by `ble-task.ts`) has no text: it shows and plays nothing.
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: false,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
+  handleNotification: async (n) => {
+    const visible = parseBleWake(n.request.content.data) === null;
+    return {
+      shouldShowBanner: false,
+      shouldShowList: visible,
+      shouldPlaySound: visible,
+      shouldSetBadge: false,
+    };
+  },
 });
 
 let channelReady: Promise<void> | null = null;
@@ -235,8 +239,7 @@ export function usePushSetup() {
       const content = n.request.content;
       // Bluetooth gate wake messages (ble_start / ble_stop) are silent data
       // pushes for the check-in service, never a banner.
-      const raw = content.data?.kind;
-      if (raw === "ble_start" || raw === "ble_stop") return;
+      if (parseBleWake(content.data)) return;
       const tokenId = tokenIdOf(content.data);
       void queryClient.invalidateQueries({ queryKey: ["token"] });
       void queryClient.invalidateQueries({ queryKey: ["tokens"] });

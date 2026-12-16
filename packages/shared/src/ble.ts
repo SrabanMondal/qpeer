@@ -225,15 +225,27 @@ export const BLE_START_PEOPLE_AHEAD = 3;
  * background notification task (slice 3) reads `data` and decides what to
  * show; the push itself shows nothing.
  *
+ * Only a queue with a live receiver sends them.
  * - `ble_start`: the ticket has a beacon secret and an owner, and it is
  *   `BLE_START_PEOPLE_AHEAD` (3) or fewer from the front, or it was called,
  *   whichever comes first. Once per ticket.
  * - `ble_stop`: the ticket ended (served, left, cancelled, expired). Once.
  *   Sent for every ticket with a secret and an owner (even when no start
- *   was sent: the app may have started advertising from the screen).
+ *   was sent: the app may have started advertising from the screen). Also to
+ *   started tickets that stay active when the queue closes (carry-over) or
+ *   loses its last receiver; those can get `ble_start` again later.
  */
 export const BleWakeKind = z.enum(["ble_start", "ble_stop"]);
 export type BleWakeKind = z.infer<typeof BleWakeKind>;
+
+/** "Eye OPD, Residency Road Eye Care", or just one name when they match. */
+export function placeName(queueName: string, businessName: string): string {
+  const q = queueName.trim();
+  const b = businessName.trim();
+  if (!b || q.toLowerCase() === b.toLowerCase()) return q || b;
+  if (!q) return b;
+  return `${q}, ${b}`;
+}
 
 /** Version of the wake payload. */
 export const BLE_WAKE_VERSION = 1;
@@ -253,7 +265,10 @@ export const BleWakeData = z.discriminatedUnion("kind", [
     v: z.literal(BLE_WAKE_VERSION),
     tokenId: z.string(),
     queueId: z.string(),
-    /** SERVED, LEFT, CANCELLED or EXPIRED. */
+    /**
+     * SERVED, LEFT, CANCELLED or EXPIRED; still an active state when the
+     * queue closed (carry-over) or lost its receiver.
+     */
     state: TokenState,
   }),
 ]);

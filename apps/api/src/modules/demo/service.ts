@@ -437,7 +437,7 @@ export async function seedBleDemo(
     await revokeQueueReceivers(env.DB, qid, now);
     token = (
       await createReceiver(
-        env.DB,
+        env,
         id,
         { queueId: qid, label: s.receiverLabel },
         now,

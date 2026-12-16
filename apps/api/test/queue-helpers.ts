@@ -8,6 +8,7 @@ import {
 import { expect } from "vitest";
 import { db } from "../src/db/client";
 import { businesses, businessMembers, queues } from "../src/db/schema";
+import { createReceiver } from "../src/modules/ble/service";
 import type {
   ExpoMessage,
   ExpoReceipt,
@@ -29,6 +30,8 @@ export async function seedQueue(
     settings?: Partial<QueueSettings>;
     ownerUserId?: string;
     open?: boolean;
+    /** A live Bluetooth receiver at the door (beacons and wakes need one). */
+    receiver?: boolean;
   } = {},
 ) {
   const businessId = crypto.randomUUID();
@@ -78,6 +81,14 @@ export async function seedQueue(
     queueName: "OPD",
     businessName: "Test Clinic",
   });
+  if (opts.receiver) {
+    await createReceiver(
+      env,
+      businessId,
+      { queueId, label: "Door" },
+      Date.now(),
+    );
+  }
   if (opts.open !== false) must(await stub.open());
   return { businessId, queueId, stub };
 }

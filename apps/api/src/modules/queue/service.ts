@@ -624,8 +624,9 @@ export async function getToken(
     view = await withTicket(env, r.value.token, holder);
     // Bluetooth gate stage 2: the beacon secret goes to the owner only
     // (`r.value.userId`, the DO's live owner: also right after a claim).
-    if (r.value.beacon && r.value.userId === user.id) {
-      view.beacon = r.value.beacon;
+    if (r.value.userId === user.id) {
+      if (r.value.beacon) view.beacon = r.value.beacon;
+      else view.beaconOff = true;
     }
   } else {
     view = viewFromRow(row, await namesFor(db, row.queueId));

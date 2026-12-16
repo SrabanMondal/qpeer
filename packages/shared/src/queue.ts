@@ -326,10 +326,20 @@ export const TokenView = z.object({
   // ----- Bluetooth gate stage 2 (2026-12-14). Optional so older builds still parse. -----
   /**
    * Only on the owner's own views (HTTP answers to the owner, the owner's
-   * socket) while the ticket is active and has a secret; absent elsewhere.
-   * See `BleBeacon` and `beaconIdFor` (ble.ts).
+   * socket) while the ticket is active, has a secret and its queue has a live
+   * receiver. See `BleBeacon` and `beaconIdFor` (ble.ts). Absent = this view
+   * does not say (keep the one you know, `newerTokenView`); null = none.
    */
-  beacon: z.lazy(() => BleBeacon).optional(),
+  beacon: z
+    .lazy(() => BleBeacon)
+    .nullable()
+    .optional(),
+  /**
+   * An owner's view of a ticket without a beacon. The server sends this
+   * instead of `beacon: null`: app builds from before 1.0.1 know `beacon` as
+   * an object only, and one null would make them refuse the whole ticket.
+   */
+  beaconOff: z.literal(true).optional(),
 });
 export type TokenView = z.infer<typeof TokenView>;
 
@@ -379,6 +389,15 @@ export function newerTokenView(
     current.state === incoming.state
   ) {
     kept = { ...kept, rating: current.rating };
+  }
+  // …and a view that says nothing about the beacon does not take it away.
+  if (
+    incoming.beacon === undefined &&
+    !incoming.beaconOff &&
+    current.beacon &&
+    isActiveState(incoming.state)
+  ) {
+    kept = { ...kept, beacon: current.beacon };
   }
   return kept;
 }

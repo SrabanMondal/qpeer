@@ -76,6 +76,26 @@ object BeaconState {
     }
   }
 
+  private const val PREFS = "qpeer_beacon"
+  private const val KEY_USER_STOPPED = "userStoppedTokenId"
+
+  /**
+   * The ticket whose notification Stop was tapped, kept on disk: JS may be
+   * dead then, and Android may end the process before the app opens again.
+   * JS copies it and clears it (`clearUserStop`).
+   */
+  fun userStoppedTokenId(context: Context): String? =
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_USER_STOPPED, null)
+
+  fun setUserStopped(
+    context: Context,
+    tokenId: String?,
+  ) {
+    val edit = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+    if (tokenId.isNullOrEmpty()) edit.remove(KEY_USER_STOPPED) else edit.putString(KEY_USER_STOPPED, tokenId)
+    edit.apply()
+  }
+
   /** The snapshot JS sees from `status()` and `onStateChange`. */
   fun snapshot(context: Context?): Map<String, Any?> =
     mapOf(
@@ -89,6 +109,7 @@ object BeaconState {
       "tokenId" to tokenId,
       "untilMs" to untilMs?.toDouble(),
       "stoppedBy" to stoppedBy,
+      "userStoppedTokenId" to context?.let { userStoppedTokenId(it) },
     )
 
   fun isBluetoothOn(context: Context): Boolean {

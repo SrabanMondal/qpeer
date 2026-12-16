@@ -66,6 +66,7 @@ import {
 import { useJoinPlace, useSavedTicket, useStored } from "@/lib/storage";
 import { showErrorToast, showToast } from "@/lib/toast";
 import { useAtPlace } from "@/lib/user-location";
+import { HandsFree } from "@/screens/hands-free";
 import {
   RateAsk,
   RateBar,
@@ -458,6 +459,7 @@ export default function TicketScreen() {
                 now={now}
                 here={atPlace}
               />
+              <HandsFree tokenId={t.id} onFlood />
               <View style={styles.calledLinks}>
                 {atPlace && directions ? (
                   <Button
@@ -643,6 +645,7 @@ export default function TicketScreen() {
               message="Go out if you like. We'll alert you when it's time to head back."
             />
           ) : null}
+          <HandsFree tokenId={t.id} />
           {alertsOff}
         </>
       ) : missed ? (

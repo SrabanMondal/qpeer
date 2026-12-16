@@ -954,8 +954,9 @@ async function finished(
     const r = await queueStub(env, p.queueId).getToken(p.tokenId);
     if (r.ok) token = await withTicket(env, r.value.token, holder);
     // Bluetooth gate stage 2: the beacon goes to the ticket's owner only.
-    if (r.ok && token && r.value.beacon && holder?.id === r.value.userId) {
-      token.beacon = r.value.beacon;
+    if (r.ok && token && holder && holder.id === r.value.userId) {
+      if (r.value.beacon) token.beacon = r.value.beacon;
+      else token.beaconOff = true;
     }
   }
   return { payment: p, token, failure, notCaptured: null };

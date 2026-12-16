@@ -220,13 +220,39 @@ export async function gateState(
 
 // ---------- Admin ----------
 
+/**
+ * Tells the queue's DO that its receivers changed: it re-reads them, and
+ * only with a live one do its tickets get `beacon` and wake messages (slice
+ * 3). Never fails the admin's action, which is already in D1 (a new token
+ * is shown only once): the next open reads again.
+ */
+async function syncQueue(
+  env: Pick<Bindings, "QUEUE">,
+  queueId: string,
+): Promise<void> {
+  try {
+    await queueStub(env, queueId).syncBleReceiver();
+  } catch (e) {
+    console.error(
+      JSON.stringify({
+        ts: new Date().toISOString(),
+        level: "error",
+        where: "ble.sync-receiver",
+        queueId,
+        message: e instanceof Error ? e.message : String(e),
+      }),
+    );
+  }
+}
+
 /** Admin (or demo seed): a new receiver for a queue of the business; the token once. */
 export async function createReceiver(
-  d1: D1Database,
+  env: Pick<Bindings, "DB" | "QUEUE">,
   businessId: string,
   body: CreateBleReceiverBody,
   now: number,
 ): Promise<CreateBleReceiverResponse> {
+  const d1 = env.DB;
   const q = await d1
     .prepare(
       "SELECT 1 AS x FROM queues WHERE id = ? AND business_id = ? AND status = 'active'",
@@ -257,6 +283,7 @@ export async function createReceiver(
       row.created_at,
     )
     .run();
+  await syncQueue(env, row.queue_id);
   return { receiver: toView(row), token };
 }
 
@@ -296,11 +323,12 @@ export async function listReceivers(
 
 /** Admin: revoke a receiver (its token stops working at once). Twice keeps the first time. */
 export async function revokeReceiver(
-  d1: D1Database,
+  env: Pick<Bindings, "DB" | "QUEUE">,
   businessId: string,
   receiverId: string,
   now: number,
 ): Promise<{ receiver: BleReceiverView }> {
+  const d1 = env.DB;
   const [, row] = await d1.batch([
     d1
       .prepare(
@@ -315,10 +343,14 @@ export async function revokeReceiver(
   ]);
   const r = (row.results?.[0] ?? null) as ReceiverRow | null;
   if (!r) throw notFound();
+  await syncQueue(env, r.queue_id);
   return { receiver: toView(r) };
 }
 
-/** Revokes every live receiver of a queue (demo seed re-runs). */
+/**
+ * Revokes every live receiver of a queue (demo seed re-runs). D1 only: the
+ * seed makes a new receiver right after, and that tells the queue.
+ */
 export async function revokeQueueReceivers(
   d1: D1Database,
   queueId: string,

@@ -1,4 +1,4 @@
-import type { AlertKind, LiveMessage } from "@qpeer/shared";
+import { type AlertKind, type LiveMessage, placeName } from "@qpeer/shared";
 
 /**
  * WebSocket protocol (architecture doc §9.9). Message shapes are the shared
@@ -38,7 +38,8 @@ export const ALERT_BITS: Record<AlertKind, number> = {
 /**
  * Bluetooth wake bits (stage 2), in the same `alert_flags`: each wake
  * message at most once per ticket. Not reset by skip or rejoin (the app
- * keeps advertising until the ticket ends).
+ * keeps advertising until the ticket ends). Reset after a stop that did not
+ * end the ticket (close with carry-over, last receiver gone) and by undo.
  */
 export const BLE_WAKE_BITS = { ble_start: 512, ble_stop: 1024 } as const;
 
@@ -113,13 +114,4 @@ export function alertText(
         body: `Come to the door now. ${place}.`,
       };
   }
-}
-
-/** "Eye OPD, Residency Road Eye Care", or just one name when they match. */
-export function placeName(queueName: string, businessName: string): string {
-  const q = queueName.trim();
-  const b = businessName.trim();
-  if (!b || q.toLowerCase() === b.toLowerCase()) return q || b;
-  if (!q) return b;
-  return `${q}, ${b}`;
 }

@@ -202,6 +202,12 @@ export interface Meta {
     sentAt: number | null;
     sentToId: string | null;
   } | null;
+  /**
+   * Bluetooth gate stage 2 (slice 3): the queue has a live receiver, so its
+   * tickets get `beacon` and wake messages. Null = never read from D1
+   * (`QueueDO.syncBleReceiver`).
+   */
+  ble_receiver: boolean | null;
 }
 
 const META_DEFAULTS: Meta = {
@@ -234,6 +240,7 @@ const META_DEFAULTS: Meta = {
   priority_sales: { day: 0, count: 0 },
   service_avg: null,
   early_call: null,
+  ble_receiver: null,
 };
 
 /** Class rank in the sort key: triage first, then priority, then regular. */
@@ -624,6 +631,16 @@ export class QueueStore {
         `SELECT id, beacon_secret FROM tokens
          WHERE beacon_secret IS NOT NULL AND state IN ${ACTIVE_SQL}
          ORDER BY joined_at, id`,
+      )
+      .toArray();
+  }
+
+  /** Active tickets with this alert bit set. */
+  activeWithFlag(bit: number): TokenRow[] {
+    return this.sql
+      .exec<TokenRow>(
+        `SELECT * FROM tokens WHERE state IN ${ACTIVE_SQL} AND (alert_flags & ?) <> 0`,
+        bit,
       )
       .toArray();
   }

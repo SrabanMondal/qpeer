@@ -963,7 +963,7 @@ describe("QueueDO alerts", () => {
   });
 
   it("ALR-03: queue_closed alert; push retried after an Expo outage without duplicates", async () => {
-    const { stub } = await seedQueue();
+    const { stub } = await seedQueue({ receiver: true });
     const u = crypto.randomUUID();
     await addDevice(u, `ExponentPushToken[c-${u}]`);
     const a = await join(stub, u);
