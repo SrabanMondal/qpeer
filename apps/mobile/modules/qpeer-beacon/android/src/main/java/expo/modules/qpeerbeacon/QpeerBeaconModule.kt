@@ -146,6 +146,10 @@ class QpeerBeaconModule : Module() {
         Unit
       }
 
+      Function("clearUserStop") {
+        BeaconState.setUserStopped(context, null)
+      }
+
       Function("isAdvertising") {
         BeaconState.advertising
       }

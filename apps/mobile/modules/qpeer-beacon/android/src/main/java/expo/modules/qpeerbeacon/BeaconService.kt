@@ -126,6 +126,8 @@ class BeaconService : Service() {
         return START_NOT_STICKY
       }
       ACTION_STOP_FROM_NOTIFICATION -> {
+        // Before shutdown: its state event already carries the note.
+        BeaconState.setUserStopped(this, schedule?.tokenId ?: BeaconState.tokenId)
         shutdown("notification")
         return START_NOT_STICKY
       }

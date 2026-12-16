@@ -9,6 +9,7 @@ import {
 import { PermissionsAndroid, Platform } from "react-native";
 
 import type {
+  AdvertisePermission,
   BeaconStatus,
   BeaconWindow,
   StartOptions,
@@ -16,6 +17,7 @@ import type {
 import Native from "./src/QpeerBeaconModule";
 
 export type {
+  AdvertisePermission,
   BeaconError,
   BeaconStatus,
   BeaconStopReason,
@@ -39,6 +41,7 @@ const STOPPED: BeaconStatus = {
   tokenId: null,
   untilMs: null,
   stoppedBy: null,
+  userStoppedTokenId: null,
 };
 
 /** True when this build has the native beacon (Android APKs from 1.0.1). */
@@ -101,6 +104,11 @@ export async function stop(): Promise<void> {
   if (Native) await Native.stop();
 }
 
+/** Forgets `status().userStoppedTokenId`, once JS has stored it itself. */
+export function clearUserStop(): void {
+  Native?.clearUserStop();
+}
+
 export function isAdvertising(): boolean {
   return Native?.isAdvertising() ?? false;
 }
@@ -140,16 +148,25 @@ export function hasAdvertisePermission(): boolean {
  * Needs an activity: call it from a screen, never from a background task.
  */
 export async function requestAdvertisePermission(): Promise<boolean> {
-  if (Platform.OS !== "android") return false;
-  if (Platform.Version < 31) return true;
+  return (await askAdvertisePermission()) === "granted";
+}
+
+/**
+ * The same, and whether Android will ask again: `blocked` = refused for
+ * good, only the app's settings page can change it.
+ */
+export async function askAdvertisePermission(): Promise<AdvertisePermission> {
+  if (Platform.OS !== "android") return "denied";
+  if (Platform.Version < 31) return "granted";
   const result = await PermissionsAndroid.requestMultiple([
     PermissionsAndroid.PERMISSIONS.BLUETOOTH_ADVERTISE,
     PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
   ]);
-  return (
-    result[PermissionsAndroid.PERMISSIONS.BLUETOOTH_ADVERTISE] ===
-    PermissionsAndroid.RESULTS.GRANTED
-  );
+  const answer = result[PermissionsAndroid.PERMISSIONS.BLUETOOTH_ADVERTISE];
+  if (answer === PermissionsAndroid.RESULTS.GRANTED) return "granted";
+  return answer === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN
+    ? "blocked"
+    : "denied";
 }
 
 export function isIgnoringBatteryOptimizations(): boolean {

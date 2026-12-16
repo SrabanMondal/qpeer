@@ -20,12 +20,14 @@ Import from `apps/mobile/modules/qpeer-beacon` (`index.ts`).
 | `start({ serviceUuid, ids, placeName, tokenId, windowSec?, epochSec? })` | Starts the foreground service, or replaces the schedule of the running one. `ids` is `{ windowIndex, idHex }[]` (at most 64, `idHex` 16 hex characters). Returns the status at once; the result of the start arrives as an event. Rejects only for malformed options or a build without the module. |
 | `stop()` | Stops advertising and the service. Safe when nothing runs. |
 | `isAdvertising()` | Android confirmed the advertisement is on air. |
-| `status()` | `{ advertising, running, bluetoothOn, permissionGranted, lastError, windowIndex, idHex, tokenId, untilMs, stoppedBy }` |
+| `status()` | `{ advertising, running, bluetoothOn, permissionGranted, lastError, windowIndex, idHex, tokenId, untilMs, stoppedBy, userStoppedTokenId }`. `userStoppedTokenId`: the ticket whose notification Stop was tapped, kept on disk (SharedPreferences) because JS, or the whole process, may be gone by then. |
+| `clearUserStop()` | Forgets `userStoppedTokenId`, once JS has stored it itself. |
 | `addStateListener(fn)` | The `onStateChange` event, with the same object as `status()`. Fires on start, each window switch, Bluetooth on/off, errors and stop. Returns `{ remove() }`. |
 | `isBluetoothOn()` | |
 | `requestEnableBluetooth()` | Shows the system "turn on Bluetooth" dialog; resolves `true` when Bluetooth is on after it. Android 12+ needs `BLUETOOTH_CONNECT` first. Apps cannot turn Bluetooth on silently since Android 13. |
 | `hasAdvertisePermission()` | Android 12+: `BLUETOOTH_ADVERTISE` granted. Older: always `true`. |
 | `requestAdvertisePermission()` | JS (`PermissionsAndroid`): asks for `BLUETOOTH_ADVERTISE` + `BLUETOOTH_CONNECT`, one "Nearby devices" dialog. Needs a screen. |
+| `askAdvertisePermission()` | The same, answering `granted`, `denied` or `blocked` (Android will not ask again: open the app's settings). |
 | `isIgnoringBatteryOptimizations()` | |
 | `openBatteryOptimizationSettings()` | Opens Android's battery optimisation list, else the app's settings page. |
 | `isAvailable()` | The native module is in this build. |
@@ -117,27 +119,23 @@ A change to the plugin or the Kotlin code is a native change: bump the app
 - **Android 15 (API 35):** `connectedDevice` has no time limit (the 6-hour
   limit is for `dataSync` and `mediaProcessing`).
 
-## Starting from the background (slice 3)
+## How the app uses it (slice 3)
 
-The FCM `ble_start` wake runs the app's background notification task
-(headless JS, `expo-notifications` + `expo-task-manager`). From there:
+Only `src/lib/ble-checkin.ts` starts and stops the beacon (and the developer
+screen `beacon-test`). Its `reconcile()` compares the saved tickets with
+`status()` and calls `start` or `stop`; the rules are `decideBle` in
+`packages/shared/src/ble-checkin.ts`. Who calls it:
 
-```ts
-import * as Beacon from "../modules/qpeer-beacon";
+- `src/lib/ble-task.ts`: the background task for the FCM wakes `ble_start` /
+  `ble_stop` (headless JS, `expo-notifications` + `expo-task-manager`),
+  imported by the app's entry `index.ts`;
+- `src/lib/use-ble-checkin.ts`: app start, app back on screen, every saved
+  ticket view, sign-out, and the ticket screen's action.
 
-// beacon = the ticket's TokenView.beacon (secret, epochSec, windowSec, serviceUuid)
-await Beacon.start({
-  serviceUuid: beacon.serviceUuid,
-  ids: Beacon.windowsFor(beacon.secret, {
-    windowSec: beacon.windowSec,
-    epochSec: beacon.epochSec,
-  }),
-  placeName: data.placeName,
-  tokenId: data.tokenId,
-  windowSec: beacon.windowSec,
-  epochSec: beacon.epochSec,
-});
-```
+It hands over 36 windows (3 h) at once, fewer when the ticket's validity
+ends sooner.
+
+### Starting from the background
 
 - The secret must already be on the phone (stored when the ticket view
   arrived): the wake message carries no secret.
@@ -151,6 +149,10 @@ await Beacon.start({
 - The permission and the Bluetooth dialog need a screen: ask on the ticket
   screen (2–3 places before the front), never from the task. Without the
   permission `start` reports `no_permission` and starts nothing.
-- `ble_stop`: call `stop()`. The service also stops by itself after the last
-  window; call `start` again with a new list to extend it (the current id
-  keeps going without a gap).
+- `ble_stop`: `stop()`, only when the running beacon is for that ticket. The
+  service also stops by itself after the last window; `start` again with a
+  new list extends it (the current id keeps going without a gap).
+- A phone that cannot advertise (`advertiser_unavailable`,
+  `advertise_failed_feature_unsupported`): the app stops the service, so its
+  notification does not promise anything, and tries again only after an app
+  restart.

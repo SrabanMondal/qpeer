@@ -69,7 +69,15 @@ export type BeaconStatus = {
   /** When the last precomputed window ends (epoch ms). */
   untilMs: number | null;
   stoppedBy: BeaconStopReason | null;
+  /**
+   * The ticket the person stopped with the notification's Stop action. Kept
+   * on disk (JS may not run then) until `clearUserStop()`.
+   */
+  userStoppedTokenId: string | null;
 };
+
+/** Answer of `askAdvertisePermission`; `blocked` = Android asks no more. */
+export type AdvertisePermission = "granted" | "denied" | "blocked";
 
 export type QpeerBeaconEvents = {
   onStateChange: (status: BeaconStatus) => void;

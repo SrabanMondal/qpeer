@@ -9,6 +9,7 @@ import type {
 declare class QpeerBeaconNative extends NativeModule<QpeerBeaconEvents> {
   start(options: Required<StartOptions>): Promise<BeaconStatus>;
   stop(): Promise<void>;
+  clearUserStop(): void;
   isAdvertising(): boolean;
   status(): BeaconStatus;
   isBluetoothOn(): boolean;
