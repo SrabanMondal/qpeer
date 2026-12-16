@@ -1,7 +1,7 @@
 {
   "name": "@qpeer/mobile",
-  "main": "expo-router/entry",
-  "version": "1.0.0",
+  "main": "index.ts",
+  "version": "1.0.1",
   "dependencies": {
     "@expo-google-fonts/material-symbols": "^0.4.50",
     "@expo-google-fonts/mukta": "^0.4.1",
@@ -35,6 +35,7 @@
     "expo-status-bar": "~57.0.1",
     "expo-symbols": "~57.0.3",
     "expo-system-ui": "~57.0.4",
+    "expo-task-manager": "~57.0.24",
     "expo-updates": "~57.0.29",
     "expo-web-browser": "~57.0.3",
     "hono": "^4.13.13",
