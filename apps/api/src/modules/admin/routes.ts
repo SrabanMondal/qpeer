@@ -234,7 +234,7 @@ export function adminRoutes(opts: { firebaseKeys?: KeySource } = {}) {
         const body = await parseBody(c, CreateBleReceiverBody);
         return c.json(
           await ble.createReceiver(
-            c.env.DB,
+            c.env,
             c.req.param("id"),
             body,
             c.get("clock").now(),
@@ -248,7 +248,7 @@ export function adminRoutes(opts: { firebaseKeys?: KeySource } = {}) {
         async (c) =>
           c.json(
             await ble.revokeReceiver(
-              c.env.DB,
+              c.env,
               c.req.param("id"),
               c.req.param("receiverId"),
               c.get("clock").now(),

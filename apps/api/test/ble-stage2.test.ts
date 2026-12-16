@@ -1,4 +1,8 @@
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import {
+  evictDurableObject,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
   AddPersonResponse,
@@ -24,6 +28,7 @@ import {
   bindBeacon,
   createReceiver,
   resolveBeacon,
+  revokeReceiver,
 } from "../src/modules/ble/service";
 import { pushOverride } from "../src/modules/notifications/expo-push";
 import type { QueueDO } from "../src/queue/queue-do";
@@ -35,10 +40,14 @@ import {
   JAMMU,
   MIN,
   must,
-  seedQueue,
+  seedQueue as seedPlainQueue,
   stubFor,
   waitFor,
 } from "./queue-helpers";
+
+/** A queue with a live receiver: only those give beacons and wakes (slice 3). */
+const seedQueue: typeof seedPlainQueue = (opts = {}) =>
+  seedPlainQueue({ receiver: true, ...opts });
 
 /*
  * Bluetooth gate stage 2, slice 1 (server, owner approved 2026-12-14):
@@ -257,6 +266,12 @@ describe("Beacon secret: only the owner sees it", () => {
       200,
       ConsoleState,
     );
+    await createReceiver(
+      env,
+      biz.id,
+      { queueId: q, label: "Door" },
+      Date.now(),
+    );
     const joined = await expectOk(
       await api.call("POST", `/v1/queues/${q}/join`, customer, NEAR),
       201,
@@ -278,6 +293,8 @@ describe("Beacon secret: only the owner sees it", () => {
     expect(staffRes.status).toBe(200);
     expect(staffText).not.toContain(secret);
     expect(TokenView.parse(JSON.parse(staffText)).beacon).toBeUndefined();
+    // …and nothing about it either: only an owner view says "none".
+    expect(staffText).not.toContain("beaconOff");
 
     const con = await api.call("GET", `/v1/queues/${q}/console`, owner);
     expect(await con.text()).not.toContain(secret);
@@ -388,7 +405,7 @@ describe("resolveBeacon: rotating ids", () => {
     must(await q.stub.next(1));
     const { w } = await midWindow(q.stub);
     const r = await createReceiver(
-      env.DB,
+      env,
       q.businessId,
       { queueId: q.queueId, label: "Door" },
       Date.now(),
@@ -427,7 +444,7 @@ describe("resolveBeacon: rotating ids", () => {
     const secret = a.beacon?.secret ?? "";
     const { w } = await midWindow(q.stub);
     const r = await createReceiver(
-      env.DB,
+      env,
       q.businessId,
       { queueId: q.queueId, label: "Door" },
       Date.now(),
@@ -710,6 +727,174 @@ describe("ble_start / ble_stop wake messages", () => {
       .bind(noDevice.id, added.token.id, triage.token.id)
       .first<{ n: number }>();
     expect(n?.n).toBe(0);
+  });
+});
+
+// =====================================================================
+// Slice 3: only queues with a live receiver
+// =====================================================================
+
+describe("only a queue with a live receiver gives beacons and wakes", () => {
+  const kinds = (id: string) => wakeData(id).map((d) => d.kind);
+  const viewOf = async (stub: Stub, id: string) =>
+    must(await stub.getToken(id)).beacon;
+  const addReceiver = (q: { businessId: string; queueId: string }) =>
+    createReceiver(
+      env,
+      q.businessId,
+      { queueId: q.queueId, label: "Door" },
+      Date.now(),
+    );
+
+  it("no receiver: the secret is made, but no beacon in views and no wakes", async () => {
+    const q = await seedPlainQueue();
+    const t = await join(q.stub);
+    expect(t.beacon).toBeUndefined();
+    expect(t.beaconOff).toBe(true);
+    expect(await viewOf(q.stub, t.id)).toBeNull();
+    expect((await secretsOf(q.stub, t.id)).inDo).toMatch(/^[0-9a-f]{32}$/);
+    must(await q.stub.next(1));
+    must(await q.stub.served(t.id));
+    const u = await join(q.stub);
+    must(await q.stub.close());
+    await q.stub.flushOutbox();
+    expect(push.wakes(t.id)).toHaveLength(0);
+    expect(push.wakes(u.id)).toHaveLength(0);
+  });
+
+  it("an owner without a beacon gets `beaconOff`, never `beacon: null` (older apps refuse a null)", async () => {
+    const q = await seedPlainQueue();
+    const me = await api.token({ sub: "s3-owner" });
+    await api.call("GET", "/v1/me", me);
+    const row = await env.DB.prepare(
+      "SELECT id FROM users WHERE firebase_uid = ?",
+    )
+      .bind("s3-owner")
+      .first<{ id: string }>();
+    const t = await join(q.stub, { device: false, userId: row?.id });
+    const json = (await (
+      await api.call("GET", `/v1/tokens/${t.id}`, me)
+    ).json()) as Record<string, unknown>;
+    expect(json).not.toHaveProperty("beacon");
+    expect(json.beaconOff).toBe(true);
+    await addReceiver(q);
+    const after = (await (
+      await api.call("GET", `/v1/tokens/${t.id}`, me)
+    ).json()) as Record<string, unknown>;
+    expect(after.beacon).toMatchObject({ windowSec: BLE_WINDOW_SEC });
+    expect(after).not.toHaveProperty("beaconOff");
+  });
+
+  it("added while people wait: beacon on the next view and on the open socket, start only for ≤ 3 ahead", async () => {
+    const q = await seedPlainQueue();
+    const t = [];
+    for (let i = 0; i < 5; i++) t.push(await join(q.stub));
+    const sock = collect(
+      await q.stub.fetch(
+        new Request(`https://queue-do/live?tokenId=${t[4].id}`, {
+          headers: { Upgrade: "websocket" },
+        }),
+      ),
+    );
+    await addReceiver(q);
+    await waitFor(() =>
+      sock.messages.find((m) => m.type === "token" && m.token.beacon),
+    );
+    sock.ws.close();
+    await q.stub.flushOutbox();
+    for (const x of t) {
+      expect((await viewOf(q.stub, x.id))?.secret).toMatch(/^[0-9a-f]{32}$/);
+    }
+    for (const x of t.slice(0, 4)) expect(kinds(x.id)).toEqual(["ble_start"]);
+    expect(kinds(t[4].id)).toEqual([]);
+  });
+
+  it("the last receiver revoked: started tickets stop, views lose the beacon; a new one starts them again", async () => {
+    const q = await seedPlainQueue();
+    const one = await addReceiver(q);
+    const two = await addReceiver(q);
+    const t = [];
+    for (let i = 0; i < 5; i++) t.push(await join(q.stub));
+    const revoke = (id: string) =>
+      revokeReceiver(env, q.businessId, id, Date.now());
+
+    await revoke(one.receiver.id);
+    await q.stub.flushOutbox();
+    expect(kinds(t[0].id)).toEqual(["ble_start"]); // the other still lives
+    expect(await viewOf(q.stub, t[0].id)).not.toBeNull();
+
+    await revoke(two.receiver.id);
+    await revoke(two.receiver.id); // twice: nothing more
+    await q.stub.flushOutbox();
+    expect(wakeData(t[0].id).at(-1)).toMatchObject({
+      kind: "ble_stop",
+      state: "WAITING",
+    });
+    expect(kinds(t[0].id)).toEqual(["ble_start", "ble_stop"]);
+    expect(kinds(t[4].id)).toEqual([]); // never started
+    expect(await viewOf(q.stub, t[0].id)).toBeNull();
+    // An ending without a receiver sends nothing.
+    must(await q.stub.leave(t[1].id, null));
+    await q.stub.flushOutbox();
+    expect(kinds(t[1].id)).toEqual(["ble_start", "ble_stop"]);
+
+    await addReceiver(q);
+    await q.stub.flushOutbox();
+    expect(kinds(t[0].id)).toEqual(["ble_start", "ble_stop", "ble_start"]);
+  });
+
+  it("close stops a started ticket that is carried over; the next open starts it again", async () => {
+    const q = await seedQueue({ settings: { ticketValidityMin: 600 } });
+    const t = [];
+    for (let i = 0; i < 5; i++) t.push(await join(q.stub));
+    await q.stub.flushOutbox();
+    must(await q.stub.close());
+    await q.stub.flushOutbox();
+    expect(kinds(t[0].id)).toEqual(["ble_start", "ble_stop"]);
+    expect(kinds(t[4].id)).toEqual([]);
+    expect(must(await q.stub.getToken(t[0].id)).token.state).toBe("WAITING");
+    // Nothing starts while it is closed.
+    await q.stub.testAdvanceClock(10 * MIN);
+    await runAlarm(q.stub);
+    await q.stub.flushOutbox();
+    expect(kinds(t[0].id)).toHaveLength(2);
+    must(await q.stub.open());
+    await q.stub.flushOutbox();
+    expect(kinds(t[0].id)).toEqual(["ble_start", "ble_stop", "ble_start"]);
+    expect(kinds(t[4].id)).toEqual([]);
+    // Its real end still stops it.
+    must(await q.stub.leave(t[0].id, null));
+    await q.stub.flushOutbox();
+    expect(kinds(t[0].id).at(-1)).toBe("ble_stop");
+  });
+
+  it("a queue that was open before the flag existed reads its receiver once at the next start", async () => {
+    const q = await seedQueue();
+    const t = await join(q.stub);
+    // The state of a DO from before slice 3: no stored flag.
+    await runInDurableObject(q.stub, (_i: QueueDO, state) => {
+      state.storage.sql.exec("DELETE FROM meta WHERE key = 'ble_receiver'");
+    });
+    await evictDurableObject(q.stub);
+    expect(await viewOf(q.stub, t.id)).not.toBeNull();
+  });
+
+  it("open heals a flag that missed a change", async () => {
+    const q = await seedPlainQueue({ open: false });
+    // Only D1 knows about this one (the call to the queue failed).
+    await env.DB.prepare(
+      "INSERT INTO ble_receivers (id, business_id, queue_id, label, token_hash, created_at) VALUES (?, ?, ?, 'Door', ?, ?)",
+    )
+      .bind(
+        crypto.randomUUID(),
+        q.businessId,
+        q.queueId,
+        crypto.randomUUID(),
+        Date.now(),
+      )
+      .run();
+    must(await q.stub.open());
+    expect((await join(q.stub)).beacon).toBeDefined();
   });
 });
 

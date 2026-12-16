@@ -38,7 +38,8 @@ export const ALERT_BITS: Record<AlertKind, number> = {
 /**
  * Bluetooth wake bits (stage 2), in the same `alert_flags`: each wake
  * message at most once per ticket. Not reset by skip or rejoin (the app
- * keeps advertising until the ticket ends).
+ * keeps advertising until the ticket ends). Reset after a stop that did not
+ * end the ticket (close with carry-over, last receiver gone) and by undo.
  */
 export const BLE_WAKE_BITS = { ble_start: 512, ble_stop: 1024 } as const;
 

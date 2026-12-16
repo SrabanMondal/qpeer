@@ -231,7 +231,10 @@ export interface TokenWithOwner {
   /** Never carries `beacon`: the Worker adds it for the owner only. */
   token: TokenView;
   userId: string | null;
-  /** Bluetooth gate stage 2: the owner's beacon section (active tickets with a secret). */
+  /**
+   * Bluetooth gate stage 2: the owner's beacon section; null when there is
+   * none (no live receiver, no secret, ended).
+   */
   beacon?: BleBeacon | null;
 }
 
@@ -283,6 +286,8 @@ const SLOW_RPC_MS = 1_000;
 const ROW_BATCH_TIMEOUT_MS = 8_000;
 /** Longest a mutating RPC waits for its D1 rows before answering anyway. */
 const ROWS_WAIT_MS = 5_000;
+/** Longest an open (or a cold start) waits for the receiver check. */
+const BLE_RECEIVER_READ_TIMEOUT_MS = 3_000;
 // Payment decisions (refund due / forfeit) are plain D1 updates: they go with
 // the rows, so the caller's Worker can process a refund right after the RPC.
 const ROW_KINDS: OutboxKind[] = ["token_upsert", "snapshot", "payment"];
@@ -351,11 +356,25 @@ export class QueueDO extends DurableObject<Env> {
   private sideChain: Promise<void> = Promise.resolve();
   /** Bluetooth gate stage 2: rotating ids per (secret, window), memory only. */
   private readonly beaconIds = new BeaconIdCache();
+  /** One receiver check at a time, so the last one to start decides. */
+  private bleSync: Promise<unknown> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.store = new QueueStore(ctx.storage.sql);
     this.store.migrate();
+    // A queue from before the `ble_receiver` flag may be open with a live
+    // receiver: one D1 read, once per queue (a failed read is tried again at
+    // the next start; `readBleReceiver` never throws).
+    if (
+      this.store.get("ble_receiver") === null &&
+      this.store.get("queue_id") !== null
+    ) {
+      void ctx.blockConcurrencyWhile(async () => {
+        const live = await this.readBleReceiver();
+        if (live !== null) this.store.set("ble_receiver", live);
+      });
+    }
     // Heartbeat answered by the runtime without waking the object (§9.9).
     ctx.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair(LIVE_PING, LIVE_PONG),
@@ -443,6 +462,8 @@ export class QueueDO extends DurableObject<Env> {
 
   /** BIZ-13: starts a session (numbers restart at 1). Idempotent while open. */
   async open(): Promise<DoResult<ConsoleState>> {
+    // Heals the receiver flag if a create / revoke could not reach us.
+    await this.syncBleReceiver();
     return this.mutate(
       "open",
       (now, fx) => {
@@ -560,6 +581,9 @@ export class QueueDO extends DurableObject<Env> {
       paid.push(...this.paymentAction(t, "refund", 100, "closed", now));
     }
     if (mode === "business") paid.push(...this.cancelBooked(now, fx));
+    // Bluetooth gate stage 2: carried-over tickets stay active, so no ending
+    // stops their phones. They may start again after the next open.
+    this.stopStarted(now);
     s.set("status", "closed");
     s.set("paused_since", null);
     s.set("undo", null);
@@ -2337,8 +2361,58 @@ export class QueueDO extends DurableObject<Env> {
     return ok({
       token: this.tokenView(row, this.now()),
       userId: row.user_id,
-      beacon: beaconOf(row),
+      beacon: this.beaconOf(row),
     });
+  }
+
+  /**
+   * Bluetooth gate stage 2 (slice 3): re-reads from D1 whether this queue has
+   * a live receiver. Called after a receiver is created or revoked and at
+   * every open. Turned on: waiting tickets get their beacon (owner sockets
+   * at once, else the next view) and the start wake if they qualify. Turned
+   * off: started tickets get `ble_stop`. A failed read keeps the last answer.
+   */
+  async syncBleReceiver(): Promise<void> {
+    const run = this.bleSync.then(async () => {
+      const live = await this.readBleReceiver();
+      if (live === null) return;
+      const was = this.store.get("ble_receiver");
+      if ((was === true) === live) {
+        if (was === null) this.store.set("ble_receiver", live);
+        return;
+      }
+      await this.mutate("bleReceiver", (now, fx) => {
+        // Before the flag goes off: `wake` sends nothing without a receiver.
+        if (!live) this.stopStarted(now);
+        this.store.set("ble_receiver", live);
+        fx.changed = true;
+        return ok(null);
+      });
+    });
+    this.bleSync = run.catch(() => undefined);
+    await run;
+  }
+
+  /** True / false from D1; null when the queue has no identity yet or D1 fails. */
+  private async readBleReceiver(): Promise<boolean | null> {
+    const queueId = this.store.get("queue_id");
+    const businessId = this.store.get("business_id");
+    if (!queueId || !businessId) return null;
+    try {
+      // By business: the index `ble_receivers_business_idx`.
+      const row = await withTimeout(
+        this.env.DB.prepare(
+          "SELECT 1 AS x FROM ble_receivers WHERE business_id = ? AND queue_id = ? AND revoked_at IS NULL LIMIT 1",
+        )
+          .bind(businessId, queueId)
+          .first(),
+        BLE_RECEIVER_READ_TIMEOUT_MS,
+        "ble receivers",
+      );
+      return row !== null;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -2958,10 +3032,11 @@ export class QueueDO extends DurableObject<Env> {
    * Bluetooth gate stage 2: `ble_start` to tickets with a secret and an
    * owner that are `BLE_START_PEOPLE_AHEAD` (3) or fewer from the front of
    * the call order, or at a counter / in grace, whichever comes first. Once
-   * per ticket (`wake`). Not while the queue is closed.
+   * per ticket (`wake`). Not while the queue is closed, nor without a live
+   * receiver.
    */
   private bleStartTick(status: LiveStatus, now: number): void {
-    if (status === "closed") return;
+    if (status === "closed" || !this.store.get("ble_receiver")) return;
     const s = this.store;
     const rows = [
       ...this.callOrderRows(BLE_START_PEOPLE_AHEAD + 1),
@@ -2974,12 +3049,26 @@ export class QueueDO extends DurableObject<Env> {
   }
 
   /**
+   * `ble_stop` to every started ticket that stays active (the queue closes,
+   * or its last receiver is gone). Both bits are cleared, so a later open or
+   * receiver can start it again.
+   */
+  private stopStarted(now: number): void {
+    const bits = BLE_WAKE_BITS.ble_start | BLE_WAKE_BITS.ble_stop;
+    for (const t of this.store.activeWithFlag(BLE_WAKE_BITS.ble_start)) {
+      this.wake(t, "ble_stop", now);
+      this.store.setAlertFlags(t.id, t.alert_flags & ~bits);
+    }
+  }
+
+  /**
    * A silent Bluetooth wake message (stage 2) through the push outbox, at
-   * most once per ticket per kind (`BLE_WAKE_BITS`). Only tickets with a
-   * beacon secret and an owner; a user without devices gets nothing (the
-   * push step finds no device).
+   * most once per ticket per kind (`BLE_WAKE_BITS`). Only in a queue with a
+   * live receiver, and only tickets with a beacon secret and an owner; a
+   * user without devices gets nothing (the push step finds no device).
    */
   private wake(row: TokenRow, kind: BleWakeKind, now: number): void {
+    if (!this.store.get("ble_receiver")) return;
     const bit = BLE_WAKE_BITS[kind];
     const current = this.store.token(row.id);
     if (!current || current.alert_flags & bit) return;
@@ -3440,8 +3529,25 @@ export class QueueDO extends DurableObject<Env> {
       priority: priorityInfo(vc.settings),
       upgrade: waiting ? this.upgradeOffer(row, vc, now, range) : null,
       cancelRefundPct: this.cancelRefundPct(row, now, vc),
-      ...(forOwner ? ownerBeacon(row) : {}),
+      ...(forOwner ? this.ownerBeacon(row) : {}),
     };
+  }
+
+  /**
+   * Bluetooth gate stage 2: the beacon section of an active ticket with a
+   * secret and an owner, in a queue with a live receiver; else null. For
+   * owner views only.
+   */
+  private beaconOf(t: TokenRow): BleBeacon | null {
+    if (!this.store.get("ble_receiver")) return null;
+    if (!t.beacon_secret || !t.user_id || !isActive(t)) return null;
+    return bleBeaconFor(t.beacon_secret);
+  }
+
+  /** An owner view says it either way: the beacon, or that there is none. */
+  private ownerBeacon(t: TokenRow): Pick<TokenView, "beacon" | "beaconOff"> {
+    const beacon = this.beaconOf(t);
+    return beacon ? { beacon } : { beaconOff: true };
   }
 
   private summary(
@@ -3644,21 +3750,6 @@ function isActive(t: TokenRow): boolean {
     t.state === "GRACE" ||
     t.state === "MISSED"
   );
-}
-
-/**
- * Bluetooth gate stage 2: the beacon section of an active ticket with a
- * secret and an owner, else null. For owner views only.
- */
-function beaconOf(t: TokenRow): BleBeacon | null {
-  if (!t.beacon_secret || !t.user_id || !isActive(t)) return null;
-  return bleBeaconFor(t.beacon_secret);
-}
-
-/** `{ beacon }` for an owner view when there is one, else nothing. */
-function ownerBeacon(t: TokenRow): { beacon?: BleBeacon } {
-  const beacon = beaconOf(t);
-  return beacon ? { beacon } : {};
 }
 
 const ENDED_STATES = new Set(["SERVED", "EXPIRED", "LEFT", "CANCELLED"]);
