@@ -138,6 +138,12 @@ should start and note the value; walk to where "gone" should be. Put them in `bl
 above -65 dBm for 2 s; gone below -80 dBm or unheard for 30 s (`leaveS`), 10 s in demo mode
 (`demoLeaveS`, `demoMode: true`). The signal is averaged over about 3 s.
 
+**The QPeer app's ids change every 5 minutes** (the `QPDEMO…` ids do not). When such an id is
+heard above `exitDbm` for 2 s but is not near, the gate sends **seen**. It checks nobody in: it
+only tells QPeer that a person who is already here (with the phone in a bag, say) now has this
+id, so the old id going quiet does not mark them served. When that id goes, the gate sends
+**left** for it, as for a near one.
+
 ## Troubleshooting
 
 - **"scanner error" on the page, or `uv run python -m ble_gate scan` says adapter found: no.**
@@ -152,8 +158,11 @@ above -65 dBm for 2 s; gone below -80 dBm or unheard for 30 s (`leaveS`), 10 s i
 - **Events "401".** The receiver token is old (a new seed revoked it) or `.env.ble` points at
   another environment: re-run the seed and restart the dashboard.
 - **"unknown beacon".** The id is not bound to a ticket of this room (seed again, or `--bind`).
-- **"ignored".** The ticket ended or was never called; "left" for someone who never arrived is
-  ignored too.
+- **"ignored".** The ticket ended or was never called; "seen" and "left" for someone who never
+  arrived are ignored too (normal for phones that pass by or wait further away).
+- **"seen" with "present".** Normal: a person who is already here got a new id. The beacon list
+  can show that id as "far" while the person is still at the counter.
+- **"seen" with 400.** The QPeer server is older than this gate: deploy the API first.
 - **Arrives from too far away / flaps at the door.** Lower the TX power, or raise `enterDbm`;
   keep `exitDbm` 10–15 dB below it.
 

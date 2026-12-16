@@ -6,7 +6,9 @@ addresses never reach this module, the page or the log.
 
 Posting runs on its own thread (a slow network never stalls scanning). Every event goes
 to `POST /v1/ble/events` with the receiver token; the answer (what QPeer did, plus the
-room's state) is kept for the page. `GET /v1/ble/state` refreshes the room every 3 s.
+room's state) is kept for the page. One thread and one first-in-first-out outbox, so QPeer
+gets `seen`, `arrived` and `left` in the order they happened. `GET /v1/ble/state`
+refreshes the room every 3 s.
 """
 
 import collections
@@ -17,7 +19,7 @@ import time
 import urllib.error
 import urllib.request
 
-from .beacon import display_id
+from .beacon import display_id, is_rotating
 from .config import BleSettings
 from .smoothing import BeaconTracker
 
@@ -74,7 +76,7 @@ class Gate:
         with self.lock:
             tr = self.trackers.get(beacon_id)
             if tr is None:
-                tr = self.trackers[beacon_id] = BeaconTracker(self.s.gate)
+                tr = self.trackers[beacon_id] = BeaconTracker(self.s.gate, is_rotating(beacon_id))
             ev = tr.feed(rssi, t)
         if ev:
             self._emit(beacon_id, ev, tr.smoothed)
@@ -87,7 +89,7 @@ class Gate:
                 ev = tr.tick(t)
                 if ev:
                     fired.append((bid, ev, tr.smoothed))
-                elif not tr.near and tr.last_seen is not None and t - tr.last_seen > BEACON_FORGET_S:
+                elif not tr.owes_left and tr.last_seen is not None and t - tr.last_seen > BEACON_FORGET_S:
                     del self.trackers[bid]
         for bid, ev, s in fired:
             self._emit(bid, ev, s)
@@ -115,24 +117,35 @@ class Gate:
                 e = self._outbox.get(timeout=0.5)
             except queue.Empty:
                 continue
-            if not self.s.api_url or not self.s.token:
-                e["status"] = "no token"
-            else:
-                body = {"beaconId": e["beaconId"], "type": e["type"], "at": e["at"]}
-                if e["rssi"] is not None:
-                    body["rssi"] = max(-127, min(20, int(e["rssi"])))
-                status, res = _request(self.s.api_url, self.s.token, "POST", "/v1/ble/events", body)
-                e["status"] = status if status is not None else "offline"
-                if status == 200 and isinstance(res, dict):
-                    e["outcome"] = res.get("outcome")
-                    e["label"] = res.get("label")
-                    e["served"] = res.get("served") or []
-                    e["called"] = res.get("called")
-                    self._set_room(res.get("state"))
-                elif isinstance(res, dict):
-                    e["outcome"] = res.get("error")
-            if self.on_event:
-                self.on_event(e)
+            self._send(e)
+
+    def _send(self, e):
+        """Posts one event and notes QPeer's answer on it."""
+        if not self.s.api_url or not self.s.token:
+            e["status"] = "no token"
+        else:
+            body = {"beaconId": e["beaconId"], "type": e["type"], "at": e["at"]}
+            if e["rssi"] is not None:
+                body["rssi"] = max(-127, min(20, int(e["rssi"])))
+            status, res = _request(self.s.api_url, self.s.token, "POST", "/v1/ble/events", body)
+            e["status"] = status if status is not None else "offline"
+            if status == 200 and isinstance(res, dict):
+                e["outcome"] = res.get("outcome")
+                e["label"] = res.get("label")
+                e["served"] = res.get("served") or []
+                e["called"] = res.get("called")
+                self._set_room(res.get("state"))
+            elif isinstance(res, dict):
+                e["outcome"] = res.get("error")
+            # Lost, over the limit or a server error. Not other 4xx: a QPeer that does
+            # not know `seen` yet answers 400, and asking again would not help.
+            if e["type"] == "seen" and (status is None or status == 429 or status >= 500):
+                with self.lock:
+                    tr = self.trackers.get(e["beaconId"])
+                    if tr:
+                        tr.seen_failed(self.clock())
+        if self.on_event:
+            self.on_event(e)
 
     def _poll_loop(self):
         while not self.stop.is_set():

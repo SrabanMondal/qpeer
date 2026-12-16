@@ -1969,6 +1969,30 @@ export class QueueDO extends DurableObject<Env> {
   }
 
   /**
+   * The gate hears this ticket's rotating id, but not near (a phone in a
+   * bag). Changes no ticket state, count or early call. A person already
+   * present (at the counter, or "here, waiting") keeps their place with a
+   * weak signal, but after an id switch the new id may never be strong enough
+   * for `arrived`: noting its window here makes the old id's `left` an id
+   * switch, not a leave. The receiver sends `left` for the new id when that
+   * one goes. Anyone else: ignored, nothing noted.
+   */
+  async seen(
+    tokenId: string,
+    windowIndex: number | null = null,
+  ): Promise<DoResult<GateResult>> {
+    const out = newGateOut();
+    return this.mutate(
+      "seen",
+      () => {
+        this.seenCore(tokenId, windowIndex, out);
+        return ok(null);
+      },
+      (now) => this.gateResult(out, now),
+    );
+  }
+
+  /**
    * The gate lost this ticket (the receiver already waited N s). An
    * arrived CALLED ticket → SERVED, then auto-next when `autoNext` is on.
    * A WAITING ticket loses its "here, waiting" note. Anything else:
@@ -2044,6 +2068,24 @@ export class QueueDO extends DurableObject<Env> {
     this.change(t.id, { here_at: now }, now, fx);
     this.bump(now, { ble_arrived: 1 });
     out.outcome = out.served.length > 0 ? "served" : "here_waiting";
+  }
+
+  private seenCore(
+    tokenId: string,
+    windowIndex: number | null,
+    out: GateOut,
+  ): void {
+    const t = this.store.token(tokenId);
+    if (!t) return;
+    out.label = tokenLabel(t.series, t.number);
+    // A static demo id never switches, so it has nothing to note.
+    if (windowIndex === null || windowIndex < (t.beacon_window ?? 0)) return;
+    const present =
+      (t.state === "CALLED" && t.arrived_at != null) ||
+      (t.state === "WAITING" && t.here_at != null);
+    if (!present) return;
+    this.store.noteBeaconWindow(t.id, windowIndex);
+    out.outcome = "present";
   }
 
   private leftCore(

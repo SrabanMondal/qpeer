@@ -5,8 +5,14 @@
   1 - exp(-dt / tau), so the smoothing does not depend on how often the phone advertises.
 - **arrived**: the smoothed RSSI stays above `enter_dbm` (default -65) for `enter_hold_s`
   (2 s).
-- **left** (only after arrived): the smoothed RSSI is below `exit_dbm` (default -80), or
-  the beacon is unseen, for `leave_s` (30 s; 10 s in demo mode). Between the two
+- **seen** (rotating ids only): a beacon that is not near stays above `exit_dbm` for
+  `enter_hold_s`. Sent once, and again only after a `left`. A phone's id changes every few
+  minutes, and a person at the counter with a weak signal (between the thresholds) never
+  "arrives" again with the new id. `seen` tells QPeer the new id is there; QPeer knows
+  whose it is. For someone already present, the old id going quiet is then not a leave;
+  for anyone else it does nothing.
+- **left** (only after arrived or seen): the smoothed RSSI is below `exit_dbm` (default
+  -80), or the beacon is unseen, for `leave_s` (30 s; 10 s in demo mode). Between the two
   thresholds nothing changes (hysteresis), so a person standing at the door does not flap.
 - A beacon unseen for `unseen_gap_s` counts as gone; after `reset_gap_s` without a sample
   the average starts over from the next sample.
@@ -25,25 +31,36 @@ class GateConfig:
     ema_tau_s: float = 3.0
     unseen_gap_s: float = 3.0
     reset_gap_s: float = 10.0
+    seen_retry_s: float = 5.0  # a `seen` that did not get through is sent again after this
 
 
 class BeaconTracker:
     """One beacon's smoothed signal and near/far state. `feed` per sample, `tick` often."""
 
-    def __init__(self, cfg: GateConfig):
+    def __init__(self, cfg: GateConfig, rotating: bool = False):
         self.cfg = cfg
+        self.rotating = rotating  # only rotating ids send `seen`
         self.smoothed: float | None = None
         self.last_seen: float | None = None
         self.near = False  # arrived and not left yet
-        self._above_since: float | None = None
-        self._below_since: float | None = None
+        self.seen = False  # `seen` sent and not left yet
+        self._above_since: float | None = None  # above enter_dbm since
+        self._heard_since: float | None = None  # above exit_dbm since
+        self._below_since: float | None = None  # below exit_dbm since
+        self._seen_retry_at: float | None = None
+
+    @property
+    def owes_left(self) -> bool:
+        """QPeer was told about this beacon, so it must also be told when it goes."""
+        return self.near or self.seen
 
     def feed(self, rssi: float, t: float) -> str | None:
-        """A sample at time t (seconds). Returns "arrived" when this sample completes an arrival."""
+        """A sample at time t (seconds). Returns the event it completes, like `tick`."""
         c = self.cfg
         if self.smoothed is None or self.last_seen is None or t - self.last_seen >= c.reset_gap_s:
             self.smoothed = float(rssi)
             self._above_since = None
+            self._heard_since = None
             self._below_since = None
         else:
             dt = max(0.0, t - self.last_seen)
@@ -56,6 +73,11 @@ class BeaconTracker:
                 self._above_since = t
         else:
             self._above_since = None
+        if s > c.exit_dbm:
+            if self._heard_since is None:
+                self._heard_since = t
+        else:
+            self._heard_since = None
         if s < c.exit_dbm:
             if self._below_since is None:
                 self._below_since = t
@@ -64,7 +86,7 @@ class BeaconTracker:
         return self.tick(t)
 
     def tick(self, t: float) -> str | None:
-        """Checks the timers at time t. Returns "arrived", "left" or None."""
+        """Checks the timers at time t. Returns "arrived", "seen", "left" or None."""
         c = self.cfg
         if self.last_seen is None:
             return None
@@ -72,22 +94,47 @@ class BeaconTracker:
         if not self.near:
             if unseen:
                 self._above_since = None
-                return None
-            if self._above_since is not None and t - self._above_since >= c.enter_hold_s:
+                self._heard_since = None
+            elif self._above_since is not None and t - self._above_since >= c.enter_hold_s:
                 self.near = True
                 self._above_since = None
                 self._below_since = None
+                self._seen_retry_at = None  # `arrived` says more than `seen`
                 return "arrived"
+            elif self._seen_due(t):
+                self.seen = True
+                self._seen_retry_at = None
+                return "seen"
+        if not self.owes_left:
             return None
         start = self._below_since
         if unseen:
             start = self.last_seen if start is None else min(start, self.last_seen)
         if start is not None and t - start >= c.leave_s:
             self.near = False
-            self._below_since = None
+            self.seen = False
             self._above_since = None
+            self._heard_since = None
+            self._below_since = None
+            self._seen_retry_at = None
             return "left"
         return None
+
+    def _seen_due(self, t: float) -> bool:
+        if not self.rotating or self._heard_since is None:
+            return False
+        if self.seen and (self._seen_retry_at is None or t < self._seen_retry_at):
+            return False
+        return t - self._heard_since >= self.cfg.enter_hold_s
+
+    def seen_failed(self, t: float):
+        """The `seen` got no usable answer: send it again soon if the beacon is still heard.
+
+        `seen` stays True: QPeer may have acted on it and only the answer was lost, so a
+        `left` must still follow when the beacon goes.
+        """
+        if self.seen and not self.near:
+            self._seen_retry_at = t + self.cfg.seen_retry_s
 
     def display(self, t: float) -> str:
         """near (arrived), far (heard, not arrived) or gone (unseen)."""
@@ -96,13 +143,13 @@ class BeaconTracker:
         return "near" if self.near else "far"
 
 
-def run_sequence(cfg: GateConfig, samples, end_t=None, tick_s=0.5):
+def run_sequence(cfg: GateConfig, samples, end_t=None, tick_s=0.5, rotating=False):
     """Feeds (t, rssi | None) samples in time order, ticking every tick_s.
 
     `None` as RSSI means nothing heard at that time (only the clock moves). Returns the
-    events as (t, "arrived" | "left"). Used by the tests and by --simulate.
+    events as (t, "arrived" | "seen" | "left"). Used by the tests and by --simulate.
     """
-    tr = BeaconTracker(cfg)
+    tr = BeaconTracker(cfg, rotating)
     events = []
     t_next = samples[0][0] if samples else 0.0
     last = end_t if end_t is not None else (samples[-1][0] if samples else 0.0)
