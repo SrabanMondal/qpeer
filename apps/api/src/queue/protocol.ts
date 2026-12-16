@@ -1,4 +1,4 @@
-import type { AlertKind, LiveMessage } from "@qpeer/shared";
+import { type AlertKind, type LiveMessage, placeName } from "@qpeer/shared";
 
 /**
  * WebSocket protocol (architecture doc §9.9). Message shapes are the shared
@@ -114,13 +114,4 @@ export function alertText(
         body: `Come to the door now. ${place}.`,
       };
   }
-}
-
-/** "Eye OPD, Residency Road Eye Care", or just one name when they match. */
-export function placeName(queueName: string, businessName: string): string {
-  const q = queueName.trim();
-  const b = businessName.trim();
-  if (!b || q.toLowerCase() === b.toLowerCase()) return q || b;
-  if (!q) return b;
-  return `${q}, ${b}`;
 }

@@ -238,6 +238,15 @@ export const BLE_START_PEOPLE_AHEAD = 3;
 export const BleWakeKind = z.enum(["ble_start", "ble_stop"]);
 export type BleWakeKind = z.infer<typeof BleWakeKind>;
 
+/** "Eye OPD, Residency Road Eye Care", or just one name when they match. */
+export function placeName(queueName: string, businessName: string): string {
+  const q = queueName.trim();
+  const b = businessName.trim();
+  if (!b || q.toLowerCase() === b.toLowerCase()) return q || b;
+  if (!q) return b;
+  return `${q}, ${b}`;
+}
+
 /** Version of the wake payload. */
 export const BLE_WAKE_VERSION = 1;
 

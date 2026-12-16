@@ -41,6 +41,7 @@ import {
   nextLane,
   type PeopleAheadRange,
   type PriorityPreview,
+  placeName,
   priorityInfo,
   priorityPeopleAhead,
   type QueueLiveSummary,
@@ -94,7 +95,6 @@ import {
   LIVE_PING,
   LIVE_PONG,
   NEAR_POSITIONS,
-  placeName,
   type SocketAttachment,
   tokenTag,
 } from "./protocol";
