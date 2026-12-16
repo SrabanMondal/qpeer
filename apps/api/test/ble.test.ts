@@ -113,6 +113,24 @@ describe("Bluetooth gate: QueueDO arrived / left", () => {
     ).toBeNull();
   });
 
+  it("called while already near the counter: arrived at once, then left → SERVED; Undo puts the note back", async () => {
+    const { stub, b } = await room();
+    expect(gate(await stub.arrived(b.id)).outcome).toBe("here_waiting");
+    must(await stub.next(1));
+    expect((await consoleOf(stub)).serving[0]).toMatchObject({
+      id: b.id,
+      arrivedAt: expect.any(Number),
+      hereAt: null,
+    });
+    must(await stub.undoNext());
+    expect(
+      (await consoleOf(stub)).waiting.find((t) => t.id === b.id),
+    ).toMatchObject({ arrivedAt: null, hereAt: expect.any(Number) });
+    must(await stub.next(1));
+    expect(gate(await stub.left(b.id)).outcome).toBe("served");
+    expect(await stateOf(stub, b.id)).toBe("SERVED");
+  });
+
   it("left after arriving → SERVED; with autoNext off nobody is called", async () => {
     const { stub, a, b } = await room();
     gate(await stub.arrived(a.id));
