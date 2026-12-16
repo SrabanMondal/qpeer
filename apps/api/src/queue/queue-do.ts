@@ -1603,6 +1603,9 @@ export class QueueDO extends DurableObject<Env> {
         now,
         fx,
       );
+      // Bluetooth gate: already near the counter when called. The receiver
+      // sent `arrived` while the ticket was waiting and will not repeat it.
+      if (called.here_at != null) this.markArrived(called.id, now, fx);
       s.set("now_serving", tokenLabel(called.series, called.number));
       s.set(
         "priority_credits",
@@ -1673,6 +1676,9 @@ export class QueueDO extends DurableObject<Env> {
               sort_key: key,
               called_at: null,
               counter: null,
+              // Bluetooth gate: at the counter → near the door again.
+              arrived_at: null,
+              here_at: called.arrived_at ?? called.here_at ?? null,
             },
             now,
             fx,
