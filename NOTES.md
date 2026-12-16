@@ -2,33 +2,35 @@
 
 ## Status
 <!-- updated 2026-12-16 -->
-Current task: **Bluetooth check-in, stage 2.** Slice 2 (native sender module) is tested on a phone and merged. Slice 3 is next.
-Next step: deploy the ID-switch fix to demo (below). **Then wait: the owner asked to hold slice 3 until they say go.**
+Current task: **Bluetooth check-in, stage 2.** Slices 1–3 are merged, live on demo and tested on the owner's Samsung A9 (Android 10) with real tickets.
+Next step: finish the open phone tests below, then the room test (slice 4).
 
-**Slice 2 phone test (2026-12-16, Samsung A9, Android 10, laptop `ble_gate calibrate`): all 5 cases passed.**
-- Bluetooth off: error `bluetooth_off`, no crash; once Bluetooth came on it sent by itself after 0.18 s.
-- Screen on: the right ID was heard. Switches at 30 s matched the listed IDs.
-- App swiped away, then screen off for 150 s: still heard, and the ID switched on time at 00:10:00. Heard fresh (within 3 s) in 96 of 150 seconds, so gaps over 3 s are normal.
-- **Not tested:** Android 12+ "Nearby devices" permission and Android 14 foreground-service rules (this phone has neither); battery saver; ticket secrets from the server.
+**App:** demo 1.0.1, EAS build `8050900c-31ac-4079-bff6-6e137ab63416`, https://expo.dev/artifacts/eas/Nd4C8uZRracDxc6uTBKc1TmoSd7N52aiXPyN_fBwmEs.apk (copy: `.orch/apk/qpeer-demo-1.0.1-ble.apk`). 1.0.0 APKs get no more updates made from main (runtime = version). Demo Worker `6605e300-a043-4cd6-8639-358f89d9fb8f`.
 
-**ID-switch bug: fixed and merged (2026-12-16), NOT deployed to demo yet.** At an ID switch the receiver sends `left` for the old ID; the server served a person still at the counter (reproduced in a test). Now the QueueDO keeps the newest window that `arrived` (`tokens.beacon_window`, DO schema v10, no D1 migration) and ignores `left` for an older one. The receiver also drops invalid readings (-127 / 127 dBm).
-- Deploy was blocked: the Wrangler login expired and the owner must run `wrangler login`. Then: `cd apps/api && npx wrangler deploy --env demo`.
-- Known limit: the new ID must be heard as `arrived` (above -65 dBm for 2 s) before the old one times out (30 s; 10 s in demo mode). Someone standing between -65 and -80 dBm at the switch would still be marked served. Check this in the slice 4 room test.
+**Passed on the phone (2026-12-16):**
+- App swiped away, process dead, moved to 3 ahead: sending about 7 s after Next; only the "Checking you in at…" notification.
+- At the counter 75 min, screen off, USB power: an ID switch every 5 min, never served by mistake.
+- Walked away with the app closed: served, next called, notification gone about 5 s later.
+- Called while already near: arrived at once (fixed today; before, it waited for the next ID switch).
+- Weak signal (about -68 dBm, outside the room) over 3 ID switches: kept its place through the new `seen` event; then really left: served (fixed today).
+- Notification Stop, "Turn on again", Bluetooth off row, queue close.
 
-**Dev client again:** APK `.orch/apk/qpeer-dev-beacon.apk`; launch entry `metro-beacon` in `C:\Users\HP\temp\.claude\launch.json` (Metro must run from `apps/mobile` and prefer IPv4, or the phone cannot reach it); `adb reverse tcp:8081 tcp:8081`; open `qpeer://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8081`, then `qpeer://beacon-test`. The slice 2 worktree `agent-ab36c01247a45b0e4` is kept for this (junctions inside). Demo app back: `.orch/apk/qpeer-demo-1.0.0-crowd.apk` (done 2026-12-16).
+**Not tested:** turning Bluetooth on from the ticket row (the dialog was shown; the resume was not watched); sign-out; light mode; battery saver; two tickets; a carried-over ticket after reopen; receiver revoked; Android 12+ permission and Android 14 service rules (needs another phone); a 1.0.0 app against the new server.
+
+**To decide or know:**
+- Just outside the room still reads about -68 dBm, close to the "arrived" limit (-65). Choose `enterDbm` / `exitDbm` in the real room.
+- Stop, Bluetooth off or a dead battery at the counter looks like leaving: served after `leaveS` (30 s; 10 s in demo mode).
+- Two receivers on one queue do not know about each other: a `left` from either counts.
+- Receiver and server: deploy the server first when `BleEventType` changes. `bleReceiver` limit is 120/min (50 phones, an estimate).
+- The wait range looked far too wide ("3:40–7:47 PM" with nobody ahead) after very uneven test calls [cause not checked].
+
+**Phone test tools:** `.orch/room.ts` (staff side: `Q=$(cat .orch/room.id) node .orch/room.ts state|next|add <name>|close|open`), `.orch/ui.sh` (tap by text), `qpeer://claim/<queueId>` with the slip code gives the phone a real ticket without GPS. Stopping a background `ble_gate run` leaves its python processes alive: check, or two receivers report at once.
 
 **Stage 2 slices** (owner chose our own Kotlin Expo module; a new APK is fine, they want a download link):
 1. **Server: done, live on demo.** Brief `ble-stage2-slice1-server.md`. Per-ticket secret shown only to the owner (`TokenView.beacon`); 8-byte ID = "QP" + 6 HMAC bytes, 300 s window (my estimate), server accepts ±1; silent pushes `ble_start` (3 or fewer ahead, or called) and `ble_stop` (ticket ends). Migration 0016 on demo. The app ignores these pushes as banners (OTA sent).
 2. **Native module: done, merged, phone-tested (see above).** Brief `ble-stage2-slice2-native.md`; API in the module's README.
-3. **App integration: not started, no brief yet.** Must know:
-   - The wake message carries no secret, so the phone must have stored it already.
-   - In the background task call `start` at once, before any network call: Android 12+ gives about 10 s after a high-priority FCM message.
-   - Add `expo-task-manager`.
-   - Ask for permissions and "turn on Bluetooth" on the ticket screen (`BLUETOOTH_CONNECT` is needed before that dialog).
-   - Stop when the queue closes: a carried-over ticket gets no `ble_stop`.
-   - Confirm on a phone that the wake push shows nothing [unverified].
-   - Declined or failed → counter QR, then the staff tap.
-4. **Release: not started.** `version` 1.0.0 → 1.0.1, demo APK via EAS, send the owner the link, full test with real tickets (app open, app killed, screen off, battery saver).
+3. **App integration: done, see above.** Brief `ble-stage2-slice3-app.md`. Beacon and wakes only for queues with a live receiver.
+4. **Room test: not started.** The 1.0.1 demo APK exists. Choose thresholds in a real room, Android 12+ phone, battery saver.
 
 **Bluetooth stage 1: live on demo, and the owner tested it** (2026-12-14): arrived → walked away → #1 served, #2 called. Guide: `tools/crowd-counter/BLE_DEMO.md`. Page: http://localhost:8000/counter.
 - The early call ("come to the door now" at 20% of the per-person time) passed only in the local simulated run. Demo tickets have no phone, so no real push has been seen.
