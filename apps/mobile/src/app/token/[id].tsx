@@ -65,6 +65,7 @@ import {
 } from "@/lib/queue-format";
 import { useJoinPlace, useSavedTicket, useStored } from "@/lib/storage";
 import { showErrorToast, showToast } from "@/lib/toast";
+import { useHandsFree } from "@/lib/use-ble-checkin";
 import { useAtPlace } from "@/lib/user-location";
 import { HandsFree } from "@/screens/hands-free";
 import {
@@ -165,6 +166,8 @@ export default function TicketScreen() {
   const cancel = useCancelToken(tokenId);
   const router = useRouter();
   const tip = useStored("batteryTipDismissed");
+  // The hands-free row asks for the same setting: never both at once.
+  const handsFreeAsks = useHandsFree(tokenId).note === "background";
   const [alerts, setAlerts] = useState<AlertPermission>("granted");
   const [codeOpen, setCodeOpen] = useState(false);
   const rate = useRateVisit(t, Number(stars ?? 0));
@@ -504,7 +507,11 @@ export default function TicketScreen() {
     ? (saved?.savedAt ?? null)
     : token.dataUpdatedAt || null;
   const showTip =
-    active && Platform.OS === "android" && tip.ready && !tip.value;
+    active &&
+    Platform.OS === "android" &&
+    tip.ready &&
+    !tip.value &&
+    !handsFreeAsks;
   const missed = look === "missed";
   const ended = look === "ended";
 

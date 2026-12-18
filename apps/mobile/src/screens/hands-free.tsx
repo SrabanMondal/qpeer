@@ -4,7 +4,7 @@ import { StyleSheet, View } from "react-native";
 import { ThemedText } from "@/components/themed-text";
 import { Button, NoteRow } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
-import { useHandsFree } from "@/lib/use-ble-checkin";
+import { batteryMenu, useHandsFree } from "@/lib/use-ble-checkin";
 
 /** Something is missing: what, and the one tap that fixes it. */
 const FIXES: Partial<
@@ -33,6 +33,17 @@ const FIXES: Partial<
     title: "Hands-free check-in is off",
     message: "You stopped it for this ticket.",
     action: "Turn on again",
+  },
+  // A strict phone may freeze the app with the screen off (measured on
+  // Oppo). The menu names are Oppo's (also Realme's and OnePlus's); other
+  // brands get a general sentence, since their menus were not checked.
+  background: {
+    title: "Let your phone check you in",
+    message:
+      batteryMenu === "coloros"
+        ? "QPeer must run in the background. Open settings, then Battery usage → Allow background activity."
+        : "QPeer must run in the background. Open settings, then allow background activity under Battery.",
+    action: "Open settings",
   },
 };
 
