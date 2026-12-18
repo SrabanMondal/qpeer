@@ -33,6 +33,8 @@ Next step: finish the open phone tests below, then the room test (slice 4).
 - Receiver and server: deploy the server first when `BleEventType` changes. `bleReceiver` limit is 120/min (50 phones, an estimate).
 - The wait range looked far too wide ("3:40–7:47 PM" with nobody ahead) after very uneven test calls [cause not checked].
 
+**Insights crowd analytics (2026-12-18, owner approved; the professor asked for footfall, queue patterns and service utilisation):** merged, live on demo (migration 0017 `crowd_hourly` + `analytics_hourly.open_ms`, Worker `ebee1a6b-6890-4558-9587-60ade749427f`, demo history re-seeded, OTA group `05e36d0e-0a7b-4cbf-b5d0-211aa0d489cf`). New sections: People here (camera, never called visits; "People a day" is a labelled estimate), Fullest hours, By week (28 days), Counter use (busy share = served × time per person ÷ open time). Not yet seen on a phone. Production needs 0013–0017 before any Worker deploy.
+
 **Phone test tools:** `.orch/room.ts` (staff side: `Q=$(cat .orch/room.id) node .orch/room.ts state|next|add <name>|close|open`), `.orch/ui.sh` (tap by text), `qpeer://claim/<queueId>` with the slip code gives the phone a real ticket without GPS. Stopping a background `ble_gate run` leaves its python processes alive: check, or two receivers report at once.
 
 **Stage 2 slices** (owner chose our own Kotlin Expo module; a new APK is fine, they want a download link):
