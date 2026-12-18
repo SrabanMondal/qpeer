@@ -1,4 +1,4 @@
-import type { AnalyticsDay, PeakHours } from "@qpeer/shared";
+import type { AnalyticsDay, PeakHours, Weekday } from "@qpeer/shared";
 import { hourLabel, WEEKDAY_SHORT } from "@qpeer/shared";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { BarChart, LineChart } from "react-native-gifted-charts";
@@ -164,29 +164,62 @@ export function TrendCharts({ days }: { days: AnalyticsDay[] }) {
 
 /** INS-02: weekday × hour heat strip; darker = more people joined. */
 export function PeakStrip({ peak }: { peak: PeakHours }) {
-  const theme = useTheme();
-  const from = peak.fromHour ?? 9;
-  const to = peak.toHour ?? 18;
-  const hours = Array.from({ length: to - from }, (_, i) => from + i);
   return (
-    <InsightSection
+    <HeatStrip
       title="Busy hours"
       sub="Average people joining per hour. Darker is busier."
-    >
+      rows={peak.days.map((d) => ({
+        weekday: d.weekday,
+        values: d.avgJoins,
+        label: peakRowLabel(d, peak.fromHour ?? 9, peak.toHour ?? 18),
+      }))}
+      max={peak.max}
+      fromHour={peak.fromHour}
+      toHour={peak.toHour}
+    />
+  );
+}
+
+/**
+ * A weekday × IST hour heat strip: ink at 15–100 % strength by value; zero
+ * and unknown hours stay a quiet surface step. `label` is each row's
+ * screen-reader summary.
+ */
+export function HeatStrip({
+  title,
+  sub,
+  rows,
+  max,
+  fromHour,
+  toHour,
+}: {
+  title: string;
+  sub: string;
+  rows: { weekday: Weekday; values: (number | null)[]; label: string }[];
+  max: number;
+  fromHour: number | null;
+  toHour: number | null;
+}) {
+  const theme = useTheme();
+  const from = fromHour ?? 9;
+  const to = toHour ?? 18;
+  const hours = Array.from({ length: to - from }, (_, i) => from + i);
+  return (
+    <InsightSection title={title} sub={sub}>
       <View style={styles.grid}>
-        {peak.days.map((row) => (
+        {rows.map((row) => (
           <View
             key={row.weekday}
             style={styles.row}
             accessible
-            accessibilityLabel={peakRowLabel(row, from, to)}
+            accessibilityLabel={row.label}
           >
             <ThemedText type="small" themeColor="muted" style={styles.day}>
               {WEEKDAY_SHORT[row.weekday]}
             </ThemedText>
             {hours.map((h) => {
-              const v = row.avgJoins[h] ?? 0;
-              const share = peak.max > 0 ? v / peak.max : 0;
+              const v = row.values[h] ?? 0;
+              const share = max > 0 ? v / max : 0;
               return (
                 <View
                   key={h}
