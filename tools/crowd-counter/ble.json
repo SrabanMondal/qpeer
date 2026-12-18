@@ -4,7 +4,7 @@
   "exitDbm": -80,
   "enterHoldS": 2,
   "leaveS": 30,
-  "demoLeaveS": 10,
+  "demoLeaveS": 20,
   "demoMode": true,
   "emaTauS": 3,
   "unseenGapS": 3,

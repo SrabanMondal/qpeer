@@ -135,7 +135,7 @@ uv run python -m ble_gate calibrate --seconds 60
 It prints the live signal of each QPeer beacon every second. Stand where "at the counter"
 should start and note the value; walk to where "gone" should be. Put them in `ble.json`:
 `enterDbm` a little below the at-the-counter value, `exitDbm` 10–15 dB lower. Defaults: near
-above -65 dBm for 2 s; gone below -80 dBm or unheard for 30 s (`leaveS`), 10 s in demo mode
+above -65 dBm for 2 s; gone below -80 dBm or unheard for 30 s (`leaveS`), 20 s in demo mode
 (`demoLeaveS`, `demoMode: true`). The signal is averaged over about 3 s.
 
 **The QPeer app's ids change every 5 minutes** (the `QPDEMO…` ids do not). When such an id is
