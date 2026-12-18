@@ -15,7 +15,16 @@ Next step: finish the open phone tests below, then the room test (slice 4).
 - Weak signal (about -68 dBm, outside the room) over 3 ID switches: kept its place through the new `seen` event; then really left: served (fixed today).
 - Notification Stop, "Turn on again", Bluetooth off row, queue close.
 
-**Not tested:** turning Bluetooth on from the ticket row (the dialog was shown; the resume was not watched); sign-out; light mode; battery saver; two tickets; a carried-over ticket after reopen; receiver revoked; Android 12+ permission and Android 14 service rules (needs another phone); a 1.0.0 app against the new server.
+**Oppo CPH2757, Android 16, ColorOS (2026-12-18), app 1.0.2:**
+- Passed: "Nearby devices" asked from the ticket row (one tap); start from a swiped-away app with the screen off (5 s after Next, "Background started FGS: Allowed"); wait range fixed ("about 1–7 min" with 4 ahead).
+- **Default "Smart mode" battery setting fails.** Unplugged and screen off, ColorOS force-releases the wake lock and freezes the app: the ID did not change for 18 min (1.0.1), the alarm did not fire on time either (1.0.2), and the phone went silent for 21 s, so the gate served a person who was still at the counter.
+- **With QPeer set to "Allow background activity": passed.** 24 min unplugged, screen off, app swiped away: the ID changed every 5 min within 5 s, gaps usually 5–7 s (longest 15 s), never served by mistake; walked away: served.
+- So on Oppo (and likely Vivo, Realme, Xiaomi) hands-free check-in needs that setting. Not built yet: asking for it at the right moment. Also proposed, not decided: production `leaveS` 30 → 45–60 s.
+- Windows (bleak, passive) reports a phone about once a second, not 10 times; 5 s gaps are normal on the laptop side. Per-second logger: `.orch/airlog.py`.
+- Claiming a slip now asks for notifications (1.0.2); without notification permission there is no push token, so no wake.
+- App 1.0.2: EAS build `fe0780de-43cb-433f-9ee7-92508a8d1b5f`, https://expo.dev/artifacts/eas/MVsSAE0jxjFiokYCtYclcSF-fGNtJcu8s6MjPZ9jLKo.apk. Demo Worker `c7305d3b-65d9-4cbd-88e0-eebe8a3e822f`. Demo walk-away time is now 20 s.
+
+**Not tested:** turning Bluetooth on from the ticket row (the dialog was shown; the resume was not watched); sign-out; light mode; battery saver; two tickets; a carried-over ticket after reopen; receiver revoked; a 1.0.0 app against the new server.
 
 **To decide or know:**
 - Just outside the room still reads about -68 dBm, close to the "arrived" limit (-65). Choose `enterDbm` / `exitDbm` in the real room.
