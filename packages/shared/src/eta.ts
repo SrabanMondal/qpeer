@@ -38,6 +38,15 @@ export const ETA_FLOOR_MS = MINUTE_MS;
  * per-person time more, however long they have been there.
  */
 export const ETA_MIN_REMAINING_SHARE = 0.25;
+/**
+ * σ of one interval is never above this share of the per-person time (a
+ * coefficient of variation of 1, as for exponential service times). The
+ * per-person time is blended with the prior and floored, but the EWMA
+ * variance is not: one long gap followed by quick calls left σ at hours
+ * while the per-person time sat at its 1-minute floor, and the range read
+ * "0 min – 10 h" with 5 ahead (Oppo test, 2026-12-18).
+ */
+export const ETA_MAX_SIGMA_SHARE = 1;
 /** Be-back-by = expected call − this buffer. */
 export const BE_BACK_BUFFER_MS = 5 * MINUTE_MS;
 /** Leave-home-by = expected call − travel time − this buffer. */
@@ -64,13 +73,27 @@ export function median(values: readonly number[]): number | null {
     : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-/** Caps an interval at 5× the median of the recent ones (no cap without history). */
+/**
+ * Caps an interval at 5× the median of the recent ones. With fewer than
+ * ETA_MIN_INTERVALS recent ones the median means little (with none there
+ * is no median at all), so the cap is 5× the prior (`priorMs`, the
+ * per-person time the queue starts from) instead. Before 2026-12-18 the
+ * first interval of a queue was never capped: the demo room's first one was
+ * 8.5 h (opened in the morning, first Next in the evening) and kept the
+ * wait range hours wide for days (see `ETA_MAX_SIGMA_SHARE`). No cap only
+ * without history and without a prior.
+ */
 export function capInterval(
   intervalMs: number,
   recentMs: readonly number[],
+  priorMs = 0,
 ): number {
   const clean = Math.max(0, intervalMs);
-  const m = median(recentMs.slice(-ETA_INTERVAL_WINDOW));
+  const recent = recentMs.slice(-ETA_INTERVAL_WINDOW);
+  const m =
+    recent.length >= ETA_MIN_INTERVALS || !(priorMs > 0)
+      ? median(recent)
+      : priorMs;
   if (m === null || m <= 0) return clean;
   return Math.min(clean, ETA_OUTLIER_FACTOR * m);
 }
@@ -137,7 +160,8 @@ export function etaPriorMinutes(
  * The interval estimate to use. Before ETA_MIN_INTERVALS: the prior (the
  * 4-week average or the configured time, `etaPriorMinutes`). After: the EWMA
  * blended with the prior (the prior weighs ETA_HINT_WEIGHT intervals), never
- * below max(1 min, 25% of the prior).
+ * below max(1 min, 25% of the prior); σ from the EWMA variance, never above
+ * ETA_MAX_SIGMA_SHARE × that per-person time.
  */
 export function serviceRate(
   state: EwmaState,
@@ -155,9 +179,13 @@ export function serviceRate(
     (state.count * Math.max(0, state.mean) + ETA_HINT_WEIGHT * hintMs) /
     (state.count + ETA_HINT_WEIGHT);
   const floor = Math.max(ETA_FLOOR_MS, ETA_FLOOR_HINT_SHARE * hintMs);
+  const meanMs = Math.max(floor, blended);
   return {
-    meanMs: Math.max(floor, blended),
-    sigmaMs: Math.sqrt(Math.max(0, state.variance)),
+    meanMs,
+    sigmaMs: Math.min(
+      Math.sqrt(Math.max(0, state.variance)),
+      ETA_MAX_SIGMA_SHARE * meanMs,
+    ),
     coldStart: false,
   };
 }

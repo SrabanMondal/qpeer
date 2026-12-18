@@ -80,6 +80,90 @@ describe("ETA math (QUE-13/14/15)", () => {
     expect(serviceRate(s, 2).meanMs).toBe(MIN);
   });
 
+  it("short history: intervals are capped at 5x the prior, not left uncapped", () => {
+    expect(capInterval(510 * MIN, [], 3 * MIN)).toBe(15 * MIN);
+    expect(capInterval(510 * MIN, [MIN, 2 * MIN], 3 * MIN)).toBe(15 * MIN);
+    expect(capInterval(2 * MIN, [], 3 * MIN)).toBe(2 * MIN);
+    // Enough history: the median rules again.
+    expect(capInterval(510 * MIN, [MIN, MIN, MIN], 3 * MIN)).toBe(5 * MIN);
+  });
+
+  it("demo room, 2026-12-14…18: one 8.5 h first gap kept the range hours wide (reproduction)", () => {
+    // The demo room's intervals from analytics_hourly (demo D1; one row per
+    // hour, so each hour's average stands for its intervals): the first Next
+    // came 30 546 s after the seed's call. The console showed 23 intervals
+    // on 2026-12-18; the other 13 are taken as quick test calls (assumed).
+    // Prior: 3 min a person.
+    const prior = 3;
+    const real = [
+      30_546_000, 241_000, 241_000, 241_000, 241_000, 241_000, 202_000, 311_000,
+      54_000, 54_000,
+    ];
+    const quick = Array.from({ length: 13 }, () => 1_500);
+    const range = (rate: ReturnType<typeof serviceRate>) => {
+      const e = estimateWait({
+        now: NOW,
+        peopleAhead: 5,
+        rate,
+        intervalStartedAt: null,
+        pausedInIntervalMs: 0,
+      });
+      return e.highMs - NOW;
+    };
+
+    // Before the fix: no cap without history, σ unbounded.
+    let old = EMPTY_EWMA;
+    const recent: number[] = [];
+    for (const x of [...real, ...quick]) {
+      const c = Math.max(0, x);
+      const m = median(recent.slice(-50));
+      const capped = m === null || m <= 0 ? c : Math.min(c, 5 * m);
+      recent.push(capped);
+      old = ewmaUpdate(old, capped);
+    }
+    const oldRate = {
+      ...serviceRate(old, prior),
+      sigmaMs: Math.sqrt(old.variance),
+    };
+    // The demo console showed σ 604 s and a 1-min per-person time today.
+    expect(oldRate.meanMs).toBe(MIN);
+    expect(oldRate.sigmaMs / 1000).toBeGreaterThan(500);
+    // A day earlier (after the 8 real intervals) σ was over 2 hours.
+    let early = EMPTY_EWMA;
+    for (const x of real.slice(0, 8)) early = ewmaUpdate(early, x);
+    expect(Math.sqrt(early.variance)).toBeGreaterThan(2 * 60 * MIN);
+
+    // After: the first gap is capped at 5x the prior, σ ≤ the per-person time.
+    let s = EMPTY_EWMA;
+    const kept: number[] = [];
+    for (const x of [...real, ...quick]) {
+      const capped = capInterval(x, kept, prior * MIN);
+      kept.push(capped);
+      s = ewmaUpdate(s, capped);
+    }
+    const rate = serviceRate(s, prior);
+    expect(rate.sigmaMs).toBeLessThanOrEqual(rate.meanMs);
+    // 5 ahead at ~1–3 min a person: the high end is minutes, not hours.
+    expect(range(rate)).toBeLessThan(30 * MIN);
+    expect(range(oldRate)).toBeGreaterThan(30 * MIN);
+  });
+
+  it("σ is never above the per-person time, whatever the variance", () => {
+    const huge = { mean: 10_000, variance: (3 * 60 * MIN) ** 2, count: 23 };
+    const r = serviceRate(huge, 3);
+    expect(r.meanMs).toBe(MIN);
+    expect(r.sigmaMs).toBe(MIN);
+    // Nobody ahead: about 1 min, not "3:35–7:42 PM".
+    const e = estimateWait({
+      now: NOW,
+      peopleAhead: 0,
+      rate: r,
+      intervalStartedAt: null,
+      pausedInIntervalMs: 0,
+    });
+    expect(e.highMs - NOW).toBeLessThanOrEqual(3 * MIN);
+  });
+
   it("QUE-14: range is ordered low < expected < high and widens with k", () => {
     const rate = { meanMs: 4 * MIN, sigmaMs: 2 * MIN, coldStart: false };
     const near = estimateWait({

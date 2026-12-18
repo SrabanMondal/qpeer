@@ -66,6 +66,7 @@ import {
   estimateFor,
   etaContext,
   pausedTotalNow,
+  priorMinutes,
 } from "./eta";
 import {
   allocateSortKey,
@@ -1587,7 +1588,12 @@ export class QueueDO extends DurableObject<Env> {
         const pausedDuring =
           s.get("paused_total_ms") - s.get("paused_at_last_call");
         const raw = Math.max(0, now - lastCall - pausedDuring);
-        const capped = capInterval(raw, s.recentIntervals(ETA_INTERVAL_WINDOW));
+        // Short history: capped against the prior, not a median of 0–2.
+        const capped = capInterval(
+          raw,
+          s.recentIntervals(ETA_INTERVAL_WINDOW),
+          priorMinutes(s) * 60_000,
+        );
         undo.intervalId = s.addInterval(capped, ETA_INTERVAL_WINDOW);
         s.set("ewma", ewmaUpdate(s.get("ewma"), capped));
         add("sum_interval_ms", capped);
