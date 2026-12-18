@@ -5,7 +5,7 @@ import {
   BLE_EARLY_CALL_FRACTION,
   BLE_START_PEOPLE_AHEAD,
   BLE_WAKE_VERSION,
-  BLE_WINDOW_SKEW,
+  BLE_WINDOWS_BEHIND,
   type BleBeacon,
   type BleGateState,
   type BleGateTicket,
@@ -2465,15 +2465,17 @@ export class QueueDO extends DurableObject<Env> {
 
   /**
    * Bluetooth gate stage 2: the active ticket of this queue whose rotating
-   * id (16 hex characters, tag `5150`) is `idHex` in the current window ±1
-   * (this DO's clock) and that window, or null. Ids are cached per
-   * (secret, window).
+   * id (16 hex characters, tag `5150`) is `idHex` in one of the windows
+   * from 3 before to 1 after the current one (this DO's clock,
+   * `acceptedWindows`), and the window the id belongs to, or null. Ids are
+   * cached per (secret, window): at most 5 windows × the active tickets
+   * with a secret; older windows are pruned.
    */
   async resolveBeacon(
     idHex: string,
   ): Promise<{ tokenId: string; windowIndex: number } | null> {
     const now = this.now();
-    this.beaconIds.prune(bleWindowIndex(now) - BLE_WINDOW_SKEW);
+    this.beaconIds.prune(bleWindowIndex(now) - BLE_WINDOWS_BEHIND);
     const candidates = this.store
       .beaconCandidates()
       .map((r) => ({ tokenId: r.id, secretHex: r.beacon_secret }));

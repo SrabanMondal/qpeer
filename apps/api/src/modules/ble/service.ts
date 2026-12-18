@@ -104,7 +104,8 @@ export interface ResolvedBeacon {
  * place that maps a beacon to a ticket.
  * 1. Stage 2 rotating id (8 bytes starting with the "QP" tag): the queue's
  *    QueueDO compares it with the ids of its active tickets that have a
- *    secret, for the current window ±1 (`QueueDO.resolveBeacon`). Only this
+ *    secret, for windows −3 … +1 of the current one (`acceptedWindows`,
+ *    `QueueDO.resolveBeacon`). Only this
  *    queue's tickets are candidates, so another queue's beacon is unknown.
  * 2. Stage 1 static demo binding (fallback): a binding that has not
  *    expired, whose ticket belongs to this queue.
