@@ -4,7 +4,9 @@ import {
   AnalyticsResponse,
   BusinessView,
   buildAnalytics,
+  type CrowdHourRow,
   type DemoQueueProfile,
+  demoCrowdProfile,
   type EarningsEvent,
   EarningsResponse,
   emptySums,
@@ -120,6 +122,7 @@ async function addAnalytics(
       "intervals",
       "eta_hits",
       "eta_total",
+      "open_ms",
       "created_at",
       "updated_at",
     ],
@@ -138,8 +141,41 @@ async function addAnalytics(
       r.intervals,
       r.etaHits,
       r.etaTotal,
+      r.openMs ?? null,
       0,
       0,
+    ]),
+  );
+}
+
+async function addCrowd(businessId: string, rows: CrowdHourRow[]) {
+  await insertRows(
+    "crowd_hourly",
+    [
+      "business_id",
+      "hour_start",
+      "samples",
+      "sum_count",
+      "peak_count",
+      "sum_wait_min",
+      "peak_wait_min",
+      "open_samples",
+      "open_sum_count",
+      "open_sum_waiting",
+      "last_sample_at",
+    ],
+    rows.map((r) => [
+      businessId,
+      r.hourStart,
+      r.samples,
+      r.sumCount,
+      r.peakCount,
+      r.sumWaitMin,
+      r.peakWaitMin,
+      r.openSamples,
+      r.openSumCount,
+      r.openSumWaiting,
+      r.hourStart,
     ]),
   );
 }
@@ -328,6 +364,7 @@ describe("GET /v1/businesses/:id/analytics (INS-01…06, INS-08)", () => {
   });
 });
 
+/** The SQL's per-hour sums; open time is known only if every row knows it. */
 function sumByHour(
   rows: (AnalyticsHourRow & { queueId: string })[],
 ): AnalyticsHourRow[] {
@@ -336,16 +373,134 @@ function sumByHour(
     const cur = m.get(r.hourStart) ?? {
       ...emptySums(),
       hourStart: r.hourStart,
+      openMs: 0,
     };
     for (const k of Object.keys(emptySums()) as (keyof ReturnType<
       typeof emptySums
     >)[]) {
       cur[k] += r[k];
     }
+    cur.openMs =
+      typeof cur.openMs === "number" && typeof r.openMs === "number"
+        ? cur.openMs + r.openMs
+        : null;
     m.set(r.hourStart, cur);
   }
   return [...m.values()];
 }
+
+describe("crowd, week by week and counter usage (2026-12-18)", () => {
+  it("matches the shared math; unknown open time never reads as zero", async () => {
+    const { biz, queues } = await createBusiness("Crowd Math Clinic", [
+      "OPD",
+      "Lab",
+    ]);
+    const [q1, q2] = queues.map((q) => q.id) as [string, string];
+    const profiles: DemoQueueProfile[] = [q1, q2].map((queueId) => ({
+      queueId,
+      businessId: biz.id,
+      category: "clinic",
+      hours: {
+        mon: [{ from: "09:00", to: "18:00" }],
+        tue: [{ from: "09:00", to: "18:00" }],
+        wed: [{ from: "09:00", to: "18:00" }],
+        thu: [{ from: "09:00", to: "18:00" }],
+        fri: [{ from: "09:00", to: "18:00" }],
+        sat: [{ from: "09:00", to: "13:00" }],
+        sun: [],
+      },
+      baseJoinsPerHour: 6,
+      serviceMin: 5,
+      reservationFeePaise: 2000,
+      priorityFeePaise: null,
+      priorityCancelRefundPct: 50,
+    }));
+    const h = generateDemoHistory(profiles, {
+      now: NOW,
+      weeks: 6,
+      seed: "crowd-api",
+      businessSharePct: 70,
+      paymentIdPrefix: "y-",
+      customerUserId: "c",
+      crowd: [demoCrowdProfile(biz.id, "clinic", [5, 5])],
+    });
+    // Rows written before migration 0017: the Lab's first 3 weeks and every
+    // hour from 9 to 10 AM have no open time.
+    const cut = NOW - 21 * DAY;
+    const rows = h.analytics.map((r) =>
+      r.queueId === q2 && r.hourStart < cut
+        ? { ...r, openMs: null }
+        : (r.hourStart - ist(2026, 1, 1, 9)) % DAY === 0
+          ? { ...r, openMs: null }
+          : r,
+    );
+    await addAnalytics(rows);
+    await addCrowd(biz.id, h.crowd);
+
+    const r = await expectOk(
+      await analytics(biz.id, owner, "?range=28"),
+      200,
+      AnalyticsResponse,
+    );
+    const expected = buildAnalytics(sumByHour(rows), {
+      now: NOW,
+      rangeDays: 28,
+      crowd: h.crowd,
+    });
+    expect(r.weeks).toEqual(expected.weeks);
+    expect(r.utilisation).toEqual(expected.utilisation);
+    expect(r.crowd).toEqual(expected.crowd);
+    expect(r.weeks).toHaveLength(4);
+    expect(r.crowd?.queueSharePct).toBeGreaterThan(0);
+    // Unknown hours are left out (never counted as closed): the open time
+    // is that of the known hours, and no 9 AM hour is among them.
+    const known = sumByHour(rows).filter(
+      (x) => x.hourStart >= r.from && x.hourStart <= r.to && x.openMs != null,
+    );
+    expect(r.utilisation?.openMs).toBe(
+      known.reduce((s, x) => s + (x.openMs ?? 0), 0),
+    );
+    expect(
+      known.some((x) => (x.hourStart - ist(2026, 1, 1, 9)) % DAY === 0),
+    ).toBe(false);
+
+    // The camera counts the whole place, so a queue filter keeps it.
+    const one = await expectOk(
+      await analytics(biz.id, owner, `?range=7&queueId=${q1}`),
+      200,
+      AnalyticsResponse,
+    );
+    expect(one.crowd).toEqual(
+      buildAnalytics(
+        rows.filter((x) => x.queueId === q1),
+        { now: NOW, rangeDays: 7, crowd: h.crowd },
+      ).crowd,
+    );
+    expect(one.utilisation?.busyPct).not.toBeNull();
+  });
+
+  it("no camera: crowd is null; no known open time: utilisation is null", async () => {
+    const { biz, queues } = await createBusiness("Plain Clinic");
+    await addAnalytics([
+      {
+        ...emptySums(),
+        queueId: queues[0]?.id ?? "",
+        businessId: biz.id,
+        hourStart: ist(2026, 11, 10, 10),
+        joins: 4,
+        served: 4,
+      },
+    ]);
+    const r = await expectOk(
+      await analytics(biz.id, owner),
+      200,
+      AnalyticsResponse,
+    );
+    expect(r.crowd).toBeNull();
+    expect(r.utilisation).toBeNull();
+    expect(r.weeks?.[0]?.served).toBe(4);
+  });
+});
 
 describe("GET /v1/businesses/:id/earnings (INS-07)", () => {
   it("totals reconcile with ledger_entries and with the paged list", async () => {

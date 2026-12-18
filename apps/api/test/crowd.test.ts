@@ -17,6 +17,8 @@ import { db } from "../src/db/client";
 import { businesses, queues } from "../src/db/schema";
 import { sha256Hex } from "../src/lib/hmac";
 import { RATE_LIMITS } from "../src/lib/rate-limit";
+import { crowdHourlyUpsert } from "../src/modules/crowd/service";
+import { istHourStart } from "../src/queue/scheduler";
 import { expectError, expectOk, makeTestApi } from "./helpers";
 
 /*
@@ -395,6 +397,129 @@ describe("POST /v1/crowd", () => {
       .bind(biz)
       .first();
     expect(after).toEqual({ w: 18 });
+  });
+});
+
+describe("Crowd history (crowd_hourly, migration 0017)", () => {
+  const t = setup();
+  const HOUR = 60 * MIN;
+
+  /** The next IST hour start after the test clock, plus `ms`. */
+  const nextHour = (ms: number) => istHourStart(t.api.clock.t) + HOUR + ms;
+
+  it("one sample a minute per business; a higher count raises the peak at once", async () => {
+    const { id: biz, queueIds } = await listedBusiness(
+      t.api,
+      "History Hall",
+      0.002,
+      [3],
+    );
+    const c = await t.counter(biz);
+    const t0 = nextHour(5 * SEC);
+    t.api.clock.t = t0;
+    await snapshot(t.api, biz, queueIds[0] ?? "", {
+      waiting: 2,
+      lowMin: 3,
+      highMin: 9,
+    });
+    // A counter posts every 2 s: 90 posts over 3 minutes, 5 people, one
+    // spike of 12 between samples.
+    for (let i = 0; i < 90; i++) {
+      t.api.clock.t = t0 + i * 2 * SEC;
+      const count = i === 10 ? 12 : 5;
+      await expectOk(await t.post(c.token, { count }), 200, CrowdPostResponse);
+    }
+    const row = await env.DB.prepare(
+      "SELECT * FROM crowd_hourly WHERE business_id = ?",
+    )
+      .bind(biz)
+      .all();
+    expect(row.results).toHaveLength(1);
+    // Samples at 0 s, 60 s and 120 s (180 s was not reached).
+    expect(row.results[0]).toMatchObject({
+      hour_start: istHourStart(t0),
+      samples: 3,
+      sum_count: 15,
+      peak_count: 12,
+      open_samples: 3,
+      open_sum_count: 15,
+      open_sum_waiting: 6,
+      last_sample_at: t0 + 120 * SEC,
+    });
+    // Per-person 2 min (6–9 min for 3 ahead) × 5 people = 10 min a sample.
+    expect(row.results[0]?.sum_wait_min).toBe(30);
+    expect(row.results[0]?.peak_wait_min).toBe(24);
+    // Only counts: no image, no person, no counter id.
+    expect(Object.keys(row.results[0] ?? {}).sort()).toEqual(
+      [
+        "business_id",
+        "hour_start",
+        "samples",
+        "sum_count",
+        "peak_count",
+        "sum_wait_min",
+        "peak_wait_min",
+        "open_samples",
+        "open_sum_count",
+        "open_sum_waiting",
+        "last_sample_at",
+      ].sort(),
+    );
+
+    // A closed queue: samples count, but not as "with a queue open".
+    await snapshot(t.api, biz, queueIds[0] ?? "", {
+      open: false,
+      waiting: 0,
+      lowMin: null,
+      highMin: null,
+    });
+    t.api.clock.t = nextHour(0);
+    await expectOk(await t.post(c.token, { count: 4 }), 200, CrowdPostResponse);
+    const next = await env.DB.prepare(
+      "SELECT samples, sum_count, open_samples FROM crowd_hourly WHERE business_id = ? AND hour_start = ?",
+    )
+      .bind(biz, t.api.clock.t)
+      .first();
+    expect(next).toEqual({ samples: 1, sum_count: 4, open_samples: 0 });
+  });
+
+  it("D1 rows written: a sample or a new peak writes 1 row, any other post none", async () => {
+    const d1 = env.DB;
+    const counter = {
+      id: "c-measure",
+      businessId: `measure-${crypto.randomUUID()}`,
+      groupSize: 1,
+      servicePoints: 1,
+      queues: [],
+    };
+    const t0 = nextHour(0);
+    let written = 0;
+    let writes = 0;
+    // An hour of posts every 2 s, steady at 5 people with a peak of 9 once.
+    for (let s = 0; s < 3600; s += 2) {
+      const count = s === 1000 ? 9 : 5;
+      const r = await crowdHourlyUpsert(
+        d1,
+        counter,
+        count,
+        count,
+        t0 + s * SEC,
+      ).run();
+      written += r.meta.rows_written ?? 0;
+      if ((r.meta.changes ?? 0) > 0) writes++;
+    }
+    // 1,800 posts → 60 samples + 1 peak = 61 upserts that wrote.
+    expect(writes).toBe(61);
+    // Measured on local D1 (miniflare): 62 rows written, the first insert
+    // counting its primary-key index too; the 1,739 other posts wrote 0.
+    expect(written).toBe(62);
+    const row = await d1
+      .prepare(
+        "SELECT samples, peak_count FROM crowd_hourly WHERE business_id = ?",
+      )
+      .bind(counter.businessId)
+      .first();
+    expect(row).toEqual({ samples: 60, peak_count: 9 });
   });
 });
 

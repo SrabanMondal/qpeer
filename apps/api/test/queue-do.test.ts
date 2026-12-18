@@ -688,6 +688,7 @@ describe("QueueDO timers, outbox and persistence", () => {
         outboxRetry: null,
         headBackAlert: 900,
         hourlyFlush: 400,
+        openBook: 450,
         farFanout: null,
         validityExpiry: 350,
         autoClose: 320,
@@ -701,6 +702,7 @@ describe("QueueDO timers, outbox and persistence", () => {
         outboxRetry: null,
         headBackAlert: null,
         hourlyFlush: null,
+        openBook: null,
         farFanout: null,
         validityExpiry: null,
         autoClose: null,
@@ -852,11 +854,72 @@ describe("QueueDO timers, outbox and persistence", () => {
     await applyOutboxItem(item, deps, Date.now());
     await applyOutboxItem(item, deps, Date.now());
     const r = await env.DB.prepare(
-      "SELECT joins FROM analytics_hourly WHERE queue_id = ? AND hour_start = 0",
+      "SELECT joins, open_ms FROM analytics_hourly WHERE queue_id = ? AND hour_start = 0",
     )
       .bind(queueId)
       .first();
-    expect(r).toEqual({ joins: 2 });
+    // An item from before open time existed: unknown (NULL), not 0.
+    expect(r).toEqual({ joins: 2, open_ms: null });
+  });
+
+  it("counter usage: open time per IST hour, paused time left out, booked at each hour start", async () => {
+    const MIN = 60_000;
+    const HOUR = 60 * MIN;
+    const { stub, queueId } = await seedQueue({ open: false });
+    const istHour = (t: number) =>
+      Math.floor((t + 5.5 * HOUR) / HOUR) * HOUR - 5.5 * HOUR;
+    // Start 10 min into an IST hour.
+    const t0 = await stub.testAdvanceClock(0);
+    const opened = await stub.testAdvanceClock(
+      istHour(t0) + HOUR + 10 * MIN - t0,
+    );
+    must(await stub.open());
+    const h0 = istHour(opened);
+    // While open, the alarm comes at the next hour start at the latest
+    // (alarms are in real time: the DO clock minus the test offset).
+    const offset = (await stub.testAdvanceClock(0)) - Date.now();
+    const alarm = await runInDurableObject(stub, (_i: QueueDO, state) =>
+      state.storage.getAlarm(),
+    );
+    expect(alarm).not.toBeNull();
+    expect(alarm ?? 0).toBeLessThanOrEqual(h0 + HOUR - offset + 1_000);
+    const hours = async () =>
+      (
+        await env.DB.prepare(
+          "SELECT hour_start AS h, open_ms AS ms FROM analytics_hourly WHERE queue_id = ? ORDER BY hour_start",
+        )
+          .bind(queueId)
+          .all<{ h: number; ms: number }>()
+      ).results;
+    // Real time also passes between the calls (a few ms), so ± 5 s.
+    const near = (a: number | undefined, b: number) =>
+      expect(Math.abs((a ?? -1) - b)).toBeLessThan(5_000);
+
+    // 70 min open with nothing happening: the hour-start alarm books the
+    // first hour and sends it to D1.
+    await stub.testAdvanceClock(70 * MIN);
+    await runDurableObjectAlarm(stub);
+    const first = await hours();
+    expect(first.map((r) => r.h)).toEqual([h0]);
+    near(first[0]?.ms, 50 * MIN); // 0:10–1:00
+
+    // Then 30 min paused, 40 min open, closed at 2:30.
+    must(await stub.pause());
+    await stub.testAdvanceClock(30 * MIN);
+    must(await stub.resume());
+    await stub.testAdvanceClock(40 * MIN);
+    must(await stub.close());
+    await runDurableObjectAlarm(stub);
+    expect(await stub.pendingOutbox()).toBe(0);
+    const rows = await hours();
+    expect(rows.map((r) => r.h)).toEqual([h0, h0 + HOUR, h0 + 2 * HOUR]);
+    near(rows[0]?.ms, 50 * MIN);
+    near(rows[1]?.ms, 30 * MIN); // 1:00–1:20 open, 1:20–1:50 paused, 1:50–2:00
+    near(rows[2]?.ms, 30 * MIN); // 2:00–2:30
+    // Closed: no more open time, no hour-start wake.
+    await stub.testAdvanceClock(2 * HOUR);
+    await runDurableObjectAlarm(stub);
+    expect((await hours()).length).toBe(3);
   });
 
   it("QUE-20: state survives a Durable Object restart (re-get the stub)", async () => {

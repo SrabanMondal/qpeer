@@ -1,11 +1,12 @@
 import type { BusinessCategory } from "./business";
+import { crowdWaitMinutes } from "./crowd";
 import {
   istDayStart,
   istLocalTime,
   type Weekday,
   type WeeklyHours,
 } from "./hours";
-import type { AnalyticsHourRow } from "./insights";
+import type { AnalyticsHourRow, CrowdHourRow } from "./insights";
 import { refundAmount, refundSplit, splitPaise } from "./payments";
 
 /**
@@ -51,10 +52,35 @@ export interface DemoHistoryOptions {
   paymentIdPrefix: string;
   /** `payments.user_id` of every seeded payment (no real person). */
   customerUserId: string;
+  /** Businesses with a crowd camera (none: no crowd rows). */
+  crowd?: readonly DemoCrowdProfile[];
 }
 
 export interface DemoAnalyticsRow extends AnalyticsHourRow {
   queueId: string;
+  businessId: string;
+  /** Always known in the demo: the queue's opening hours in this hour. */
+  openMs: number;
+}
+
+/**
+ * A business with a crowd camera in the demo (2026-12-18). The camera is on
+ * while any of its queues is open; people present follow the queues' own
+ * waiting (so the same daily shape): waiting in QPeer × `groupSize` ÷
+ * `qpeerShare`, never fewer than the people waiting.
+ */
+export interface DemoCrowdProfile {
+  businessId: string;
+  /** People per customer (companions), 1–3. */
+  groupSize: number;
+  /** Share of the customers present who wait in QPeer (0.2–0.6). */
+  qpeerShare: number;
+  /** Minutes per customer and service points, for the crowd wait. */
+  serviceMin: number;
+  servicePoints: number;
+}
+
+export interface DemoCrowdRow extends CrowdHourRow {
   businessId: string;
 }
 
@@ -91,6 +117,40 @@ export interface DemoHistory {
   analytics: DemoAnalyticsRow[];
   payments: DemoPayment[];
   ledger: DemoLedgerRow[];
+  crowd: DemoCrowdRow[];
+}
+
+/** Crowd camera defaults per category for the demo catalogue. */
+const CROWD_BY_CATEGORY: Record<
+  BusinessCategory,
+  { groupSize: number; qpeerShare: number }
+> = {
+  clinic: { groupSize: 1.5, qpeerShare: 0.45 },
+  lab: { groupSize: 1.3, qpeerShare: 0.5 },
+  service_centre: { groupSize: 1.2, qpeerShare: 0.4 },
+  salon: { groupSize: 1.2, qpeerShare: 0.5 },
+  bank: { groupSize: 1.1, qpeerShare: 0.35 },
+  government: { groupSize: 1.3, qpeerShare: 0.3 },
+  other: { groupSize: 1.2, qpeerShare: 0.4 },
+};
+
+/**
+ * The demo camera of a catalogue business: its category's people per
+ * customer and QPeer share, its queues' average minutes per person, one
+ * service point per queue.
+ */
+export function demoCrowdProfile(
+  businessId: string,
+  category: BusinessCategory,
+  serviceMins: readonly number[],
+): DemoCrowdProfile {
+  const n = Math.max(1, serviceMins.length);
+  return {
+    businessId,
+    ...CROWD_BY_CATEGORY[category],
+    serviceMin: Math.round(serviceMins.reduce((a, b) => a + b, 0) / n),
+    servicePoints: n,
+  };
 }
 
 /** Small fast PRNG (mulberry32); `hashSeed` turns a string into its state. */
@@ -202,6 +262,22 @@ function openHours(hours: WeeklyHours, day: Weekday): number[] {
   return out;
 }
 
+const minutesOf = (hhmm: string) => {
+  const [h, m] = hhmm.split(":");
+  return Number(h) * 60 + Number(m);
+};
+
+/** Milliseconds of IST hour `hour` inside the day's opening ranges. */
+function openMsIn(hours: WeeklyHours, day: Weekday, hour: number): number {
+  let min = 0;
+  for (const r of hours[day]) {
+    const a = Math.max(hour * 60, minutesOf(r.from));
+    const b = Math.min((hour + 1) * 60, minutesOf(r.to));
+    if (b > a) min += b - a;
+  }
+  return Math.min(60, min) * MINUTE_MS;
+}
+
 const NO_SHOW_BASE: Record<BusinessCategory, number> = {
   clinic: 0.09,
   lab: 0.06,
@@ -231,6 +307,7 @@ export function generateDemoHistory(
   const start = today - totalDays * DAY_MS;
   let payCounter = 0;
   const latest = opts.now - MINUTE_MS;
+  const byBusinessHour = new Map<string, { waiting: number; openMs: number }>();
 
   for (const q of queues) {
     const rng = makeDemoRng(`${opts.seed}|${q.queueId}`);
@@ -281,24 +358,31 @@ export function generateDemoHistory(
           waits,
           Math.round(waits * (0.74 + 0.14 * rng())),
         );
-        if (joins > 0 || noShows > 0) {
-          analytics.push({
-            queueId: q.queueId,
-            businessId: q.businessId,
-            hourStart,
-            joins,
-            leaves,
-            served,
-            noShows,
-            cancels,
-            sumWaitMs,
-            waits,
-            sumIntervalMs,
-            intervals,
-            etaHits,
-            etaTotal: waits,
-          });
-        }
+        const openMs = openMsIn(q.hours, weekday, hour);
+        // Every open hour has a row (its open time), also with nobody served.
+        analytics.push({
+          queueId: q.queueId,
+          businessId: q.businessId,
+          hourStart,
+          joins,
+          leaves,
+          served,
+          noShows,
+          cancels,
+          sumWaitMs,
+          waits,
+          sumIntervalMs,
+          intervals,
+          etaHits,
+          etaTotal: waits,
+          openMs,
+        });
+        // Little's law: average people waiting in the hour = wait time ÷ 1 h.
+        const key = `${q.businessId}|${hourStart}`;
+        const bh = byBusinessHour.get(key) ?? { waiting: 0, openMs: 0 };
+        bh.waiting += sumWaitMs / HOUR_MS;
+        bh.openMs = Math.max(bh.openMs, openMs);
+        byBusinessHour.set(key, bh);
 
         // Paid tickets of this hour: ~3 % reservations, ~1 % passes.
         for (let j = 0; j < joins; j++) {
@@ -436,5 +520,65 @@ export function generateDemoHistory(
       }
     }
   }
-  return { analytics, payments, ledger };
+  return {
+    analytics,
+    payments,
+    ledger,
+    crowd: demoCrowdRows(byBusinessHour, opts.crowd ?? [], opts.seed),
+  };
+}
+
+/**
+ * The camera's hours from the queues' hours (own random stream, so the
+ * queue rows stay exactly as before cameras existed). One minute sample
+ * per open minute; people present = waiting × group size ÷ QPeer share
+ * (± 15 %), at least the people waiting.
+ */
+function demoCrowdRows(
+  byBusinessHour: ReadonlyMap<string, { waiting: number; openMs: number }>,
+  profiles: readonly DemoCrowdProfile[],
+  seed: string,
+): DemoCrowdRow[] {
+  const out: DemoCrowdRow[] = [];
+  for (const p of profiles) {
+    const rng = makeDemoRng(`${seed}|crowd|${p.businessId}`);
+    const hours = [...byBusinessHour.entries()]
+      .filter(([k]) => k.startsWith(`${p.businessId}|`))
+      .map(([k, v]) => ({ hourStart: Number(k.split("|")[1]), ...v }))
+      .sort((a, b) => a.hourStart - b.hourStart);
+    const waitOf = (count: number) =>
+      crowdWaitMinutes({
+        count,
+        groupSize: p.groupSize,
+        perPersonMin: p.serviceMin,
+        servicePoints: p.servicePoints,
+      });
+    for (const h of hours) {
+      const samples = Math.round(h.openMs / MINUTE_MS);
+      if (samples <= 0) continue;
+      const share = Math.min(1, Math.max(0.05, p.qpeerShare));
+      const present = Math.max(
+        h.waiting,
+        ((h.waiting * p.groupSize) / share) * (0.85 + 0.3 * rng()),
+      );
+      const peakCount = Math.max(
+        Math.ceil(present),
+        Math.round(present * (1.15 + 0.2 * rng())),
+      );
+      const sumCount = Math.round(present * samples);
+      out.push({
+        businessId: p.businessId,
+        hourStart: h.hourStart,
+        samples,
+        sumCount,
+        peakCount,
+        sumWaitMin: Math.round(waitOf(Math.round(present)) * samples * 10) / 10,
+        peakWaitMin: waitOf(peakCount),
+        openSamples: samples,
+        openSumCount: sumCount,
+        openSumWaiting: Math.round(h.waiting * samples),
+      });
+    }
+  }
+  return out;
 }

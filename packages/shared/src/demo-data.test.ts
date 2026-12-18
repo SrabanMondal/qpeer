@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   type DemoQueueProfile,
+  demoCrowdProfile,
   generateDemoHistory,
   makeDemoRng,
 } from "./demo-data";
@@ -144,5 +145,65 @@ describe("demo history generator (DEM-02, DEM-03)", () => {
     expect(r.totals.etaAccuracyPct).toBeLessThanOrEqual(90);
     expect(r.insights.length).toBeGreaterThan(0);
     expect(r.insights[0]?.kind).toBe("busiest");
+  });
+
+  it("gives every open hour its open time (the opening ranges)", () => {
+    for (const r of h.analytics) {
+      const { day, time } = istLocalTime(r.hourStart);
+      // Mon/Tue 20:00–20:30 is half an hour; every other open hour is whole.
+      const half = (day === "mon" || day === "tue") && time === "20:00";
+      expect(r.openMs).toBe(half ? 30 * 60_000 : HOUR);
+    }
+    const r = buildAnalytics(h.analytics, { now: NOW, rangeDays: 28 });
+    expect(r.utilisation?.busyPct).toBeGreaterThan(20);
+    expect(r.utilisation?.busyPct).toBeLessThan(100);
+  });
+});
+
+describe("demo crowd history (2026-12-18)", () => {
+  const camera = demoCrowdProfile("b-clinic", "clinic", [5]);
+  const h = generateDemoHistory([clinic], { ...opts, crowd: [camera] });
+
+  it("leaves the queue history exactly as without a camera", () => {
+    const plain = generateDemoHistory([clinic], opts);
+    expect(h.analytics).toEqual(plain.analytics);
+    expect(h.payments).toEqual(plain.payments);
+    expect(plain.crowd).toEqual([]);
+  });
+
+  it("one camera hour per open hour, at least as many people as in the queue", () => {
+    expect(h.crowd.length).toBe(h.analytics.length);
+    for (const c of h.crowd) {
+      const q = h.analytics.find((r) => r.hourStart === c.hourStart);
+      expect(q).toBeDefined();
+      expect(c.samples).toBe(Math.round((q?.openMs ?? 0) / 60_000));
+      expect(c.peakCount).toBeGreaterThanOrEqual(c.sumCount / c.samples);
+      expect(c.openSumCount).toBeGreaterThanOrEqual(c.openSumWaiting);
+      expect(c.peakWaitMin).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it("has the queue's daily shape and a believable QPeer share", () => {
+    const r = buildAnalytics(h.analytics, {
+      now: NOW,
+      rangeDays: 28,
+      crowd: h.crowd,
+    });
+    const c = r.crowd;
+    expect(c).not.toBeNull();
+    const wed = c?.strip.days.find((d) => d.weekday === "wed")?.avgPresent;
+    // Morning peak above the lunch dip, like the joins.
+    expect(wed?.[10] ?? 0).toBeGreaterThan(wed?.[14] ?? 0);
+    // Clinic: 1.5 people per customer, 45 % in QPeer → about 3 in 10.
+    expect(c?.queueSharePct).toBeGreaterThanOrEqual(20);
+    expect(c?.queueSharePct).toBeLessThanOrEqual(40);
+    expect(c?.visitorsPerDay).toBeGreaterThan(0);
+    expect(r.weeks?.every((w) => w.avgPresent !== null)).toBe(true);
+  });
+
+  it("is deterministic", () => {
+    expect(
+      generateDemoHistory([clinic], { ...opts, crowd: [camera] }).crowd,
+    ).toEqual(h.crowd);
   });
 });

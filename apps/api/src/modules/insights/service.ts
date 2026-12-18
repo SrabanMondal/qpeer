@@ -3,6 +3,7 @@ import {
   type AnalyticsQuery,
   type AnalyticsResponse,
   buildAnalytics,
+  type CrowdHourRow,
   DEMO_BUSINESS_SHARE_PCT,
   type EarningsEvent,
   type EarningsQuery,
@@ -34,12 +35,22 @@ const IST_OFFSET_MS = 5.5 * HOUR_MS;
 const SUMS = `SUM(joins) AS joins, SUM(leaves) AS leaves, SUM(served) AS served,
   SUM(no_shows) AS noShows, SUM(cancels) AS cancels, SUM(sum_wait_ms) AS sumWaitMs,
   SUM(waits) AS waits, SUM(sum_interval_ms) AS sumIntervalMs, SUM(intervals) AS intervals,
-  SUM(eta_hits) AS etaHits, SUM(eta_total) AS etaTotal`;
+  SUM(eta_hits) AS etaHits, SUM(eta_total) AS etaTotal,
+  CASE WHEN COUNT(open_ms) = COUNT(*) THEN SUM(open_ms) END AS openMs`;
+// openMs: an hour is known only when every queue's row of it is (rows from
+// before migration 0017 have NULL), so it is never read as zero.
+
+const CROWD_SQL = `SELECT hour_start AS hourStart, samples, sum_count AS sumCount,
+    peak_count AS peakCount, sum_wait_min AS sumWaitMin, peak_wait_min AS peakWaitMin,
+    open_samples AS openSamples, open_sum_count AS openSumCount,
+    open_sum_waiting AS openSumWaiting
+  FROM crowd_hourly WHERE business_id = ? AND hour_start >= ? AND hour_start <= ?`;
 
 /**
  * GET /v1/businesses/:id/analytics. One batch: the hourly sums of the range
  * and of the period before it (all queues, or one), the first analytics hour
- * ever (INS-08) and the queue list (filter + IDOR check of `queueId`).
+ * ever (INS-08), the queue list (filter + IDOR check of `queueId`) and the
+ * crowd camera's hours of the range (`crowd_hourly`, the PK range).
  */
 export async function businessAnalytics(
   d1: D1Database,
@@ -63,7 +74,7 @@ export async function businessAnalytics(
            GROUP BY hour_start`,
         )
         .bind(businessId, w.previousFrom, w.to);
-  const [rows, first, qs] = await d1.batch<unknown>([
+  const [rows, first, qs, crowd] = await d1.batch<unknown>([
     rowsStmt,
     d1
       .prepare(
@@ -75,6 +86,8 @@ export async function businessAnalytics(
         "SELECT id, name, status FROM queues WHERE business_id = ? ORDER BY created_at, id",
       )
       .bind(businessId),
+    // The camera counts the whole place, so also with a queue filter.
+    d1.prepare(CROWD_SQL).bind(businessId, w.from, w.to),
   ]);
   const queues = (qs?.results ?? []) as InsightsQueue[];
   // A queue of another business is "not found", never its data (IDOR).
@@ -85,6 +98,7 @@ export async function businessAnalytics(
   const built = buildAnalytics((rows?.results ?? []) as AnalyticsHourRow[], {
     now,
     rangeDays: q.range,
+    crowd: (crowd?.results ?? []) as CrowdHourRow[],
   });
   return {
     businessId,

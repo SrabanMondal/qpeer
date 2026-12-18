@@ -8,7 +8,9 @@
  * Jammu: approved, one open queue each with its minutes per customer, and
  * a new crowd counter each with its people per customer and service points
  * (crowd chain, 2026-12-10). Older counters of those businesses are
- * revoked, so every run hands out new tokens. Writes the API URL and the 4 tokens to the
+ * revoked, so every run hands out new tokens. Then (unless --no-history)
+ * each one's synthetic history for Insights: queue hours and crowd camera
+ * hours, replaced on every run. Writes the API URL and the 4 tokens to the
  * gitignored `tools/crowd-counter/.env.demo` for the dashboard. Tokens are
  * never printed.
  */
@@ -32,6 +34,9 @@ const { values } = parseArgs({
     "base-url": { type: "string" },
     key: { type: "string" },
     out: { type: "string" },
+    weeks: { type: "string", default: "6" },
+    seed: { type: "string", default: "qpeer-demo" },
+    "no-history": { type: "boolean", default: false },
     budget: { type: "string", default: "20" },
     help: { type: "boolean", default: false },
   },
@@ -39,7 +44,7 @@ const { values } = parseArgs({
 
 if (values.help) {
   console.log(
-    "node scripts/demo/crowd-seed.ts --env demo | --local [--key secrets/demo-key.json] [--out tools/crowd-counter/.env.demo]",
+    "node scripts/demo/crowd-seed.ts --env demo | --local [--key secrets/demo-key.json] [--out tools/crowd-counter/.env.demo] [--weeks 6] [--seed qpeer-demo] [--no-history]",
   );
   process.exit(0);
 }
@@ -55,6 +60,13 @@ interface CrowdSeedAnswer {
   servicePoints: number;
   envKey: string;
   token: string;
+}
+
+/** Answer of POST /v1/demo/seed/history. */
+interface HistoryAnswer {
+  analyticsRows: number;
+  crowdRows: number;
+  payments: number;
 }
 
 const DEFAULT_OUT = path.join(REPO_ROOT, "tools", "crowd-counter", ".env.demo");
@@ -95,6 +107,21 @@ async function main() {
     lines.push(`${s.envKey}=${s.token}`);
     log(
       `${i}/${size} ${s.businessName}: ${s.serviceMinutes} min a customer, ${s.groupSize} per customer, ${s.servicePoints} service point(s) → ${s.envKey}`,
+    );
+    if (values["no-history"]) continue;
+    // Insights history: queue hours and crowd camera hours (2026-12-18).
+    const h = must(
+      await api.req<HistoryAnswer>(
+        "POST",
+        "/v1/demo/seed/history",
+        "/demo/seed/history",
+        owner,
+        { crowdIndex: i, weeks: Number(values.weeks), seed: values.seed },
+      ),
+      `history of crowd business ${i}`,
+    );
+    log(
+      `   history: ${h.analyticsRows} queue hours, ${h.crowdRows} camera hours, ${h.payments} payments`,
     );
   }
   const out = values.out ? path.resolve(values.out) : DEFAULT_OUT;

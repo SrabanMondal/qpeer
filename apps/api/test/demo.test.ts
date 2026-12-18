@@ -364,6 +364,14 @@ describe("Demo seed, history and reset (DEM-01…05)", () => {
     );
     expect(a.hasData).toBe(true);
     expect(a.insights.length).toBeGreaterThan(0);
+    // 2026-12-18: week by week, counter usage and the crowd camera.
+    expect(hist.crowdRows).toBeGreaterThan(200);
+    expect(a.weeks).toHaveLength(4);
+    expect(a.weeks?.every((w) => w.served > 0 && w.avgPresent !== null)).toBe(
+      true,
+    );
+    expect(a.utilisation?.busyPct).toBeGreaterThan(0);
+    expect(a.crowd?.queueSharePct).toBeGreaterThan(0);
     const e = await json(
       await call(
         "demo",
@@ -542,6 +550,65 @@ describe("Crowd counter demo seed", () => {
     expect((await post(first[0]?.token ?? "", 1)).status).toBe(401);
     expect((await post(again.token, 1)).status).toBe(200);
 
+    // 2026-12-18: their Insights history (queue hours + camera hours).
+    await json(
+      await call("demo", "POST", "/v1/demo/seed/history", owner, {
+        businessIndex: 1,
+        crowdIndex: 1,
+      }),
+      400,
+      { parse: (v) => v },
+    );
+    let rowsWritten = 0;
+    for (const [i, s] of first.entries()) {
+      const h = await json(
+        await call("demo", "POST", "/v1/demo/seed/history", owner, {
+          crowdIndex: i + 1,
+        }),
+        200,
+        DemoHistoryResponse,
+      );
+      expect(h.businessId).toBe(s.businessId);
+      // 06–23 every day for 6 weeks: one queue hour and one camera hour each.
+      expect(h.crowdRows).toBe(h.analyticsRows);
+      expect(h.crowdRows).toBeGreaterThan(40 * 17);
+      rowsWritten += h.analyticsRows + h.crowdRows + h.payments + h.ledgerRows;
+      const a = await json(
+        await call(
+          "demo",
+          "GET",
+          `/v1/businesses/${s.businessId}/analytics?range=28`,
+          owner,
+        ),
+        200,
+        AnalyticsResponse,
+      );
+      const c = a.crowd;
+      // Busy hours reach about the counts of the dashboard's clip.
+      const clip = [
+        [8, 13],
+        [2, 3],
+        [20, 29],
+        [7, 10],
+      ][i] ?? [0, 0];
+      const busiest = Math.max(
+        ...(c?.strip.days.flatMap((d) =>
+          d.avgPresent.filter((v): v is number => v !== null),
+        ) ?? [0]),
+      );
+      expect(busiest, s.businessName).toBeGreaterThanOrEqual(
+        (clip[0] ?? 0) * 0.6,
+      );
+      expect(busiest, s.businessName).toBeLessThanOrEqual((clip[1] ?? 0) * 1.6);
+      expect(c?.queueSharePct, s.businessName).toBeGreaterThan(0);
+      expect(c?.queueSharePct, s.businessName).toBeLessThan(80);
+      expect(c?.visitorsPerDay, s.businessName).toBeGreaterThan(0);
+      expect(a.utilisation?.busyPct, s.businessName).toBeGreaterThan(20);
+      expect(a.utilisation?.busyPct, s.businessName).toBeLessThan(80);
+    }
+    // The 4 together stay far under the free plan's 100k rows a day.
+    expect(rowsWritten).toBeLessThan(10_000);
+
     let r: DemoResetResponse | null = null;
     for (let i = 0; i < 10; i++) {
       const res = await call("demo", "POST", "/v1/demo/reset", owner);
@@ -551,6 +618,7 @@ describe("Crowd counter demo seed", () => {
     expect(r?.done).toBe(true);
     expect(r?.deleted.crowd_counters).toBe(5);
     expect(r?.deleted.crowd_readings).toBe(4);
+    expect(r?.deleted.crowd_hourly).toBeGreaterThan(4 * 40 * 17);
   });
 });
 

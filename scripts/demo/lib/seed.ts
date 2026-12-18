@@ -27,6 +27,7 @@ interface HistoryAnswer {
   analyticsRows: number;
   payments: number;
   ledgerRows: number;
+  crowdRows: number;
 }
 
 export interface SeedOptions {
@@ -51,6 +52,7 @@ export async function seedAll(
   let size = 1;
   let queues = 0;
   let rows = 0;
+  let crowdRows = 0;
   let payments = 0;
   for (let i = 1; i <= size; i++) {
     const s = must(
@@ -82,13 +84,14 @@ export async function seedAll(
       `history of business ${i}`,
     );
     rows += h.analyticsRows;
+    crowdRows += h.crowdRows;
     payments += h.payments;
     log(
-      `${i}/${size} ${s.businessName}: ${s.queues.length} queues, ${h.analyticsRows} hours, ${h.payments} payments`,
+      `${i}/${size} ${s.businessName}: ${s.queues.length} queues, ${h.analyticsRows} hours, ${h.crowdRows} camera hours, ${h.payments} payments`,
     );
   }
   log(
-    `seeded ${size} businesses, ${queues} queues, ${rows} analytics rows, ${payments} payments`,
+    `seeded ${size} businesses, ${queues} queues, ${rows} analytics rows, ${crowdRows} crowd rows, ${payments} payments`,
   );
   return { businesses: size, queues };
 }

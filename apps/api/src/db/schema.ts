@@ -322,6 +322,11 @@ export const analyticsHourly = sqliteTable(
     /** Bluetooth gate (migration 0015): accepted arrived / left events. */
     bleArrived: integer("ble_arrived").notNull().default(0),
     bleLeft: integer("ble_left").notNull().default(0),
+    /**
+     * Counter usage (migration 0017): ms the queue was open and not paused
+     * in this hour. NULL = unknown (rows from before), never zero.
+     */
+    openMs: integer("open_ms"),
     createdAt: ms("created_at").notNull(),
     updatedAt: ms("updated_at").notNull(),
   },
@@ -637,6 +642,33 @@ export const crowdReadings = sqliteTable("crowd_readings", {
   counterId: text("counter_id").notNull(),
   updatedAt: ms("updated_at").notNull(),
 });
+
+/**
+ * Crowd history (migration 0017): one row per business and IST hour, from
+ * the counter's posts. A post adds a minute sample at most once a minute
+ * (`CROWD_SAMPLE_MS`; `last_sample_at`), and raises the peaks at once.
+ * Counts only: no images, no per-person data. `open_*` cover the samples
+ * taken while a queue of the business was open, with the people waiting
+ * in QPeer then (from `queue_snapshots`).
+ */
+export const crowdHourly = sqliteTable(
+  "crowd_hourly",
+  {
+    businessId: text("business_id").notNull(),
+    /** Start of the IST hour, epoch ms. */
+    hourStart: integer("hour_start").notNull(),
+    samples: integer("samples").notNull().default(0),
+    sumCount: integer("sum_count").notNull().default(0),
+    peakCount: integer("peak_count").notNull().default(0),
+    sumWaitMin: real("sum_wait_min").notNull().default(0),
+    peakWaitMin: real("peak_wait_min").notNull().default(0),
+    openSamples: integer("open_samples").notNull().default(0),
+    openSumCount: integer("open_sum_count").notNull().default(0),
+    openSumWaiting: integer("open_sum_waiting").notNull().default(0),
+    lastSampleAt: integer("last_sample_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.businessId, t.hourStart] })],
+);
 
 /**
  * NFR-11 fixed-window counters, one row per limit key (`join:u:<user>:<queue>`,

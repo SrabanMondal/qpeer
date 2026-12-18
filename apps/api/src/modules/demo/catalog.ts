@@ -99,6 +99,13 @@ export interface CrowdDemoSpec {
   groupSize: number;
   /** The counter's service points (counters serving the room). */
   servicePoints: number;
+  /**
+   * Demo history (2026-12-18): average joins per open hour, and the share
+   * of customers present who wait in QPeer. Chosen so the history's busy
+   * hours reach about the counts the dashboard's clip shows (see above).
+   */
+  baseJoinsPerHour: number;
+  qpeerShare: number;
 }
 
 export const CROWD_DEMO_CATALOG: readonly CrowdDemoSpec[] = [
@@ -113,6 +120,8 @@ export const CROWD_DEMO_CATALOG: readonly CrowdDemoSpec[] = [
     serviceMin: 4,
     groupSize: 1.5,
     servicePoints: 1,
+    baseJoinsPerHour: 6,
+    qpeerShare: 0.6,
   },
   {
     name: "Demo · Corner Store Counter",
@@ -125,6 +134,8 @@ export const CROWD_DEMO_CATALOG: readonly CrowdDemoSpec[] = [
     serviceMin: 4,
     groupSize: 1,
     servicePoints: 1,
+    baseJoinsPerHour: 5,
+    qpeerShare: 0.6,
   },
   {
     name: "Demo · Passport Office Line",
@@ -137,6 +148,8 @@ export const CROWD_DEMO_CATALOG: readonly CrowdDemoSpec[] = [
     serviceMin: 3,
     groupSize: 1.2,
     servicePoints: 2,
+    baseJoinsPerHour: 14,
+    qpeerShare: 0.3,
   },
   {
     name: "Demo · Bus Stand Waiting Hall",
@@ -149,6 +162,8 @@ export const CROWD_DEMO_CATALOG: readonly CrowdDemoSpec[] = [
     serviceMin: 2,
     groupSize: 2,
     servicePoints: 1,
+    baseJoinsPerHour: 12,
+    qpeerShare: 0.6,
   },
 ];
 

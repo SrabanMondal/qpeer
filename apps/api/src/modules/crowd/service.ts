@@ -1,6 +1,7 @@
 import {
   businessShownWait,
   CROWD_HEARTBEAT_MS,
+  CROWD_SAMPLE_MS,
   CROWD_TOKEN_PREFIX,
   type CreateCrowdCounterBody,
   type CreateCrowdCounterResponse,
@@ -20,6 +21,7 @@ import { crowdReadings } from "../../db/schema";
 import { notFound } from "../../lib/errors";
 import { sha256Hex } from "../../lib/hmac";
 import { newId } from "../../lib/ids";
+import { istHourStart } from "../../queue/scheduler";
 
 /*
  * Crowd counter (demo, 2026-12-09; architecture doc §12 "Crowd counter").
@@ -318,11 +320,70 @@ export function perPersonMinutes(queues: readonly CounterQueue[]): number {
   return rates.reduce((a, b) => a + b, 0) / rates.length;
 }
 
+/** `last_sample_at` at least a sample interval old: this post is a sample. */
+const SAMPLE_DUE =
+  "crowd_hourly.last_sample_at <= excluded.last_sample_at - ?9";
+
+/**
+ * Crowd history (migration 0017): the post's IST hour in `crowd_hourly`.
+ * The first post of an hour, and then one post a minute at most
+ * (`CROWD_SAMPLE_MS`), adds a sample: the count, the crowd wait, and while
+ * a queue is open the people waiting in QPeer (the queues' snapshots, read
+ * with the counter). A post above the hour's peak count or peak wait only
+ * raises the peak. Any other post writes nothing (a counter posts every
+ * ~2 s, so about 60 row writes an hour instead of ~1,800).
+ */
+export function crowdHourlyUpsert(
+  d1: D1Database,
+  counter: LiveCounter,
+  count: number,
+  crowdWaitMin: number,
+  now: number,
+): D1PreparedStatement {
+  const open = counter.queues.filter((q) => q.isOpen);
+  const waiting = open.reduce((s, q) => s + Math.max(0, q.waiting), 0);
+  const anyOpen = open.length > 0;
+  const add = (col: string) =>
+    `${col} = ${col} + CASE WHEN ${SAMPLE_DUE} THEN excluded.${col} ELSE 0 END`;
+  return d1
+    .prepare(
+      `INSERT INTO crowd_hourly (business_id, hour_start, samples, sum_count, peak_count,
+         sum_wait_min, peak_wait_min, open_samples, open_sum_count, open_sum_waiting, last_sample_at)
+       VALUES (?1, ?2, 1, ?3, ?3, ?4, ?4, ?5, ?6, ?7, ?8)
+       ON CONFLICT (business_id, hour_start) DO UPDATE SET
+         ${add("samples")},
+         ${add("sum_count")},
+         peak_count = MAX(crowd_hourly.peak_count, excluded.peak_count),
+         ${add("sum_wait_min")},
+         peak_wait_min = MAX(crowd_hourly.peak_wait_min, excluded.peak_wait_min),
+         ${add("open_samples")},
+         ${add("open_sum_count")},
+         ${add("open_sum_waiting")},
+         last_sample_at = CASE WHEN ${SAMPLE_DUE}
+           THEN excluded.last_sample_at ELSE crowd_hourly.last_sample_at END
+       WHERE ${SAMPLE_DUE}
+          OR excluded.peak_count > crowd_hourly.peak_count
+          OR excluded.peak_wait_min > crowd_hourly.peak_wait_min`,
+    )
+    .bind(
+      counter.businessId,
+      istHourStart(now),
+      count,
+      crowdWaitMin,
+      anyOpen ? 1 : 0,
+      anyOpen ? count : 0,
+      anyOpen ? waiting : 0,
+      now,
+      CROWD_SAMPLE_MS,
+    );
+}
+
 /**
  * Stores a count as the business's reading with its crowd wait: one
  * statement that writes only when the count, the crowd wait or the counter
- * changed, or when the stored row is at least 2 min old (heartbeat).
- * `stored` says whether it wrote. The answer also carries the shown wait
+ * changed, or when the stored row is at least 2 min old (heartbeat), and
+ * the hour's crowd history (`crowdHourlyUpsert`), in one batch.
+ * `stored` says whether the reading was written. The answer also carries the shown wait
  * and level the app shows for the place right now (its queues' snapshots
  * as the map reads them), so the counter's screen agrees with the phone.
  */
@@ -338,29 +399,31 @@ export async function postReading(
     perPersonMin: perPersonMinutes(counter.queues),
     servicePoints: counter.servicePoints,
   });
-  const r = await d1
-    .prepare(
-      `INSERT INTO crowd_readings (business_id, count, crowd_wait_min, counter_id, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5)
-       ON CONFLICT (business_id) DO UPDATE SET
-         count = excluded.count,
-         crowd_wait_min = excluded.crowd_wait_min,
-         counter_id = excluded.counter_id,
-         updated_at = excluded.updated_at
-       WHERE crowd_readings.count != excluded.count
-          OR crowd_readings.crowd_wait_min != excluded.crowd_wait_min
-          OR crowd_readings.counter_id != excluded.counter_id
-          OR crowd_readings.updated_at <= excluded.updated_at - ?6`,
-    )
-    .bind(
-      counter.businessId,
-      count,
-      crowdWaitMin,
-      counter.id,
-      now,
-      CROWD_HEARTBEAT_MS,
-    )
-    .run();
+  const [r] = await d1.batch([
+    d1
+      .prepare(
+        `INSERT INTO crowd_readings (business_id, count, crowd_wait_min, counter_id, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (business_id) DO UPDATE SET
+           count = excluded.count,
+           crowd_wait_min = excluded.crowd_wait_min,
+           counter_id = excluded.counter_id,
+           updated_at = excluded.updated_at
+         WHERE crowd_readings.count != excluded.count
+            OR crowd_readings.crowd_wait_min != excluded.crowd_wait_min
+            OR crowd_readings.counter_id != excluded.counter_id
+            OR crowd_readings.updated_at <= excluded.updated_at - ?6`,
+      )
+      .bind(
+        counter.businessId,
+        count,
+        crowdWaitMin,
+        counter.id,
+        now,
+        CROWD_HEARTBEAT_MS,
+      ),
+    crowdHourlyUpsert(d1, counter, count, crowdWaitMin, now),
+  ]);
   const shown = businessShownWait(
     {
       queues: counter.queues,
@@ -373,7 +436,7 @@ export async function postReading(
     count,
     crowdWaitMin,
     ...shown,
-    stored: (r.meta.changes ?? 0) > 0,
+    stored: (r?.meta.changes ?? 0) > 0,
   };
 }
 

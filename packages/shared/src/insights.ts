@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { STATS_MIN_SAMPLES } from "./business";
+import { CROWD_SAMPLE_MS } from "./crowd";
 import {
   istDayStart,
   istLocalTime,
@@ -80,6 +81,35 @@ export interface AnalyticsSums {
 export interface AnalyticsHourRow extends AnalyticsSums {
   /** Start of the IST hour, epoch ms. */
   hourStart: number;
+  /**
+   * Time the queues were open and not paused in this hour, summed over the
+   * queues (migration 0017). Null or absent: unknown (rows written before
+   * it existed), never read as zero.
+   */
+  openMs?: number | null;
+}
+
+/**
+ * One `crowd_hourly` row (migration 0017): the business's crowd camera in one
+ * IST hour, sampled at most once a minute (`CROWD_SAMPLE_MS`). Counts only.
+ */
+export interface CrowdHourRow {
+  hourStart: number;
+  /** Minute samples taken. */
+  samples: number;
+  /** Sum of the people counted at those samples (÷ samples = average present). */
+  sumCount: number;
+  /** Most people counted in any post of the hour (not only the samples). */
+  peakCount: number;
+  /** Sum of the crowd wait (minutes) at the samples. */
+  sumWaitMin: number;
+  peakWaitMin: number;
+  /** Samples taken while at least one of the business's queues was open. */
+  openSamples: number;
+  /** People counted at those samples. */
+  openSumCount: number;
+  /** People waiting in QPeer (all open queues) at those samples. */
+  openSumWaiting: number;
 }
 
 export function emptySums(): AnalyticsSums {
@@ -221,6 +251,99 @@ export const Insight = z.object({
 });
 export type Insight = z.infer<typeof Insight>;
 
+/**
+ * Crowd heat strip: average people present per weekday × IST hour, over the
+ * minutes the camera was on (null: no camera data in that hour).
+ */
+export const CrowdStrip = z.object({
+  days: z.array(
+    z.object({
+      weekday: WeekdaySchema,
+      /** 24 values, index = IST hour; one decimal. */
+      avgPresent: z.array(z.number().nullable()).length(24),
+    }),
+  ),
+  max: z.number(),
+  fromHour: int().nullable(),
+  toHour: int().nullable(),
+});
+export type CrowdStrip = z.infer<typeof CrowdStrip>;
+
+/**
+ * The crowd camera in the range (migration 0017). The camera counts people
+ * present at a moment, never unique visitors: every number here is "people
+ * present" except `visitorsPerDay`, an estimate.
+ */
+export const CrowdInsights = z.object({
+  /** Average people present while the camera was on (one decimal). */
+  avgPresent: z.number(),
+  peakPresent: int(),
+  /** Start of the IST hour of the peak. */
+  peakAt: int(),
+  /** Average crowd wait in minutes (one decimal) while the camera was on. */
+  avgWaitMin: z.number(),
+  peakWaitMin: z.number(),
+  /** Hours of camera data (minute samples ÷ 60, one decimal). */
+  cameraHours: z.number(),
+  strip: CrowdStrip,
+  /**
+   * People waiting in QPeer ÷ people present, at the same minute samples,
+   * only while a queue was open; null below 30 such samples.
+   */
+  queueSharePct: int().nullable(),
+  /**
+   * Estimate: person-minutes counted ÷ the average stay (average wait + time
+   * per person), per day with camera data. Null when the stay is unknown.
+   */
+  visitorsPerDay: int().nullable(),
+  /** At most one "What stands out" sentence from the camera. */
+  insight: z
+    .object({ tone: z.enum(["good", "bad", "neutral"]), text: z.string() })
+    .nullable(),
+});
+export type CrowdInsights = z.infer<typeof CrowdInsights>;
+
+/** One 7-day block of the range, oldest first (the earnings "By week" blocks). */
+export const AnalyticsWeek = z.object({
+  weekStart: int(),
+  /** IST date of the first day, `YYYY-MM-DD`. */
+  date: z.string(),
+  served: int(),
+  avgWaitMs: int().nullable(),
+  /** Average people present (crowd camera), null without camera data. */
+  avgPresent: z.number().nullable(),
+});
+export type AnalyticsWeek = z.infer<typeof AnalyticsWeek>;
+
+/** A weekday × hour that was open but served nobody, `idle` of `open` times. */
+export const IdleSlot = z.object({
+  weekday: WeekdaySchema,
+  hour: int(),
+  idle: int(),
+  open: int(),
+});
+export type IdleSlot = z.infer<typeof IdleSlot>;
+
+/**
+ * Counter usage (service utilisation). Only hours whose open time is known
+ * (written since migration 0017) count.
+ */
+export const Utilisation = z.object({
+  /**
+   * served × time per person ÷ open time, capped at 100; null below one
+   * open hour or without a time per person.
+   */
+  busyPct: int().nullable(),
+  /** Known open (not paused) time, summed over queues. */
+  openMs: int(),
+  /** Hours open at least 30 min, and those of them that served nobody. */
+  openHours: int(),
+  idleHours: int(),
+  /** The weekday × hours most often open with nobody served (up to 3). */
+  quietest: z.array(IdleSlot).max(3),
+});
+export type Utilisation = z.infer<typeof Utilisation>;
+
 export const InsightsQueue = z.object({
   id: z.string(),
   name: z.string(),
@@ -252,6 +375,13 @@ export const AnalyticsResponse = z.object({
   peak: PeakHours,
   /** INS-06: 0–3 insights; none when the data is too thin to say anything. */
   insights: z.array(Insight).max(3),
+  // Added 2026-12-18; optional so app 1.0.0 and saved answers still parse.
+  /** 7-day blocks of the range, oldest first. */
+  weeks: z.array(AnalyticsWeek).optional(),
+  /** Null when no hour of the range has a known open time. */
+  utilisation: Utilisation.nullable().optional(),
+  /** The business's crowd camera; null without camera data in the range. */
+  crowd: CrowdInsights.nullable().optional(),
 });
 export type AnalyticsResponse = z.infer<typeof AnalyticsResponse>;
 
@@ -434,17 +564,250 @@ function volumeInsight(
   };
 }
 
+// ---------- counter usage and crowd math (2026-12-18) ----------
+
+/** An hour counts as open when its queues were open at least this long. */
+export const OPEN_HOUR_MIN_MS = 30 * 60_000;
+/** Busy share needs at least this much known open time. */
+export const BUSY_MIN_OPEN_MS = HOUR_MS;
+/** "About N in 10 use QPeer" needs this many samples with a queue open. */
+export const CROWD_SHARE_MIN_SAMPLES = 30;
+/** The visitors estimate needs this many camera samples (3 hours). */
+export const VISITORS_MIN_SAMPLES = 180;
+/** The crowd sentence needs this many camera samples (10 hours). */
+export const CROWD_INSIGHT_MIN_SAMPLES = 600;
+
+/**
+ * Busy share of the counter, whole percent: served × time per person ÷ open
+ * time, capped at 100. "Time per person" is the queue's average gap between
+ * calls while people were waiting (`avgServiceMs`), so with 2 counters it is
+ * about half a service and the share is per counter. Null below one open
+ * hour or without a time per person.
+ */
+export function busyShare(
+  served: number,
+  avgServiceMs: number | null,
+  openMs: number,
+): number | null {
+  if (avgServiceMs === null || openMs < BUSY_MIN_OPEN_MS) return null;
+  return Math.min(100, Math.round((served * avgServiceMs * 100) / openMs));
+}
+
+/**
+ * Share of the people present who were waiting in QPeer, whole percent, at
+ * the same minute samples (only samples with a queue open). Null below
+ * `CROWD_SHARE_MIN_SAMPLES` samples or when nobody was counted; capped at 100
+ * (the camera may miss people the queue has).
+ */
+export function crowdQueueShare(
+  openSumWaiting: number,
+  openSumCount: number,
+  openSamples: number,
+): number | null {
+  if (openSamples < CROWD_SHARE_MIN_SAMPLES || openSumCount <= 0) return null;
+  return Math.min(100, Math.round((openSumWaiting * 100) / openSumCount));
+}
+
+/**
+ * Estimated different people a day (Little's law): the person-minutes the
+ * camera counted ÷ how long one person stays (average wait + time per
+ * person), per day with camera data. Null when the stay is unknown, there
+ * are under `VISITORS_MIN_SAMPLES` samples, or no day had data.
+ */
+export function visitorsPerDay(
+  sumCount: number,
+  samples: number,
+  stayMs: number | null,
+  days: number,
+): number | null {
+  if (stayMs === null || stayMs <= 0 || days <= 0) return null;
+  if (samples < VISITORS_MIN_SAMPLES) return null;
+  return Math.round((sumCount * CROWD_SAMPLE_MS) / stayMs / days);
+}
+
+/** "about 4 in 10" from a whole percent (at least "1 in 10" above 0). */
+export function inTenText(pct: number): string {
+  const n = pct > 0 ? Math.max(1, Math.round(pct / 10)) : 0;
+  return `about ${n} in 10`;
+}
+
+function crowdInsight(
+  strip: CrowdStrip,
+  occurrences: Record<Weekday, number>,
+  samples: number,
+): CrowdInsights["insight"] {
+  if (samples < CROWD_INSIGHT_MIN_SAMPLES) return null;
+  let best: { weekday: Weekday; hour: number; value: number } | null = null;
+  let sum = 0;
+  let cells = 0;
+  for (const d of strip.days) {
+    for (let h = 0; h < 24; h++) {
+      const v = d.avgPresent[h];
+      if (v === null || v === undefined) continue;
+      sum += v;
+      cells++;
+      const next = d.avgPresent[h + 1];
+      if (h === 23 || next === null || next === undefined) continue;
+      const pair = (v + next) / 2;
+      if (!best || pair > best.value) {
+        best = { weekday: d.weekday, hour: h, value: pair };
+      }
+    }
+  }
+  if (!best || cells === 0) return null;
+  if (best.value < BUSIEST_FACTOR * (sum / cells)) return null;
+  const range = hourRangeLabel(best.hour, best.hour + 2);
+  const name = WEEKDAY_NAMES[best.weekday];
+  const people = Math.round(best.value);
+  const text =
+    occurrences[best.weekday] >= 2
+      ? `${name}s ${range} are your most crowded hours, about ${people} people here`
+      : `${name} ${range} was your most crowded time, about ${people} people here`;
+  return { tone: "neutral", text };
+}
+
+interface CrowdSums {
+  samples: number;
+  sumCount: number;
+  sumWaitMin: number;
+  openSamples: number;
+  openSumCount: number;
+  openSumWaiting: number;
+}
+
+const emptyCrowd = (): CrowdSums => ({
+  samples: 0,
+  sumCount: 0,
+  sumWaitMin: 0,
+  openSamples: 0,
+  openSumCount: 0,
+  openSumWaiting: 0,
+});
+
+function buildCrowd(
+  rows: readonly CrowdHourRow[],
+  w: { from: number; to: number },
+  rangeDays: number,
+  dayWeekday: readonly Weekday[],
+  occurrences: Record<Weekday, number>,
+  stayMs: number | null,
+): { crowd: CrowdInsights | null; weekPresent: (number | null)[] } {
+  const total = emptyCrowd();
+  const weeks = Array.from({ length: Math.ceil(rangeDays / 7) }, emptyCrowd);
+  const cellCount = Object.fromEntries(
+    WEEKDAYS.map((d) => [d, new Array<number>(24).fill(0)]),
+  ) as Record<Weekday, number[]>;
+  const cellSamples = Object.fromEntries(
+    WEEKDAYS.map((d) => [d, new Array<number>(24).fill(0)]),
+  ) as Record<Weekday, number[]>;
+  const daysWithData = new Set<number>();
+  let peakPresent = 0;
+  let peakAt: number | null = null;
+  let peakWaitMin = 0;
+
+  for (const r of rows) {
+    if (r.hourStart < w.from || r.hourStart > w.to) continue;
+    if (r.samples <= 0 && r.peakCount <= 0) continue;
+    const i = Math.floor((r.hourStart - w.from) / DAY_MS);
+    const wd = dayWeekday[i];
+    if (!wd) continue;
+    total.samples += r.samples;
+    total.sumCount += r.sumCount;
+    total.sumWaitMin += r.sumWaitMin;
+    total.openSamples += r.openSamples;
+    total.openSumCount += r.openSumCount;
+    total.openSumWaiting += r.openSumWaiting;
+    const week = weeks[Math.floor(i / 7)];
+    if (week) {
+      week.samples += r.samples;
+      week.sumCount += r.sumCount;
+    }
+    if (r.samples > 0) daysWithData.add(i);
+    const hour = Math.floor((r.hourStart - (w.from + i * DAY_MS)) / HOUR_MS);
+    cellCount[wd][hour] = (cellCount[wd][hour] ?? 0) + r.sumCount;
+    cellSamples[wd][hour] = (cellSamples[wd][hour] ?? 0) + r.samples;
+    // Ties keep the earlier hour.
+    if (peakAt === null || r.peakCount > peakPresent) {
+      peakPresent = r.peakCount;
+      peakAt = r.hourStart;
+    }
+    peakWaitMin = Math.max(peakWaitMin, r.peakWaitMin);
+  }
+  const weekPresent = weeks.map((s) =>
+    s.samples > 0 ? round1(s.sumCount / s.samples) : null,
+  );
+  if (total.samples <= 0 || peakAt === null) {
+    return { crowd: null, weekPresent };
+  }
+
+  let max = 0;
+  let fromHour: number | null = null;
+  let toHour: number | null = null;
+  const days = WEEKDAYS.map((weekday) => {
+    const avgPresent = cellSamples[weekday].map((n, h) =>
+      n > 0 ? round1((cellCount[weekday][h] ?? 0) / n) : null,
+    );
+    avgPresent.forEach((v, h) => {
+      if (v === null) return;
+      max = Math.max(max, v);
+      fromHour = fromHour === null ? h : Math.min(fromHour, h);
+      toHour = toHour === null ? h + 1 : Math.max(toHour, h + 1);
+    });
+    return { weekday, avgPresent };
+  });
+  const strip: CrowdStrip = { days, max, fromHour, toHour };
+
+  return {
+    weekPresent,
+    crowd: {
+      avgPresent: round1(total.sumCount / total.samples),
+      peakPresent,
+      peakAt,
+      avgWaitMin: round1(total.sumWaitMin / total.samples),
+      peakWaitMin: round1(peakWaitMin),
+      cameraHours: round1(total.samples / (HOUR_MS / CROWD_SAMPLE_MS)),
+      strip,
+      queueSharePct: crowdQueueShare(
+        total.openSumWaiting,
+        total.openSumCount,
+        total.openSamples,
+      ),
+      visitorsPerDay: visitorsPerDay(
+        total.sumCount,
+        total.samples,
+        stayMs,
+        daysWithData.size,
+      ),
+      insight: crowdInsight(strip, occurrences, total.samples),
+    },
+  };
+}
+
 /**
  * Builds the analytics answer from the hourly rows of the range and of the
- * period before it (rows outside both are ignored). Deterministic: the same
- * rows and `now` always give the same answer.
+ * period before it (rows outside both are ignored), and the crowd camera's
+ * hourly rows of the range. Deterministic: the same rows and `now` always
+ * give the same answer.
  */
 export function buildAnalytics(
   rows: readonly AnalyticsHourRow[],
-  opts: { now: number; rangeDays: InsightsRangeDays },
+  opts: {
+    now: number;
+    rangeDays: InsightsRangeDays;
+    crowd?: readonly CrowdHourRow[];
+  },
 ): Pick<
   AnalyticsResponse,
-  "from" | "to" | "totals" | "previous" | "days" | "peak" | "insights"
+  | "from"
+  | "to"
+  | "totals"
+  | "previous"
+  | "days"
+  | "peak"
+  | "insights"
+  | "weeks"
+  | "utilisation"
+  | "crowd"
 > {
   const { now, rangeDays } = opts;
   const w = insightsWindow(now, rangeDays);
@@ -464,6 +827,12 @@ export function buildAnalytics(
   const grid = Object.fromEntries(
     WEEKDAYS.map((d) => [d, new Array<number>(24).fill(0)]),
   ) as Record<Weekday, number[]>;
+  // Counter usage: only hours whose open time is known.
+  let openMs = 0;
+  let servedOpenKnown = 0;
+  let openHours = 0;
+  let idleHours = 0;
+  const idleCells = new Map<string, IdleSlot>();
 
   for (const r of rows) {
     if (r.hourStart >= w.from && r.hourStart <= w.to) {
@@ -476,6 +845,26 @@ export function buildAnalytics(
       const hour = Math.floor((r.hourStart - (w.from + i * DAY_MS)) / HOUR_MS);
       const cells = grid[wd];
       cells[hour] = (cells[hour] ?? 0) + r.joins;
+      if (typeof r.openMs === "number") {
+        openMs += r.openMs;
+        servedOpenKnown += r.served;
+        if (r.openMs >= OPEN_HOUR_MIN_MS) {
+          openHours++;
+          const key = `${wd}|${hour}`;
+          const slot = idleCells.get(key) ?? {
+            weekday: wd,
+            hour,
+            idle: 0,
+            open: 0,
+          };
+          slot.open++;
+          if (r.served === 0) {
+            idleHours++;
+            slot.idle++;
+          }
+          idleCells.set(key, slot);
+        }
+      }
     } else if (r.hourStart >= w.previousFrom && r.hourStart <= w.previousTo) {
       addSums(prev, r);
     }
@@ -522,14 +911,66 @@ export function buildAnalytics(
     .filter((x): x is Insight => x !== null)
     .slice(0, 3);
 
+  const totals = totalsOf(cur);
+  const stayMs =
+    totals.avgWaitMs !== null && totals.avgServiceMs !== null
+      ? totals.avgWaitMs + totals.avgServiceMs
+      : null;
+  const { crowd, weekPresent } = buildCrowd(
+    opts.crowd ?? [],
+    w,
+    rangeDays,
+    dayWeekday,
+    occurrences,
+    stayMs,
+  );
+
+  const weeks: AnalyticsWeek[] = [];
+  for (let i = 0; i < rangeDays; i += 7) {
+    const s = emptySums();
+    for (const d of daySums.slice(i, i + 7)) addSums(s, d);
+    const weekStart = w.from + i * DAY_MS;
+    weeks.push({
+      weekStart,
+      date: istDate(weekStart),
+      served: s.served,
+      avgWaitMs: avgOrNull(s.sumWaitMs, s.waits),
+      avgPresent: weekPresent[i / 7] ?? null,
+    });
+  }
+
+  const utilisation: Utilisation | null =
+    openMs > 0
+      ? {
+          busyPct: busyShare(servedOpenKnown, totals.avgServiceMs, openMs),
+          openMs,
+          openHours,
+          idleHours,
+          // Most often idle first, then the larger share, then calendar order.
+          quietest: [...idleCells.values()]
+            .filter((c) => c.idle > 0)
+            .sort(
+              (a, b) =>
+                b.idle - a.idle ||
+                b.idle / b.open - a.idle / a.open ||
+                WEEKDAYS.indexOf(a.weekday) - WEEKDAYS.indexOf(b.weekday) ||
+                a.hour - b.hour,
+            )
+            .slice(0, 3),
+        }
+      : null;
+
   return {
     from: w.from,
     to: w.to,
-    totals: totalsOf(cur),
+    totals,
     previous: totalsOf(prev),
     days,
     peak,
     insights,
+    weeks,
+    utilisation,
+    crowd,
   };
 }
 
