@@ -12,7 +12,7 @@
   whose it is. For someone already present, the old id going quiet is then not a leave;
   for anyone else it does nothing.
 - **left** (only after arrived or seen): the smoothed RSSI is below `exit_dbm` (default
-  -80), or the beacon is unseen, for `leave_s` (30 s; 10 s in demo mode). Between the two
+  -80), or the beacon is unseen, for `leave_s` (30 s; 20 s in demo mode). Between the two
   thresholds nothing changes (hysteresis), so a person standing at the door does not flap.
 - A beacon unseen for `unseen_gap_s` counts as gone; after `reset_gap_s` without a sample
   the average starts over from the next sample.

@@ -37,7 +37,7 @@ def read_env_file(path: Path) -> dict[str, str]:
 def load(settings_path: Path = DEFAULT_SETTINGS, env_path: Path = DEFAULT_ENV, demo: bool | None = None) -> BleSettings:
     raw = json.loads(settings_path.read_text(encoding="utf-8")) if settings_path.exists() else {}
     demo_mode = bool(raw.get("demoMode", True)) if demo is None else demo
-    leave = raw.get("demoLeaveS", 10) if demo_mode else raw.get("leaveS", 30)
+    leave = raw.get("demoLeaveS", 20) if demo_mode else raw.get("leaveS", 30)
     gate = GateConfig(
         enter_dbm=float(raw.get("enterDbm", -65)),
         exit_dbm=float(raw.get("exitDbm", -80)),

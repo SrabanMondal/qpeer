@@ -19,7 +19,7 @@ Next step: finish the open phone tests below, then the room test (slice 4).
 
 **To decide or know:**
 - Just outside the room still reads about -68 dBm, close to the "arrived" limit (-65). Choose `enterDbm` / `exitDbm` in the real room.
-- Stop, Bluetooth off or a dead battery at the counter looks like leaving: served after `leaveS` (30 s; 10 s in demo mode).
+- Stop, Bluetooth off or a dead battery at the counter looks like leaving: served after `leaveS` (30 s; 20 s in demo mode).
 - Two receivers on one queue do not know about each other: a `left` from either counts.
 - Receiver and server: deploy the server first when `BleEventType` changes. `bleReceiver` limit is 120/min (50 phones, an estimate).
 - The wait range looked far too wide ("3:40–7:47 PM" with nobody ahead) after very uneven test calls [cause not checked].
@@ -35,7 +35,7 @@ Next step: finish the open phone tests below, then the room test (slice 4).
 **Bluetooth stage 1: live on demo, and the owner tested it** (2026-12-14): arrived → walked away → #1 served, #2 called. Guide: `tools/crowd-counter/BLE_DEMO.md`. Page: http://localhost:8000/counter.
 - The early call ("come to the door now" at 20% of the per-person time) passed only in the local simulated run. Demo tickets have no phone, so no real push has been seen.
 - Auto-next is a server/admin setting; the app has no switch for it.
-- Arrived above −65 dBm for 2 s; left below −80 dBm or unheard for 30 s (10 s in demo mode). Not calibrated in a real room.
+- Arrived above −65 dBm for 2 s; left below −80 dBm or unheard for 30 s (20 s in demo mode). Not calibrated in a real room.
 
 **Live on demo only, not on production:**
 - Crowd counter and crowd → wait → level; Mapbox Standard map and map fixes; Bluetooth server.
