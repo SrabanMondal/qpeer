@@ -58,8 +58,11 @@ export type BleBeaconId = z.infer<typeof BleBeaconId>;
  *   8-byte big-endian unsigned integer (the HMAC message).
  * - `windowSec` = 300 (my estimate, to be tuned): the id changes every
  *   5 minutes, so a stranger can't follow one phone for long.
- * The server accepts the current window ±1 (clock skew), so a phone whose
- * clock is up to one window off still resolves.
+ * The server accepts windows from 3 before to 1 after the current one
+ * (`BLE_WINDOWS_BEHIND`, `BLE_WINDOWS_AHEAD`): one either way for clock
+ * skew, and two more behind for a phone whose id switch runs late (Oppo
+ * phones paused the switch for 18 minutes on 2026-12-18 by taking the wake
+ * lock away).
  *
  * The stage 1 demo ids (`QPDEMO01`) also start with "QP" (ASCII 0x51 0x50),
  * so one receiver filter takes both.
@@ -71,8 +74,14 @@ export const BLE_SECRET_BYTES = 16;
 export const BLE_WINDOW_SEC = 300;
 /** Window 0 starts at this unix time (seconds). */
 export const BLE_EPOCH_SEC = 0;
-/** Windows either side of the current one the server still accepts. */
-export const BLE_WINDOW_SKEW = 1;
+/**
+ * Older windows the server still accepts: a 15-minute-old id still resolves
+ * (the orchestrator's choice, an estimate). Each one costs one HMAC per
+ * candidate ticket the first time (then cached).
+ */
+export const BLE_WINDOWS_BEHIND = 3;
+/** Newer windows the server still accepts (a phone clock running ahead). */
+export const BLE_WINDOWS_AHEAD = 1;
 
 /** The window index at `nowMs` (epoch ms). */
 export function bleWindowIndex(
@@ -189,21 +198,39 @@ export function hexToBytes(hex: string): Uint8Array {
 }
 
 /**
+ * The windows the server accepts at window `w`, most likely first: `w`,
+ * then outward (`w − 1`, `w + 1`, `w − 2`, …), from `w − behind` to
+ * `w + ahead`.
+ */
+export function acceptedWindows(
+  w: number,
+  behind = BLE_WINDOWS_BEHIND,
+  ahead = BLE_WINDOWS_AHEAD,
+): number[] {
+  const out = [w];
+  for (let d = 1; d <= Math.max(behind, ahead); d++) {
+    if (d <= behind) out.push(w - d);
+    if (d <= ahead) out.push(w + d);
+  }
+  return out;
+}
+
+/**
  * The ticket a rotating id names: each candidate's id for the windows
- * `window − skew … window + skew` (current window first) is compared with
- * `idHex`. `idOf` may cache. Null when no candidate matches.
+ * `window − behind … window + ahead` (`acceptedWindows`) is compared with
+ * `idHex`. `idOf` may cache. Null when no candidate matches. The answer's
+ * `windowIndex` is the window the id belongs to, not the current one.
  */
 export async function matchRotatingBeacon(
   idHex: string,
   candidates: readonly { tokenId: string; secretHex: string }[],
   nowMs: number,
   idOf: (secretHex: string, windowIndex: number) => Promise<string> | string,
-  skew = BLE_WINDOW_SKEW,
+  behind = BLE_WINDOWS_BEHIND,
+  ahead = BLE_WINDOWS_AHEAD,
 ): Promise<{ tokenId: string; windowIndex: number } | null> {
   if (!/^5150[0-9a-f]{12}$/.test(idHex)) return null;
-  const w = bleWindowIndex(nowMs);
-  const windows = [w];
-  for (let d = 1; d <= skew; d++) windows.push(w - d, w + d);
+  const windows = acceptedWindows(bleWindowIndex(nowMs), behind, ahead);
   for (const win of windows) {
     if (win < 0) continue;
     for (const c of candidates) {

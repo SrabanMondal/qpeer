@@ -190,14 +190,20 @@ export default function TicketScreen() {
   // "I'm here" (MISSED) or "Check in" (BOOKED pass): the GPS check whose
   // button sits in the pinned bar.
   const checkIn = t?.state === "BOOKED";
-  const gps = useGpsAction(tokenId, checkIn ? "checkin" : "rejoin", (fresh) =>
+  const gps = useGpsAction(tokenId, checkIn ? "checkin" : "rejoin", (fresh) => {
     onPositionChange(
       fresh,
       checkIn
         ? `Checked in: you're #${fresh.label} in the priority lane`
         : "You're back in the line",
-    ),
-  );
+    );
+    // ALR-01, as after a join (once per ticket in this app run).
+    if (uid) {
+      void askForAlertsAfterJoin(uid, fresh.id).then(async () =>
+        setAlerts(await alertPermission()),
+      );
+    }
+  });
 
   // GRACE: the countdown ticks every second (R3).
   const now = useNow(active && focused, t?.state === "GRACE" ? 1000 : 15_000);

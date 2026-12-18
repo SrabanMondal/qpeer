@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  acceptedWindows,
   BLE_WINDOW_SEC,
   BleBeaconId,
   BleWakeData,
@@ -51,7 +52,12 @@ describe("rotating beacon ids (stage 2)", () => {
     expect(() => bleWindowMessage(-1)).toThrow();
   });
 
-  it("matchRotatingBeacon: windows −1, 0, +1 match; ±2 and untagged ids don't", async () => {
+  it("acceptedWindows: current first, then outward, from −3 to +1", () => {
+    expect(acceptedWindows(100)).toEqual([100, 99, 101, 98, 97]);
+    expect(acceptedWindows(100, 1, 1)).toEqual([100, 99, 101]);
+  });
+
+  it("matchRotatingBeacon: windows −3 … +1 match; −4, +2 and untagged ids don't", async () => {
     const now = 5_000 * W + W / 2;
     const w = bleWindowIndex(now);
     const cands = [
@@ -60,12 +66,12 @@ describe("rotating beacon ids (stage 2)", () => {
     ];
     const idOf = (s: string, win: number) =>
       bytesToHex(beaconIdFor(hexToBytes(s), win));
-    for (const d of [-1, 0, 1]) {
+    for (const d of [-3, -2, -1, 0, 1]) {
       expect(
         await matchRotatingBeacon(idOf(SECRET, w + d), cands, now, idOf),
       ).toEqual({ tokenId: "mine", windowIndex: w + d });
     }
-    for (const d of [-2, 2]) {
+    for (const d of [-4, 2]) {
       expect(
         await matchRotatingBeacon(idOf(SECRET, w + d), cands, now, idOf),
       ).toBeNull();

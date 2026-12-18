@@ -620,6 +620,43 @@ describe("QueueDO wait estimate", () => {
     expect(last).toBeLessThanOrEqual(5 * MIN + 5000);
   });
 
+  it("Oppo test 2026-12-18: an 8.5 h first gap, then quick calls, keep the range minutes wide", async () => {
+    // Demo room: ~3 min a person. Opened and #1 called in the morning, the
+    // next call 8.5 h later (the first interval of the queue's life, so
+    // there was no median to cap it), then normal and quick test calls.
+    const { stub } = await seedQueue({ settings: { serviceMinutesHint: 3 } });
+    for (let i = 0; i < 16; i++) await join(stub);
+    must(await stub.next(1));
+    await stub.testAdvanceClock(510 * MIN);
+    must(await stub.next(1));
+    for (let i = 0; i < 4; i++) {
+      await stub.testAdvanceClock(4 * MIN);
+      must(await stub.next(1));
+    }
+    for (let i = 0; i < 4; i++) {
+      await stub.testAdvanceClock(1500);
+      must(await stub.next(1));
+    }
+    const first = await runInDurableObject(
+      stub,
+      (_i: QueueDO, state) =>
+        state.storage.sql
+          .exec<{ ms: number }>("SELECT ms FROM intervals ORDER BY id LIMIT 1")
+          .one().ms,
+    );
+    // Capped at 5 × the 3-min prior, not 8.5 h.
+    expect(first).toBe(15 * MIN);
+    const c = await consoleOf(stub);
+    expect(c.eta.sigmaMs).toBeLessThanOrEqual(c.eta.meanIntervalMs);
+    // 10 called, 6 waiting: the last one waits behind 5, as on the phone.
+    // The high end is well under an hour (before the fix: hours).
+    const waiting = c.waiting;
+    const lastOne = await view(stub, waiting[waiting.length - 1].id);
+    const now = await stub.testAdvanceClock(0);
+    expect(lastOne.peopleAhead).toBe(5);
+    expect((lastOne.etaHighMs as number) - now).toBeLessThan(60 * MIN);
+  });
+
   it("QUE-14: token range is ordered, grows with position, and low is never in the past", async () => {
     const { stub } = await seedQueue();
     const t = [];

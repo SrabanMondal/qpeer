@@ -116,11 +116,30 @@ export async function unregisterPushDevice(): Promise<void> {
 // ALR-02: on sign-out, DELETE the token first (while the old user is signed in).
 onBeforeSignOut(unregisterPushDevice);
 
+/** Tickets asked about in this app run (`askForAlertsAfterJoin`). */
+const askedFor = new Set<string>();
+
 /**
- * After a successful join (ALR-01): explain, ask for notification permission
- * once, then register the token. Never throws.
+ * After the person gets a ticket (ALR-01): a join, a claimed slip, a paid
+ * reservation or pass, a pass check-in, "I'm here" after a miss. Explains,
+ * asks for notification permission, then registers the push token (without
+ * it there are no alerts and no Bluetooth wake with the app closed). Asks
+ * nothing when permission is granted or refused for good, and once per
+ * ticket in an app run (`tokenId`): a pass bought and then checked in is
+ * asked about once. Never throws.
  */
-export async function askForAlertsAfterJoin(uid: string): Promise<void> {
+export async function askForAlertsAfterJoin(
+  uid: string,
+  tokenId?: string,
+): Promise<void> {
+  if (tokenId !== undefined) {
+    if (askedFor.has(tokenId)) {
+      // Asked already: only register, in case permission came meanwhile.
+      await registerPushDevice(uid).catch(() => undefined);
+      return;
+    }
+    askedFor.add(tokenId);
+  }
   try {
     if (!Device.isDevice) return;
     await ensureAlertChannel();

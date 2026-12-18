@@ -16,6 +16,7 @@ import { Spacing } from "@/constants/theme";
 import { ApiError, useClaimTicket, useQueue } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { rateLimitText } from "@/lib/error-messages";
+import { askForAlertsAfterJoin } from "@/lib/push";
 import { showErrorToast, showToast } from "@/lib/toast";
 
 /** What went wrong: under the code field, or under the whole form. */
@@ -89,7 +90,7 @@ export default function ClaimScreen() {
     claim.mutate(
       { checkCode: code.trim() },
       {
-        onSuccess: (r) => {
+        onSuccess: async (r) => {
           // The code field still has focus; close the keyboard so the ticket
           // opens full screen.
           Keyboard.dismiss();
@@ -98,6 +99,9 @@ export default function ClaimScreen() {
             message: "We'll alert you when it's your turn.",
             tone: "success",
           });
+          // ALR-01, as after a join: without alerts there is no push token,
+          // so no "your turn" alert and no hands-free Bluetooth check-in.
+          if (user) await askForAlertsAfterJoin(user.uid, r.token.id);
           router.replace({
             pathname: "/token/[id]",
             params: { id: r.token.id },

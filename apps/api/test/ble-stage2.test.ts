@@ -51,7 +51,7 @@ const seedQueue: typeof seedPlainQueue = (opts = {}) =>
 
 /*
  * Bluetooth gate stage 2, slice 1 (server, owner approved 2026-12-14):
- * per-ticket beacon secrets, rotating ids resolved in window ±1, and the
+ * per-ticket beacon secrets, rotating ids resolved in windows −3 … +1, and the
  * silent `ble_start` / `ble_stop` wake messages.
  */
 
@@ -351,16 +351,16 @@ describe("Beacon secret: only the owner sees it", () => {
 });
 
 // =====================================================================
-// Resolver: rotating ids, window ±1, other queues, static fallback
+// Resolver: rotating ids, windows −3 … +1, other queues, static fallback
 // =====================================================================
 
 describe("resolveBeacon: rotating ids", () => {
-  it("resolves in windows −1, 0, +1 and not at ±2", async () => {
+  it("resolves in windows −3 … +1 and not at −4 or +2", async () => {
     const { stub, queueId } = await seedQueue();
     const t = await join(stub);
     const secret = t.beacon?.secret ?? "";
     const { w } = await midWindow(stub);
-    for (const d of [-1, 0, 1]) {
+    for (const d of [-3, -2, -1, 0, 1]) {
       expect(await stub.resolveBeacon(idHex(secret, w + d))).toEqual({
         tokenId: t.id,
         windowIndex: w + d,
@@ -369,15 +369,56 @@ describe("resolveBeacon: rotating ids", () => {
         await resolveBeacon(env, queueId, idHex(secret, w + d), Date.now()),
       ).toEqual({ tokenId: t.id, windowIndex: w + d });
     }
-    for (const d of [-2, 2]) {
+    for (const d of [-4, 2]) {
       expect(await stub.resolveBeacon(idHex(secret, w + d))).toBeNull();
     }
-    // The window moves on: the old "current" id is now −2.
-    await stub.testAdvanceClock(2 * WINDOW_MS);
-    expect(await stub.resolveBeacon(idHex(secret, w))).toBeNull();
+    // The window moves on: the old "current" id is now −3, then −4.
+    await stub.testAdvanceClock(3 * WINDOW_MS);
+    expect((await stub.resolveBeacon(idHex(secret, w)))?.windowIndex).toBe(w);
     expect((await stub.resolveBeacon(idHex(secret, w + 2)))?.tokenId).toBe(
       t.id,
     );
+    await stub.testAdvanceClock(WINDOW_MS);
+    expect(await stub.resolveBeacon(idHex(secret, w))).toBeNull();
+  });
+
+  it("a late id switch: a 15-minute-old id still checks in, and its `left` after the new id is ignored", async () => {
+    const q = await seedQueue();
+    const a = await join(q.stub);
+    await join(q.stub);
+    must(await q.stub.next(1));
+    const secret = a.beacon?.secret ?? "";
+    const { w } = await midWindow(q.stub);
+    const r = await createReceiver(
+      env,
+      q.businessId,
+      { queueId: q.queueId, label: "Door" },
+      Date.now(),
+    );
+    const post = async (type: "arrived" | "left", window: number) =>
+      expectOk(
+        await api.call(
+          "POST",
+          "/v1/ble/events",
+          null,
+          { beaconId: idHex(secret, window), type },
+          { Authorization: `Bearer ${r.token}` },
+        ),
+        200,
+        BleEventResponse,
+      );
+    // The phone's switch stalled: it still sends window w at w + 3.
+    await q.stub.testAdvanceClock(3 * WINDOW_MS);
+    expect((await post("arrived", w)).outcome).toBe("arrived");
+    // It catches up and jumps to the current window.
+    expect((await post("arrived", w + 3)).outcome).toBe("duplicate");
+    // The stale id goes quiet: an id switch, not a leave.
+    expect((await post("left", w)).outcome).toBe("ignored");
+    expect(must(await q.stub.getToken(a.id)).token.state).toBe("CALLED");
+    // The newest window is the id's own, not "now": a stale `left` for a
+    // window between the two is ignored too.
+    expect((await post("left", w + 2)).outcome).toBe("ignored");
+    expect((await post("left", w + 3)).outcome).toBe("served");
   });
 
   it("a beacon of another queue's ticket is unknown here; an ended ticket resolves to nothing", async () => {

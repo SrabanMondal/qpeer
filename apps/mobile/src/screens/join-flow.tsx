@@ -84,7 +84,7 @@ export function useJoinFlow(
       setPhase("joining");
       const token = await mutation.mutateAsync(loc.body);
       // ALR-01/02: explain and ask for alerts once, then register the token.
-      if (uid) await askForAlertsAfterJoin(uid);
+      if (uid) await askForAlertsAfterJoin(uid, token.id);
       openTicket(token.id);
     } catch (e) {
       const view = joinErrorView(e);

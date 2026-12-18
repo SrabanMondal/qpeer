@@ -42,6 +42,7 @@ import {
   type PayOutcome,
 } from "@/lib/pay-flow";
 import { payRules } from "@/lib/pay-rules";
+import { askForAlertsAfterJoin } from "@/lib/push";
 import { useNow } from "@/lib/queue-format";
 import { openCheckout } from "@/lib/razorpay";
 import { rememberJoinPlace } from "@/lib/storage";
@@ -200,6 +201,9 @@ export default function PayScreen() {
               : "Your place is reserved",
         tone: "success",
       });
+      // ALR-01, as after a join (once per ticket: an upgrade of a ticket
+      // asked about in this run asks nothing).
+      if (uid) await askForAlertsAfterJoin(uid, outcome.token.id);
       showTicket(outcome.token.id);
       return;
     }

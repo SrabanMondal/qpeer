@@ -1,5 +1,6 @@
 package expo.modules.qpeerbeacon
 
+import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -31,6 +32,13 @@ import java.util.UUID
  * at every window boundary by wall clock, so no JS runs while the app is in
  * the background or swiped away.
  *
+ * The switch runs from `tick`, which three things call: a main-thread Handler
+ * (on time while the CPU is awake), an AlarmManager alarm (`scheduleAlarm`,
+ * `BeaconAlarmReceiver`; wakes the CPU even when the phone took our wake lock
+ * away, as Oppo ColorOS does), and system events (screen on, clock set,
+ * Bluetooth on). `tick` always advertises the id of the window the wall
+ * clock is in, so a late tick switches at once.
+ *
  * Advertisement (legacy, 31 bytes max): not connectable, so Android adds no
  * flags field; no device name, no TX power field. One service data field
  * under the 128-bit UUID: length 1 + type 0x21 1 + UUID 16 + id 8 = 26 bytes.
@@ -43,6 +51,7 @@ class BeaconService : Service() {
     const val ACTION_START = "expo.modules.qpeerbeacon.START"
     const val ACTION_STOP = "expo.modules.qpeerbeacon.STOP"
     const val ACTION_STOP_FROM_NOTIFICATION = "expo.modules.qpeerbeacon.STOP_FROM_NOTIFICATION"
+    const val ACTION_ALARM = "expo.modules.qpeerbeacon.ALARM"
 
     const val EXTRA_SERVICE_UUID = "serviceUuid"
     const val EXTRA_PLACE_NAME = "placeName"
@@ -57,6 +66,29 @@ class BeaconService : Service() {
 
     /** Re-check at least this often (wall-clock changes, retries). */
     private const val MAX_TICK_MS = 60_000L
+
+    /** A switch later than this past the boundary is logged as late. */
+    private const val LATE_LOG_MS = 5_000L
+
+    /**
+     * `AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`
+     * (API 31), as a string so older versions need no API check. Sent when
+     * the user allows "Alarms & reminders".
+     */
+    private const val ACTION_EXACT_ALARM_PERMISSION_CHANGED =
+      "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"
+
+    /** Request code of the alarm's PendingIntent (1 is the Stop action). */
+    private const val ALARM_REQUEST_CODE = 2
+
+    /** The running service, for `BeaconAlarmReceiver` (same process, main thread). */
+    @Volatile
+    private var instance: BeaconService? = null
+
+    /** The alarm fired: tick now (no-op when the service is not running). */
+    fun onAlarm() {
+      instance?.onAlarmFired()
+    }
 
     fun hexToBytes(hex: String): ByteArray? {
       if (hex.length % 2 != 0 || !hex.all { it in "0123456789abcdefABCDEF" }) return null
@@ -99,7 +131,18 @@ class BeaconService : Service() {
   private val bluetoothReceiver =
     object : BroadcastReceiver() {
       override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
+        when (intent.action) {
+          // The screen came on, the clock was set, or exact alarms were
+          // allowed: re-check now. A switch that is late happens at once.
+          Intent.ACTION_SCREEN_ON,
+          Intent.ACTION_TIME_CHANGED,
+          ACTION_EXACT_ALARM_PERMISSION_CHANGED -> {
+            tick()
+            return
+          }
+          BluetoothAdapter.ACTION_STATE_CHANGED -> {}
+          else -> return
+        }
         when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
           BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
             // The stack drops every advertiser with the adapter.
@@ -118,6 +161,11 @@ class BeaconService : Service() {
     }
 
   override fun onBind(intent: Intent?): IBinder? = null
+
+  override fun onCreate() {
+    super.onCreate()
+    instance = this
+  }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     when (intent?.action) {
@@ -165,7 +213,15 @@ class BeaconService : Service() {
 
   override fun onDestroy() {
     if (schedule != null || BeaconState.running) cleanUp("destroyed")
+    // cleanUp may be skipped above: never leave an alarm for a dead service.
+    cancelAlarm()
+    if (instance === this) instance = null
     super.onDestroy()
+  }
+
+  /** From `BeaconAlarmReceiver`, on the main thread. */
+  internal fun onAlarmFired() {
+    tick()
   }
 
   // ---------- schedule ----------
@@ -197,7 +253,12 @@ class BeaconService : Service() {
     )
   }
 
-  /** Runs at each window boundary (and at least every minute). */
+  /**
+   * Runs at each window boundary (and at least every minute), from the
+   * Handler, the alarm or a system event. Advertises the id of the window
+   * the wall clock is in now: when the last switch was missed (late), it
+   * switches at once.
+   */
   private fun tick() {
     handler.removeCallbacks(tickRunnable)
     val s = schedule ?: return
@@ -206,6 +267,13 @@ class BeaconService : Service() {
     if (window > s.windows.lastKey()) {
       shutdown("schedule_ended")
       return
+    }
+    val prev = advertisedWindow
+    if (prev != null && window > prev) {
+      val lateMs = now - (s.epochMs + (prev + 1) * s.windowMs)
+      if (lateMs > LATE_LOG_MS) {
+        Log.w(TAG, "window switch late by ${lateMs / 1000} s ($prev -> $window)")
+      }
     }
     val id = s.windows[window]
     when {
@@ -232,6 +300,57 @@ class BeaconService : Service() {
     // A few ms past the boundary, so floorDiv lands in the new window.
     val delay = minOf(nextBoundary - now + 20L, MAX_TICK_MS).coerceAtLeast(50L)
     handler.postDelayed(tickRunnable, delay)
+    // The same moment as an alarm, which does not need our wake lock. One
+    // alarm at a time (it replaces the last one): at most one per minute.
+    scheduleAlarm(now + delay)
+  }
+
+  // ---------- alarm ----------
+
+  private fun alarmIntent(): PendingIntent {
+    val immutable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+    return PendingIntent.getBroadcast(
+      this,
+      ALARM_REQUEST_CODE,
+      Intent(this, BeaconAlarmReceiver::class.java).setAction(ACTION_ALARM),
+      PendingIntent.FLAG_UPDATE_CURRENT or immutable,
+    )
+  }
+
+  /**
+   * An RTC_WAKEUP alarm at `atMs` (wall clock, like the windows) that runs
+   * `tick` through `BeaconAlarmReceiver`. Exact and allowed while idle when
+   * the app may set exact alarms (always below Android 12; on 12+ only with
+   * "Alarms & reminders" allowed, see the README), else inexact but allowed
+   * while idle: Android may deliver it late, and the server still accepts
+   * an id up to 3 windows old.
+   */
+  private fun scheduleAlarm(atMs: Long) {
+    val am = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+    val pi = alarmIntent()
+    val exact =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) am.canScheduleExactAlarms() else true
+    try {
+      if (exact) {
+        am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pi)
+      } else {
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pi)
+      }
+    } catch (_: SecurityException) {
+      // Exact alarms were revoked between the check and the call.
+      try {
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pi)
+      } catch (e: Exception) {
+        Log.w(TAG, "alarm failed: ${e.javaClass.simpleName}")
+      }
+    }
+  }
+
+  private fun cancelAlarm() {
+    val am = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+    val pi = alarmIntent()
+    am.cancel(pi)
+    pi.cancel()
   }
 
   // ---------- advertising ----------
@@ -433,10 +552,17 @@ class BeaconService : Service() {
 
   private fun registerBluetoothReceiver() {
     if (receiverRegistered) return
+    val filter =
+      IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED).apply {
+        addAction(Intent.ACTION_SCREEN_ON)
+        addAction(Intent.ACTION_TIME_CHANGED)
+        addAction(ACTION_EXACT_ALARM_PERMISSION_CHANGED)
+      }
+    // System broadcasts only: they reach a not-exported receiver.
     ContextCompat.registerReceiver(
       this,
       bluetoothReceiver,
-      IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+      filter,
       ContextCompat.RECEIVER_NOT_EXPORTED,
     )
     receiverRegistered = true
@@ -445,7 +571,8 @@ class BeaconService : Service() {
   /**
    * A partial wake lock until the last window ends, so the window switch
    * runs on time with the screen off. Foreground-service apps keep their
-   * wake locks in Doze.
+   * wake locks in Doze. Some makers still take it away (Oppo ColorOS
+   * "FroceReleaseWakeLock"): the alarm (`scheduleAlarm`) covers that.
    */
   private fun acquireWakeLock(untilMs: Long) {
     releaseWakeLock()
@@ -465,6 +592,7 @@ class BeaconService : Service() {
 
   private fun cleanUp(by: String) {
     handler.removeCallbacks(tickRunnable)
+    cancelAlarm()
     stopAdvertising()
     if (receiverRegistered) {
       try {

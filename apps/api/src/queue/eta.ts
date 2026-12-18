@@ -29,12 +29,14 @@ export function pausedTotalNow(store: QueueStore, now: number): number {
  * on open) or, with too few samples, the configured service time.
  */
 export function currentRate(store: QueueStore): ServiceRate {
-  return serviceRate(
-    store.get("ewma"),
-    etaPriorMinutes(
-      store.get("settings").serviceMinutesHint,
-      store.get("service_avg"),
-    ),
+  return serviceRate(store.get("ewma"), priorMinutes(store));
+}
+
+/** The prior per-person time (minutes): 4-week average or the configured one. */
+export function priorMinutes(store: QueueStore): number {
+  return etaPriorMinutes(
+    store.get("settings").serviceMinutesHint,
+    store.get("service_avg"),
   );
 }
 
