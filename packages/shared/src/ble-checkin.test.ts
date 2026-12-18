@@ -10,6 +10,7 @@ import {
   chooseBleTicket,
   decideBle,
   parseBleWake,
+  strictBatteryMenu,
 } from "./ble-checkin";
 import { newerTokenView, TokenView } from "./queue";
 
@@ -315,6 +316,7 @@ describe("bleNote", () => {
       muted: false,
       blocked: false,
       unsupported: false,
+      batteryLimited: false,
       ...over,
       status: { ...base, ...over.status },
     });
@@ -361,6 +363,81 @@ describe("bleNote", () => {
     }
     // Skipped back while it is on: still true, so still said.
     expect(note({ ticket: ticket("a", { peopleAhead: 5 }) }, good)).toBe("on");
+  });
+
+  it("a strict phone that may freeze the app: `background` instead of on or starting", () => {
+    const limited = { batteryLimited: true };
+    expect(note(limited, good)).toBe("background");
+    expect(note(limited)).toBe("background"); // about to start
+    expect(note({ ...limited, ticket: ticket("a", { state: "CALLED" }) })).toBe(
+      "background",
+    );
+    expect(
+      note({ ...limited, ticket: ticket("a", { peopleAhead: 5 }) }, good),
+    ).toBe("background");
+    // Once exempt, the normal line.
+    expect(note({ batteryLimited: false }, good)).toBe("on");
+  });
+
+  it("`background` waits for permission and Bluetooth, and never speaks out of turn", () => {
+    const limited = { batteryLimited: true };
+    expect(note({ ...limited, status: { permissionGranted: false } })).toBe(
+      "ask",
+    );
+    expect(
+      note({ ...limited, status: { permissionGranted: false }, blocked: true }),
+    ).toBe("blocked");
+    expect(note({ ...limited, status: { bluetoothOn: false } })).toBe(
+      "bluetooth_off",
+    );
+    expect(note({ ...limited, muted: true })).toBe("stopped");
+    expect(note({ ...limited, unsupported: true })).toBe("failed");
+    expect(note({ ...limited, status: { tokenId: "b" } }, good)).toBe("other");
+    expect(note({ ...limited, status: { lastError: "fgs_failed" } })).toBe(
+      "failed",
+    );
+    // Not near yet, ended, missed, no beacon: nothing to say.
+    for (const v of [
+      { peopleAhead: 4 },
+      { state: "SERVED" },
+      { state: "MISSED" },
+      { beacon: null },
+    ] as Partial<BleTicket["view"]>[]) {
+      expect(note({ ...limited, ticket: ticket("a", v) })).toBeNull();
+    }
+  });
+});
+
+describe("strictBatteryMenu", () => {
+  it("strict brands by manufacturer or brand, any case; Oppo's family shares the menu", () => {
+    expect(strictBatteryMenu({ manufacturer: "OPPO", brand: "OPPO" })).toBe(
+      "coloros",
+    );
+    expect(strictBatteryMenu({ manufacturer: "realme" })).toBe("coloros");
+    expect(strictBatteryMenu({ manufacturer: "OnePlus" })).toBe("coloros");
+    expect(strictBatteryMenu({ manufacturer: "Xiaomi", brand: "Redmi" })).toBe(
+      "other",
+    );
+    expect(strictBatteryMenu({ manufacturer: "vivo", brand: "iQOO" })).toBe(
+      "other",
+    );
+    expect(strictBatteryMenu({ manufacturer: "HUAWEI" })).toBe("other");
+    expect(strictBatteryMenu({ manufacturer: "unknown", brand: "POCO" })).toBe(
+      "other",
+    );
+    expect(strictBatteryMenu({ manufacturer: "HONOR" })).toBe("other");
+  });
+
+  it("others, Samsung included, and missing values are not strict", () => {
+    expect(
+      strictBatteryMenu({ manufacturer: "samsung", brand: "samsung" }),
+    ).toBeNull();
+    expect(
+      strictBatteryMenu({ manufacturer: "Google", brand: "google" }),
+    ).toBeNull();
+    expect(strictBatteryMenu({})).toBeNull();
+    expect(strictBatteryMenu({ manufacturer: null, brand: "" })).toBeNull();
+    expect(strictBatteryMenu({ manufacturer: "toString" })).toBeNull();
   });
 });
 

@@ -28,7 +28,7 @@ Import from `apps/mobile/modules/qpeer-beacon` (`index.ts`).
 | `hasAdvertisePermission()` | Android 12+: `BLUETOOTH_ADVERTISE` granted. Older: always `true`. |
 | `requestAdvertisePermission()` | JS (`PermissionsAndroid`): asks for `BLUETOOTH_ADVERTISE` + `BLUETOOTH_CONNECT`, one "Nearby devices" dialog. Needs a screen. |
 | `askAdvertisePermission()` | The same, answering `granted`, `denied` or `blocked` (Android will not ask again: open the app's settings). |
-| `isIgnoringBatteryOptimizations()` | |
+| `isIgnoringBatteryOptimizations()` | Android's `PowerManager.isIgnoringBatteryOptimizations` for this app. On Oppo (ColorOS) it is `true` exactly when the app's battery setting is "Allow background activity" (measured, see "Strict phones"). |
 | `openBatteryOptimizationSettings()` | Opens Android's battery optimisation list, else the app's settings page. |
 | `isAvailable()` | The native module is in this build. |
 
@@ -175,6 +175,26 @@ effect at the next check.
 - **Quota:** since Android 12, allow-while-idle alarms of one app are
   limited per hour (Android's own figure; not checked here). One alarm a
   minute is 60 an hour at most.
+
+### Strict makers: background activity (app 1.0.2)
+
+- **Measured, Oppo CPH2757 (Android 16, ColorOS, 2026-12-18):** with the
+  app's battery setting on Oppo's default "Smart mode", ColorOS froze the
+  app with the screen off, alarm and all: the id stopped changing, the phone
+  went silent for 21 s, and the gate served a person still at the counter.
+  With "Allow background activity" it passed: 24 min, every id switch on
+  time, longest silence 15 s.
+- That setting puts the app on Android's exemption list (`dumpsys
+  deviceidle whitelist` shows `user,com.qpeer.app`; with Smart mode it did
+  not), so `isIgnoringBatteryOptimizations()` tells whether it is on, at
+  least on Oppo.
+- The app asks for it on the ticket screen, on strict brands only (shared
+  `STRICT_BATTERY_BRANDS`: only Oppo is measured, the rest is common
+  knowledge; Samsung passed with defaults and is not on it), with a row that
+  opens the app's own settings page (`Linking.openSettings()`), where the
+  battery entry is on these phones. No
+  `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`: JS only, it works on the 1.0.2
+  build.
 
 ## How the app uses it (slice 3)
 

@@ -1,6 +1,6 @@
-import { type BleNote, bleNote } from "@qpeer/shared";
+import { type BleNote, bleNote, strictBatteryMenu } from "@qpeer/shared";
 import { useEffect, useState } from "react";
-import { AppState, Linking } from "react-native";
+import { AppState, Linking, Platform } from "react-native";
 
 import { onBeforeSignOut, useAuth } from "@/lib/auth";
 import {
@@ -48,12 +48,33 @@ export function useBleCheckinSetup() {
   }, []);
 }
 
+/**
+ * A strict brand's battery menu (`strictBatteryMenu`), or null. Read once:
+ * the phone does not change. `Manufacturer` and `Brand` are Android's
+ * `Build.MANUFACTURER` / `Build.BRAND`, in React Native itself.
+ */
+export const batteryMenu: "coloros" | "other" | null =
+  Platform.OS === "android"
+    ? strictBatteryMenu({
+        manufacturer: (Platform.constants as { Manufacturer?: string })
+          .Manufacturer,
+        brand: (Platform.constants as { Brand?: string }).Brand,
+      })
+    : null;
+
 const readBeacon = () => ({
   status: Beacon.status(),
   unsupported: isUnsupported(),
+  // Only asked on a strict phone. True once the person allows background
+  // activity (measured on Oppo: the app joins Android's exemption list).
+  exempt: batteryMenu === null || Beacon.isIgnoringBatteryOptimizations(),
 });
 
-/** What to say about the check-in on a ticket, and its one action. */
+/**
+ * What to say about the check-in on a ticket, and its one action. Its state
+ * is read again whenever the app comes back on screen, so a setting changed
+ * in the phone's settings shows at once.
+ */
 export function useHandsFree(tokenId: string): {
   note: BleNote;
   busy: boolean;
@@ -83,13 +104,16 @@ export function useHandsFree(tokenId: string): {
         muted: memory?.muted.includes(tokenId) ?? false,
         blocked: memory?.blocked ?? false,
         unsupported: beacon.unsupported,
+        batteryLimited: !beacon.exempt,
         status: beacon.status,
       })
     : null;
 
   const fix = () => {
     if (busy) return;
-    if (note === "blocked") {
+    // The app's own settings page: its battery entry is there on these
+    // phones. Coming back re-reads the exemption (the AppState listener).
+    if (note === "blocked" || note === "background") {
       void Linking.openSettings();
       return;
     }

@@ -223,12 +223,57 @@ export function decideBle<T extends BleTicket>(input: {
   return { do: "start", ticket: pick, windows };
 }
 
+// ---------- strict phones ----------
+
+/**
+ * Brands whose battery manager freezes a background app with the screen off,
+ * unless the person allows it in the app's battery settings. Only Oppo is
+ * measured (CPH2757, Android 16, ColorOS, 2026-12-18): with the default
+ * "Smart mode" the beacon id stopped changing and the phone went silent for
+ * 21 s; with "Allow background activity" it passed. The rest is common
+ * knowledge about these brands, not tested. Samsung passed with defaults, so
+ * it is not here. `coloros`: the same battery menu as the tested
+ * Oppo (Oppo, Realme and OnePlus share ColorOS); `other`: its menu names
+ * were not checked.
+ */
+export const STRICT_BATTERY_BRANDS: ReadonlyMap<string, "coloros" | "other"> =
+  new Map([
+    ["oppo", "coloros"],
+    ["realme", "coloros"],
+    ["oneplus", "coloros"],
+    ["vivo", "other"],
+    ["iqoo", "other"],
+    ["xiaomi", "other"],
+    ["redmi", "other"],
+    ["poco", "other"],
+    ["huawei", "other"],
+    ["honor", "other"],
+  ]);
+
+/**
+ * Whether this phone is a strict brand, from Android's `Build.MANUFACTURER`
+ * and `Build.BRAND` (case-insensitive), and which battery menu it has. Null =
+ * not a strict brand.
+ */
+export function strictBatteryMenu(phone: {
+  manufacturer?: string | null;
+  brand?: string | null;
+}): "coloros" | "other" | null {
+  for (const name of [phone.manufacturer, phone.brand]) {
+    const menu = STRICT_BATTERY_BRANDS.get(name?.trim().toLowerCase() ?? "");
+    if (menu) return menu;
+  }
+  return null;
+}
+
 // ---------- the ticket screen ----------
 
 /**
  * What the ticket screen says about the check-in:
  * - `ask` / `blocked`: the permission is missing / refused for good;
  * - `bluetooth_off`, `stopped` (from the notification): one tap fixes it;
+ * - `background`: a strict phone (above) may freeze the app with the screen
+ *   off; it says so instead of `on` until the app may run in the background;
  * - `on`; `other`: the beacon is busy with this person's other ticket;
  * - `failed`: this phone cannot do it now (the counter code still works);
  * - null: nothing to say (no beacon, not near yet, or just starting).
@@ -238,6 +283,7 @@ export type BleNote =
   | "blocked"
   | "bluetooth_off"
   | "stopped"
+  | "background"
   | "on"
   | "other"
   | "failed"
@@ -250,6 +296,11 @@ export function bleNote(input: {
   blocked: boolean;
   /** This phone cannot advertise at all. */
   unsupported: boolean;
+  /**
+   * A strict brand (`strictBatteryMenu`) and the app is not exempt from
+   * battery optimisation: the phone may freeze it with the screen off.
+   */
+  batteryLimited: boolean;
   status: {
     running: boolean;
     advertising: boolean;
@@ -270,9 +321,10 @@ export function bleNote(input: {
   if (!status.permissionGranted) return input.blocked ? "blocked" : "ask";
   if (!status.bluetoothOn) return "bluetooth_off";
   if (status.running && !mine) return "other";
-  if (mine && status.advertising) return "on";
+  const ready = input.batteryLimited ? "background" : null;
+  if (mine && status.advertising) return ready ?? "on";
   // "bluetooth_off" here is the moment before the service resumes.
   return status.lastError !== null && status.lastError !== "bluetooth_off"
     ? "failed"
-    : null;
+    : ready;
 }
