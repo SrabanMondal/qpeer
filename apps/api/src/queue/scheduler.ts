@@ -22,6 +22,8 @@ export interface DueTimes {
   outboxRetry: number | null;
   headBackAlert: number | null;
   hourlyFlush: number | null;
+  /** Counter usage: the next IST hour start while the queue is open. */
+  openBook: number | null;
   farFanout: number | null;
   /** C4: next ticket validity end. */
   validityExpiry: number | null;

@@ -1,10 +1,14 @@
 import {
   type AnalyticsDay,
   type AnalyticsTotals,
+  type AnalyticsWeek,
+  type CrowdStrip,
   type EarningsEvent,
   hourRangeLabel,
   type PeakHours,
   WEEKDAY_NAMES,
+  WEEKDAY_SHORT,
+  type Weekday,
 } from "@qpeer/shared";
 
 import { formatRupees } from "@/lib/format";
@@ -161,6 +165,43 @@ export function peakRowLabel(
   return best < 0
     ? `${name}: no visits`
     : `${name}: busiest ${hourRangeLabel(best, best + 1)}, about ${bestV} joins`;
+}
+
+/** "Tue 3–4 PM" for a weekday and an IST hour. */
+export function slotLabel(weekday: Weekday, hour: number): string {
+  return `${WEEKDAY_SHORT[weekday]} ${hourRangeLabel(hour, hour + 1)}`;
+}
+
+/** Screen-reader summary of a weekday row of the crowd strip. */
+export function crowdRowLabel(
+  row: CrowdStrip["days"][number],
+  from: number,
+  to: number,
+): string {
+  let best = -1;
+  let bestV = 0;
+  for (let h = from; h < to; h++) {
+    const v = row.avgPresent[h] ?? 0;
+    if (v > bestV) {
+      bestV = v;
+      best = h;
+    }
+  }
+  const name = WEEKDAY_NAMES[row.weekday];
+  return best < 0
+    ? `${name}: no camera data`
+    : `${name}: fullest ${hourRangeLabel(best, best + 1)}, about ${Math.round(bestV)} people`;
+}
+
+/** One week of "By week": "120 served · 12 min wait · 6 here". */
+export function weekText(w: AnalyticsWeek): string {
+  return [
+    `${w.served} served`,
+    w.avgWaitMs === null ? null : `${minutesText(w.avgWaitMs)} wait`,
+    w.avgPresent === null ? null : `${Math.round(w.avgPresent)} here`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** One earnings event in plain words. */

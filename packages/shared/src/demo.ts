@@ -64,17 +64,28 @@ export type DemoSeedResponse = z.infer<typeof DemoSeedResponse>;
 export const DemoQueuesResponse = z.object({ queues: z.array(DemoQueue) });
 export type DemoQueuesResponse = z.infer<typeof DemoQueuesResponse>;
 
-/** POST /v1/demo/seed/history: one business's history (one request each, to stay inside per-request limits). */
+/**
+ * POST /v1/demo/seed/history: one business's history (one request each, to
+ * stay inside per-request limits): a catalogue business (`businessIndex`)
+ * or one of the 4 crowd demo businesses (`crowdIndex`, 2026-12-18).
+ */
 export const DemoHistoryBody = z
   .object({
-    businessIndex: z.number().int().min(1).max(50),
+    businessIndex: z.number().int().min(1).max(50).optional(),
+    crowdIndex: z.number().int().min(1).max(20).optional(),
     weeks: z.number().int().min(DEMO_MIN_WEEKS).max(DEMO_MAX_WEEKS).default(6),
     seed: z
       .string()
       .regex(/^[A-Za-z0-9_-]{1,40}$/)
       .default("qpeer-demo"),
   })
-  .strict();
+  .strict()
+  .refine(
+    (b) => (b.businessIndex === undefined) !== (b.crowdIndex === undefined),
+    {
+      message: "Give exactly one of businessIndex and crowdIndex",
+    },
+  );
 export type DemoHistoryBody = z.infer<typeof DemoHistoryBody>;
 
 export const DemoHistoryResponse = z.object({
@@ -82,6 +93,8 @@ export const DemoHistoryResponse = z.object({
   analyticsRows: z.number().int(),
   payments: z.number().int(),
   ledgerRows: z.number().int(),
+  /** Crowd camera hours written (`crowd_hourly`). */
+  crowdRows: z.number().int(),
 });
 export type DemoHistoryResponse = z.infer<typeof DemoHistoryResponse>;
 

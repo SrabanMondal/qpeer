@@ -120,6 +120,13 @@
       "when": 1797266544372,
       "tag": "0016_ble_stage2_secret",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1797598118210,
+      "tag": "0017_insights_crowd",
+      "breakpoints": true
     }
   ]
 }

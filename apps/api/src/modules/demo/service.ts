@@ -2,6 +2,7 @@ import {
   DEMO_BUSINESS_SHARE_PCT,
   type DemoBleSeedBody,
   type DemoBleSeedResponse,
+  type DemoCrowdProfile,
   type DemoCrowdSeedBody,
   type DemoCrowdSeedResponse,
   type DemoHistoryBody,
@@ -11,6 +12,7 @@ import {
   type DemoResetResponse,
   type DemoSeedBody,
   type DemoSeedResponse,
+  demoCrowdProfile,
   generateDemoHistory,
   QueueSettings,
 } from "@qpeer/shared";
@@ -510,11 +512,19 @@ export async function listDemoQueues(db: Db): Promise<DemoQueue[]> {
 
 // ---------- history (DEM-02, DEM-03) ----------
 
-/** A value for literal SQL: safe integers and plain id-like text only. */
+/**
+ * A value for literal SQL: safe integers, finite decimals (crowd waits) and
+ * plain id-like text only.
+ */
 function lit(v: string | number | null): string {
   if (v === null) return "NULL";
   if (typeof v === "number") {
-    if (!Number.isSafeInteger(v)) throw new Error(`demo seed: bad number ${v}`);
+    if (
+      !Number.isFinite(v) ||
+      (Number.isInteger(v) && !Number.isSafeInteger(v))
+    ) {
+      throw new Error(`demo seed: bad number ${v}`);
+    }
     return String(v);
   }
   if (!/^[A-Za-z0-9:_.-]*$/.test(v)) {
@@ -553,16 +563,86 @@ function bulkInserts(
 }
 
 /**
+ * The queues and camera of the business a history request names: a
+ * catalogue business, or a crowd demo business (one queue, its counter's
+ * settings, open 06–23 every day).
+ */
+function historyTarget(body: DemoHistoryBody): {
+  index: number;
+  profiles: DemoQueueProfile[];
+  crowd: DemoCrowdProfile;
+} {
+  if (body.crowdIndex !== undefined) {
+    const c = CROWD_DEMO_CATALOG[body.crowdIndex - 1];
+    if (!c) throw notFound();
+    const index = CROWD_DEMO_BASE + body.crowdIndex;
+    const businessId = demoBusinessId(index);
+    const settings = QueueSettings.parse({ serviceMinutesHint: c.serviceMin });
+    return {
+      index,
+      profiles: [
+        {
+          queueId: demoQueueId(index, 1),
+          businessId,
+          category: c.category,
+          hours: CROWD_DEMO_HOURS,
+          baseJoinsPerHour: c.baseJoinsPerHour,
+          serviceMin: c.serviceMin,
+          reservationFeePaise: settings.reservationFeePaise,
+          priorityFeePaise: null,
+          priorityCancelRefundPct: settings.priorityCancelRefundPct,
+        },
+      ],
+      crowd: {
+        businessId,
+        groupSize: c.groupSize,
+        qpeerShare: c.qpeerShare,
+        serviceMin: c.serviceMin,
+        servicePoints: c.servicePoints,
+      },
+    };
+  }
+  const index = body.businessIndex ?? 0;
+  const s = spec(index);
+  const businessId = demoBusinessId(index);
+  return {
+    index,
+    profiles: s.queues.map((qs, j) => {
+      const settings = settingsFor(qs.priority);
+      return {
+        queueId: demoQueueId(index, j + 1),
+        businessId,
+        category: s.category,
+        hours: s.hours,
+        baseJoinsPerHour: qs.baseJoinsPerHour,
+        serviceMin: qs.serviceMin,
+        reservationFeePaise: settings.reservationFeePaise,
+        priorityFeePaise: settings.priorityEnabled
+          ? settings.priorityFeePaise
+          : null,
+        priorityCancelRefundPct: settings.priorityCancelRefundPct,
+      };
+    }),
+    crowd: demoCrowdProfile(
+      businessId,
+      s.category,
+      s.queues.map((qs) => qs.serviceMin),
+    ),
+  };
+}
+
+/**
  * Replaces one demo business's synthetic history: `weeks` of
- * `analytics_hourly`, past payments and their ledger rows, all before the
- * current hour. One D1 batch (one transaction): delete, then insert.
+ * `analytics_hourly` (with open time), crowd camera hours (`crowd_hourly`),
+ * past payments and their ledger rows, all before the current hour. One D1
+ * batch (one transaction): delete, then insert.
  */
 export async function seedDemoHistory(
   { db, env, now }: DemoCtx,
   body: DemoHistoryBody,
 ): Promise<DemoHistoryResponse> {
-  const s = spec(body.businessIndex);
-  const businessId = demoBusinessId(body.businessIndex);
+  const { index, profiles, crowd } = historyTarget(body);
+  const businessId = demoBusinessId(index);
   const exists = await db
     .select({ id: businesses.id })
     .from(businesses)
@@ -570,29 +650,14 @@ export async function seedDemoHistory(
     .get();
   if (!exists) throw notFound();
 
-  const profiles: DemoQueueProfile[] = s.queues.map((qs, j) => {
-    const settings = settingsFor(qs.priority);
-    return {
-      queueId: demoQueueId(body.businessIndex, j + 1),
-      businessId,
-      category: s.category,
-      hours: s.hours,
-      baseJoinsPerHour: qs.baseJoinsPerHour,
-      serviceMin: qs.serviceMin,
-      reservationFeePaise: settings.reservationFeePaise,
-      priorityFeePaise: settings.priorityEnabled
-        ? settings.priorityFeePaise
-        : null,
-      priorityCancelRefundPct: settings.priorityCancelRefundPct,
-    };
-  });
   const h = generateDemoHistory(profiles, {
     now,
     weeks: body.weeks,
     seed: body.seed,
     businessSharePct: DEMO_BUSINESS_SHARE_PCT,
-    paymentIdPrefix: demoPaymentPrefix(body.businessIndex),
+    paymentIdPrefix: demoPaymentPrefix(index),
     customerUserId: DEMO_CUSTOMER_ID,
+    crowd: [crowd],
   });
 
   const d1 = env.DB;
@@ -604,6 +669,39 @@ export async function seedDemoHistory(
     d1
       .prepare("DELETE FROM analytics_hourly WHERE business_id = ?")
       .bind(businessId),
+    d1
+      .prepare("DELETE FROM crowd_hourly WHERE business_id = ?")
+      .bind(businessId),
+    ...bulkInserts(
+      d1,
+      "crowd_hourly",
+      [
+        "business_id",
+        "hour_start",
+        "samples",
+        "sum_count",
+        "peak_count",
+        "sum_wait_min",
+        "peak_wait_min",
+        "open_samples",
+        "open_sum_count",
+        "open_sum_waiting",
+        "last_sample_at",
+      ],
+      h.crowd.map((r) => [
+        r.businessId,
+        r.hourStart,
+        r.samples,
+        r.sumCount,
+        r.peakCount,
+        r.sumWaitMin,
+        r.peakWaitMin,
+        r.openSamples,
+        r.openSumCount,
+        r.openSumWaiting,
+        r.hourStart,
+      ]),
+    ),
     ...bulkInserts(
       d1,
       "analytics_hourly",
@@ -622,6 +720,7 @@ export async function seedDemoHistory(
         "intervals",
         "eta_hits",
         "eta_total",
+        "open_ms",
         "created_at",
         "updated_at",
       ],
@@ -640,6 +739,7 @@ export async function seedDemoHistory(
         r.intervals,
         r.etaHits,
         r.etaTotal,
+        r.openMs,
         now,
         now,
       ]),
@@ -723,6 +823,7 @@ export async function seedDemoHistory(
     analyticsRows: h.analytics.length,
     payments: h.payments.length,
     ledgerRows: h.ledger.length,
+    crowdRows: h.crowd.length,
   };
 }
 
@@ -747,7 +848,8 @@ function scopedDeletes(d1: D1Database): [string, D1PreparedStatement][] {
     biz("ratings"),
     biz("rating_summary"),
     biz("business_notes"),
-    // Crowd counter demo (2026-12-09).
+    // Crowd counter demo (2026-12-09) and its history (2026-12-18).
+    biz("crowd_hourly"),
     biz("crowd_readings"),
     biz("crowd_counters"),
     // Bluetooth gate demo (2026-12-14): bindings go with their tickets.
@@ -796,6 +898,7 @@ const WIPE_ALL_TABLES = [
   "ratings",
   "rating_summary",
   "business_notes",
+  "crowd_hourly",
   "crowd_readings",
   "crowd_counters",
   "ble_bindings",

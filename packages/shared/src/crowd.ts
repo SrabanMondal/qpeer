@@ -22,6 +22,13 @@ export type CrowdLevel = z.infer<typeof CrowdLevel>;
 export const CROWD_STALE_MS = 5 * 60_000;
 /** An unchanged reading is written again at most this often (heartbeat). */
 export const CROWD_HEARTBEAT_MS = 2 * 60_000;
+/**
+ * Crowd history (migration 0017): a post adds a sample to its IST hour at
+ * most this often per business (a counter posts every ~2 s; one row write a
+ * minute keeps D1 writes small). A higher count than the hour's peak is
+ * written at once, without a sample.
+ */
+export const CROWD_SAMPLE_MS = 60_000;
 /** Most people a counter may report (anything above is a broken counter). */
 export const CROWD_MAX_COUNT = 10_000;
 

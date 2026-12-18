@@ -40,6 +40,11 @@ import {
   TrendCharts,
   UnitText,
 } from "@/screens/insights/charts";
+import {
+  CrowdSection,
+  UsageSection,
+  WeeksSection,
+} from "@/screens/insights/crowd-section";
 import { EarningsSection } from "@/screens/insights/earnings-section";
 import { RatingsSection } from "@/screens/insights/ratings-section";
 
@@ -100,8 +105,25 @@ function KpiGrid({ data }: { data: AnalyticsResponse }) {
   );
 }
 
-function InsightRows({ insights }: { insights: Insight[] }) {
-  if (insights.length === 0) {
+function InsightRows({
+  insights,
+  crowd,
+}: {
+  insights: Insight[];
+  /** The camera's one sentence (2026-12-18), after the others. */
+  crowd: string | null;
+}) {
+  const rows = [
+    ...insights.map((i) => ({
+      key: i.kind,
+      icon: KIND_ICON[i.kind],
+      text: i.text,
+    })),
+    ...(crowd
+      ? [{ key: "crowd", icon: "videocam" as IconName, text: crowd }]
+      : []),
+  ];
+  if (rows.length === 0) {
     return (
       <ThemedText type="body" themeColor="muted">
         No clear patterns yet. Tips appear here once there are enough visits to
@@ -111,10 +133,10 @@ function InsightRows({ insights }: { insights: Insight[] }) {
   }
   return (
     <View style={styles.list}>
-      {insights.map((i) => (
+      {rows.map((i) => (
         <NoteRow
-          key={i.kind}
-          icon={KIND_ICON[i.kind]}
+          key={i.key}
+          icon={i.icon}
           title={<ThemedText type="body">{i.text}</ThemedText>}
           tone="surfaceLow"
         />
@@ -196,8 +218,9 @@ function BusinessPicker({
 /**
  * Business mode → Insights (Step 5, INS-01…08; guide §4.5, "clear money"):
  * the business (a picker), period and queue, the hero numbers, plain sentences on what stands out,
- * daily trends, busy hours and (owners) earnings. Pull to refresh; opens
- * offline with the last view seen for the same choice.
+ * daily trends, weeks (28 days), busy hours, the crowd camera and counter
+ * use (when there is data, 2026-12-18) and (owners) earnings. Pull to
+ * refresh; opens offline with the last view seen for the same choice.
  */
 export function InsightsScreen() {
   const router = useRouter();
@@ -347,10 +370,18 @@ export function InsightsScreen() {
           {`Changes compare with ${periodText(data.rangeDays)}, up to the same time of day.`}
         </ThemedText>
         <InsightSection title="What stands out">
-          <InsightRows insights={data.insights} />
+          <InsightRows
+            insights={data.insights}
+            crowd={data.crowd?.insight?.text ?? null}
+          />
         </InsightSection>
         <TrendCharts days={data.days} />
+        {data.rangeDays === 28 && data.weeks && data.weeks.length > 0 ? (
+          <WeeksSection weeks={data.weeks} />
+        ) : null}
         <PeakStrip peak={data.peak} />
+        {data.crowd ? <CrowdSection crowd={data.crowd} /> : null}
+        {data.utilisation ? <UsageSection usage={data.utilisation} /> : null}
         <Counts data={data} />
       </>
     );

@@ -345,8 +345,8 @@ async function addAnalytics(
         .prepare(
           `INSERT INTO analytics_hourly (queue_id, business_id, hour_start, joins, leaves, served, no_shows,
              cancels, sum_wait_ms, waits, sum_interval_ms, intervals, eta_hits, eta_total,
-             ble_arrived, ble_left, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ble_arrived, ble_left, open_ms, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(queue_id, hour_start) DO UPDATE SET
              joins = joins + excluded.joins, leaves = leaves + excluded.leaves,
              served = served + excluded.served, no_shows = no_shows + excluded.no_shows,
@@ -355,6 +355,8 @@ async function addAnalytics(
              intervals = intervals + excluded.intervals, eta_hits = eta_hits + excluded.eta_hits,
              eta_total = eta_total + excluded.eta_total,
              ble_arrived = ble_arrived + excluded.ble_arrived, ble_left = ble_left + excluded.ble_left,
+             open_ms = CASE WHEN excluded.open_ms IS NULL THEN open_ms
+               ELSE COALESCE(open_ms, 0) + excluded.open_ms END,
              updated_at = excluded.updated_at`,
         )
         .bind(
@@ -375,6 +377,8 @@ async function addAnalytics(
           // Items queued before the gate existed carry no BLE counts.
           c.ble_arrived ?? 0,
           c.ble_left ?? 0,
+          // Items queued before open time existed: unknown (NULL), not 0.
+          c.open_ms ?? null,
           now,
           now,
         ),

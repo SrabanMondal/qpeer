@@ -22,7 +22,7 @@ import {
  * Schema changes are applied lazily in `migrate()`, keyed by `schema_version`
  * in `meta`. Every value in `meta` is JSON text.
  */
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 /** Active = holds a ticket (Step 4 adds BOOKED and MISSED). */
 const ACTIVE_SQL = "('BOOKED','WAITING','CALLED','GRACE','MISSED')";
@@ -129,6 +129,8 @@ export const HOURLY_FIELDS = [
   // Bluetooth gate (schema v8): accepted arrived / left events.
   "ble_arrived",
   "ble_left",
+  // Counter usage (schema v11): ms open and not paused in the hour.
+  "open_ms",
 ] as const;
 export type HourlyField = (typeof HOURLY_FIELDS)[number];
 export type HourlyCounts = Record<HourlyField, number>;
@@ -208,6 +210,11 @@ export interface Meta {
    * (`QueueDO.syncBleReceiver`).
    */
   ble_receiver: boolean | null;
+  /**
+   * Counter usage (schema v11): open time is booked into `hourly.open_ms`
+   * up to this time; non-null only while the queue is open (not paused).
+   */
+  open_booked_at: number | null;
 }
 
 const META_DEFAULTS: Meta = {
@@ -241,6 +248,7 @@ const META_DEFAULTS: Meta = {
   service_avg: null,
   early_call: null,
   ble_receiver: null,
+  open_booked_at: null,
 };
 
 /** Class rank in the sort key: triage first, then priority, then regular. */
@@ -456,6 +464,11 @@ export class QueueStore {
     if (version < 10) {
       // Bluetooth gate stage 2 (2026-12-16): newest id window heard.
       this.addColumn("tokens", "beacon_window", "INTEGER");
+    }
+    if (version < 11) {
+      // Counter usage (2026-12-18): open time per hour. An open queue
+      // starts counting at its next change (`open_booked_at`).
+      this.addColumn("hourly", "open_ms", "INTEGER NOT NULL DEFAULT 0");
     }
     this.cache.clear();
     this.set("schema_version", SCHEMA_VERSION);

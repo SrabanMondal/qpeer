@@ -68,7 +68,7 @@ Someone without a smartphone is not left out. Staff add them to the same line an
 1. **Set up.** Sign in with Google, add the place, drop its pin and create a queue in three steps. Print the queue's QR code.
 2. **Approval.** The QPeer team checks the place on the admin page. Until then it is hidden from Home and the map, but joins through its QR already work.
 3. **Run the line.** The console shows who is next and one big button: "Call #8". Rare actions (Skip, Urgent case, Add a person, Close for the day) sit in the ⋮ menu. Pause stops the line, and waiting people see it.
-4. **Insights.** People served and average wait per day, busy hours, who came and who didn't, who gave up waiting, and ratings split by regular and priority customers. The owner can write one public note that shows under the ratings.
+4. **Insights.** People served and average wait per day and per week, busy hours, who came and who didn't, who gave up waiting, counter use (share of open time spent serving, and the hours open with nobody served), and ratings split by regular and priority customers. With a crowd camera: people here on average and at most, the fullest hours, how many of them wait in QPeer, and an estimate of people a day. The owner can write one public note that shows under the ratings.
 
 ---
 

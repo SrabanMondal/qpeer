@@ -590,6 +590,8 @@ export class QueueDO extends DurableObject<Env> {
     s.set("undo", null);
     s.set("now_serving", null);
     s.set("keep_open_until", null);
+    // The open time up to the close goes out with this flush.
+    this.bookOpenTime(now);
     this.flushHourly(now, true);
     fx.changed = true;
     fx.snapshotNow = true;
@@ -2894,6 +2896,27 @@ export class QueueDO extends DurableObject<Env> {
   }
 
   /**
+   * Counter usage: books the open (not paused) time since `open_booked_at`
+   * into each IST hour's `open_ms`, then moves the mark to now while the
+   * queue is open, or clears it. Runs after every change and alarm (an
+   * open queue also wakes at each hour start, `openBook`), so a status
+   * change books the time before it and starts or stops the clock.
+   */
+  private bookOpenTime(now: number): void {
+    const s = this.store;
+    let t = s.get("open_booked_at");
+    if (t !== null) {
+      while (t < now) {
+        const end = Math.min(now, istHourStart(t) + HOUR_MS);
+        s.bump(istHourStart(t), { open_ms: end - t });
+        t = end;
+      }
+    }
+    const next = s.get("status") === "open" ? now : null;
+    if (next !== s.get("open_booked_at")) s.set("open_booked_at", next);
+  }
+
+  /**
    * After any change (and on every alarm): head/next and head-back alerts,
    * snapshot flush (≤ 30 s, only when changed), hourly analytics rollover.
    */
@@ -2933,6 +2956,7 @@ export class QueueDO extends DurableObject<Env> {
       s.set("snapshot", { dirty, lastAt: snap.lastAt });
     }
 
+    this.bookOpenTime(now);
     this.flushHourly(now, false);
   }
 
@@ -3186,6 +3210,9 @@ export class QueueDO extends DurableObject<Env> {
           : outbox,
       headBackAlert: headBack,
       hourlyFlush: hour === null ? null : hour + HOUR_MS,
+      // Counter usage: an open queue books its open time at each hour start.
+      openBook:
+        s.get("open_booked_at") !== null ? istHourStart(now) + HOUR_MS : null,
       farFanout: far.dirty
         ? (far.lastAt ?? now) + FAR_FANOUT_INTERVAL_MS
         : null,
