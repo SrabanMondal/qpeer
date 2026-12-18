@@ -194,7 +194,7 @@ def test_service_uuid_matches_shared_constant():
 def test_gate_emits_events_and_keeps_only_beacon_ids(tmp_path):
     t = [0.0]
     s = config.load(tmp_path / "none.json", tmp_path / "none.env", demo=True)
-    assert s.token is None and s.gate.leave_s == 10
+    assert s.token is None and s.gate.leave_s == 20
     gate = Gate(s, clock=lambda: t[0])
     for i in range(30):
         t[0] = i * 0.3
@@ -278,7 +278,7 @@ def test_weak_phone_stays_through_an_id_switch_and_is_served_when_it_leaves(play
     qp = play(phones, 79)
     assert qp.posts == [("arrived", OLD), ("seen", NEW), ("left", OLD)]
     assert qp.state == "arrived"
-    play({}, 95)  # nothing heard any more
+    play({}, 105)  # nothing heard any more (20 s in demo mode)
     assert qp.posts[3:] == [("left", NEW)]
     assert qp.state == "served"
 
