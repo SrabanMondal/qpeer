@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -94,10 +94,18 @@ def create_app(cfg: Config | None, detector_threads=2, gate=None, gate_start=Non
 
         async def gen():
             while not await request.is_disconnected():
-                yield f"data: {json.dumps(gate.state())}\n\n"
+                yield f"data: {json.dumps({**gate.state(), 'display': gate.display_state()})}\n\n"
                 await asyncio.sleep(0.5)
 
         return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
+
+    # The counter display state (BLE_DEMO.md "Display state"): the page and its OLED
+    # preview draw from it, and an ESP32 with an SSD1306 will poll it.
+    @app.get("/api/display")
+    def display():
+        if gate is None:
+            raise HTTPException(404, "The Bluetooth gate is off")
+        return JSONResponse(gate.display_state(), headers={"Cache-Control": "no-store"})
 
     @app.get("/stream/{n}")
     async def stream(n: int, request: Request):

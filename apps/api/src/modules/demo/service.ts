@@ -331,14 +331,17 @@ export async function seedCrowdDemo(
 
 /**
  * Bluetooth gate demo (stage 1, 2026-12-14): "Demo · Eye Clinic Room 1",
- * approved and open, `autoNext` on, about 3 min a person.
- * - `reset` (default): the queue closes and opens again (a new session:
- *   numbers restart at 1), 4 staff-added tickets with readable names, the
- *   first one is called, the room's older receivers are revoked and a new
- *   one is made (its token in the answer, once), and `QPDEMO01` →
- *   #1, `QPDEMO02` → #2 unless `bind` says otherwise.
+ * approved and open, `autoNext` on, about 3 min a person, joins within
+ * 1000 m of its pin (MIET since the stage demo, 2026-12-19).
+ * - `reset` (default): the room moves to its pin (`place`, else the
+ *   catalogue's), the queue closes, forgets its learned per-person time and
+ *   opens again (a new session: numbers restart at 1), `people` staff-added
+ *   tickets with readable names, the first one is called, the room's older
+ *   receivers are revoked and a new one is made (its token in the answer,
+ *   once), and `QPDEMO01` → #1, `QPDEMO02` → #2 unless `bind` says
+ *   otherwise.
  * - `bind` without `reset`: only the bindings change (one phone playing
- *   "current person" and then "next person").
+ *   "current person" and then "next person"); the pin stays where it is.
  */
 export async function seedBleDemo(
   { db, env, now }: DemoCtx,
@@ -349,35 +352,36 @@ export async function seedBleDemo(
   const id = demoBusinessId(BLE_DEMO_INDEX);
   const qid = demoQueueId(BLE_DEMO_INDEX, 1);
   const at = new Date(now);
+  const pin = body.place ?? { lat: s.lat, lng: s.lng };
   const place = {
     name: s.name,
     category: s.category,
     address: `${s.area}, Jammu`,
-    lat: s.lat,
-    lng: s.lng,
-    geohash: geohash({ lat: s.lat, lng: s.lng }),
+    lat: pin.lat,
+    lng: pin.lng,
+    geohash: geohash(pin),
     hoursJson: CROWD_DEMO_HOURS,
     status: "active" as const,
     verification: "verified" as const,
   };
-  await db
-    .insert(businesses)
-    .values({
-      id,
-      ownerUserId: callerId,
-      ...place,
-      phone: null,
-      verifiedAt: at,
-      verifiedBy: "demo-seed",
-      publicStats: true,
-      firstListedAt: new Date(now - 60 * DAY_MS),
-      createdAt: at,
-      updatedAt: at,
-    })
-    .onConflictDoUpdate({
-      target: businesses.id,
-      set: { ...place, updatedAt: at },
-    });
+  const insertBusiness = db.insert(businesses).values({
+    id,
+    ownerUserId: callerId,
+    ...place,
+    phone: null,
+    verifiedAt: at,
+    verifiedBy: "demo-seed",
+    publicStats: true,
+    firstListedAt: new Date(now - 60 * DAY_MS),
+    createdAt: at,
+    updatedAt: at,
+  });
+  await (body.reset
+    ? insertBusiness.onConflictDoUpdate({
+        target: businesses.id,
+        set: { ...place, updatedAt: at },
+      })
+    : insertBusiness.onConflictDoNothing());
   await db
     .insert(businessMembers)
     .values({
@@ -391,6 +395,7 @@ export async function seedBleDemo(
   const settings = QueueSettings.parse({
     serviceMinutesHint: s.serviceMin,
     autoNext: true,
+    joinRadiusM: s.joinRadiusM,
   });
   await db
     .insert(queues)
@@ -431,10 +436,15 @@ export async function seedBleDemo(
 
   let token: string | null = null;
   if (body.reset) {
-    // A new session: the old tickets end, numbers restart at 1.
+    // A new session: the old tickets end, numbers restart at 1. The learned
+    // per-person time goes too (earlier runs taught it seconds-long
+    // services), so the early call comes at 20% of `serviceMin`.
     await stub.close();
+    await stub.demoForgetRate();
     unwrap(await stub.open());
-    for (const name of s.people) unwrap(await stub.addPerson(name));
+    for (const name of s.people.slice(0, body.people)) {
+      unwrap(await stub.addPerson(name));
+    }
     unwrap(await stub.next(1));
     await revokeQueueReceivers(env.DB, qid, now);
     token = (
@@ -450,7 +460,11 @@ export async function seedBleDemo(
   const con = await stub.getState();
   const tickets = [...con.serving, ...con.grace, ...con.waiting];
   const binds =
-    body.bind.length > 0 ? body.bind : body.reset ? [...s.beacons] : [];
+    body.bind.length > 0
+      ? body.bind
+      : body.reset
+        ? s.beacons.filter((b) => b.number <= body.people)
+        : [];
   for (const b of binds) {
     const t = tickets.find((x) => x.series === "R" && x.number === b.number);
     if (!t) {

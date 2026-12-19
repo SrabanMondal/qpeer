@@ -465,10 +465,25 @@ export type AdminAutoNextBody = z.infer<typeof AdminAutoNextBody>;
  * a new receiver token). `bind`: beacon id → ticket number of the current
  * session; without `reset` only the bindings change (one phone playing
  * both people).
+ * Stage demo (2026-12-19), used with `reset` only:
+ * - `people`: how many made-up people the room starts with (#1 called, the
+ *   rest waiting); the stage demo uses 2, so two phones join as #3 and #4.
+ * - `place`: pins the room here instead of the catalogue's place (MIET),
+ *   for a rehearsal elsewhere. Never logged.
+ * A reset also forgets the room's learned per-person time, so the early
+ * call always comes at 20% of the configured time.
  */
 export const DemoBleSeedBody = z
   .object({
     reset: z.boolean().default(true),
+    people: z.number().int().min(1).max(4).default(4),
+    place: z
+      .object({
+        lat: z.number().min(-90).max(90),
+        lng: z.number().min(-180).max(180),
+      })
+      .strict()
+      .optional(),
     bind: z
       .array(
         z

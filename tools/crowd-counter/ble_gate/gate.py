@@ -20,7 +20,8 @@ import urllib.error
 import urllib.request
 
 from .beacon import display_id, is_rotating
-from .config import BleSettings
+from .config import BleSettings, read_env_file
+from .display import Display
 from .smoothing import BeaconTracker
 
 POST_TIMEOUT_S = 5.0
@@ -57,14 +58,18 @@ def _request(api_url, token, method, path, body=None):
 
 
 class Gate:
-    def __init__(self, settings: BleSettings, clock=time.monotonic):
+    def __init__(self, settings: BleSettings, clock=time.monotonic, mode="live"):
+        """mode "rehearsal": virtual phones play the stage demo (`simulate.run_stage`); the
+        display state says so, and the page shows REHEARSAL."""
         self.s = settings
         self.clock = clock
+        self.mode = mode
         self.lock = threading.Lock()
         self.trackers: dict[str, BeaconTracker] = {}
         self.events = collections.deque(maxlen=EVENT_LOG)  # newest last
         self.room = None  # the last BleGateState from QPeer
         self.room_at = None  # epoch ms
+        self.display = Display(mode)
         self.scanner = {"state": "off", "mode": None, "error": None}
         self.stop = threading.Event()
         self._outbox: queue.Queue = queue.Queue()
@@ -147,8 +152,36 @@ class Gate:
         if self.on_event:
             self.on_event(e)
 
+    def _env_mtime(self):
+        p = self.s.env_path
+        try:
+            return p.stat().st_mtime_ns if p else None
+        except OSError:
+            return None
+
+    def reload_token(self):
+        """A new prepare / rehearse rewrote .env.ble: take its URL and token (a new session of
+        the room, so the display starts over). A file for the other mode (live vs rehearsal)
+        is refused: that needs its own run."""
+        fresh = read_env_file(self.s.env_path)
+        mode = "rehearsal" if fresh.get("STAGE_MODE") == "rehearsal" else "live"
+        with self.lock:
+            self.room = self.room_at = None
+            self.display = Display(self.mode)
+            if mode != self.mode:
+                self.s.token = None
+                self.scanner["error"] = f".env.ble is now for a {mode} run: restart the dashboard"
+                return
+            self.s.api_url = (fresh.get("QPEER_API_URL") or "").rstrip("/") or None
+            self.s.token = fresh.get("BLE_TOKEN") or None
+
     def _poll_loop(self):
+        seen = self._env_mtime()
         while not self.stop.is_set():
+            m = self._env_mtime()
+            if m is not None and m != seen:
+                seen = m
+                self.reload_token()
             if self.s.api_url and self.s.token:
                 status, res = _request(self.s.api_url, self.s.token, "GET", "/v1/ble/state")
                 if status == 200:
@@ -161,10 +194,23 @@ class Gate:
             self.stop.wait(TICK_S)
 
     def _set_room(self, state):
-        if isinstance(state, dict):
-            with self.lock:
-                self.room = state
-                self.room_at = int(time.time() * 1000)
+        if not isinstance(state, dict):
+            return
+        now_ms = int(time.time() * 1000)
+        with self.lock:
+            # The poll and an event answer can cross: never go back to an older room.
+            old = (self.room or {}).get("updatedAt")
+            new = state.get("updatedAt")
+            if isinstance(old, int) and isinstance(new, int) and new < old and state.get("queueId") == self.room.get("queueId"):
+                return
+            self.room = state
+            self.room_at = now_ms
+            self.display.update(state, now_ms)
+
+    def display_state(self):
+        """The counter display (GET /api/display): see display.py."""
+        with self.lock:
+            return self.display.state(self.room_at, int(time.time() * 1000))
 
     def start(self):
         for target, name in (

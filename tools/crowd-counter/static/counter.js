@@ -1,41 +1,83 @@
-// Bluetooth gate page: live state from /counter/events (server-sent events, every 0.5 s).
+// Counter display for a projector: no buttons. Everything big comes from the display state
+// (`display` in /counter/events, the same object as GET /api/display); the Signals panel
+// shows the gate's own beacons and events for debugging.
 
 const $ = (id) => document.getElementById(id);
 const RSSI_MIN = -100;
 const RSSI_MAX = -35;
-let last = null;
-let offset = 0; // dashboard clock minus this browser's clock
 
 const pct = (dbm) =>
   Math.max(0, Math.min(100, ((dbm - RSSI_MIN) / (RSSI_MAX - RSSI_MIN)) * 100));
 const clock = (ms) =>
-  new Date(ms).toLocaleTimeString("en-IN", {
+  new Date(ms).toLocaleTimeString("en-GB", {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
   });
-const now = () => Date.now() + offset;
 
-function ago(ms) {
-  const s = Math.max(0, Math.round((now() - ms) / 1000));
-  if (s < 60) return `${s} s`;
-  return `${Math.floor(s / 60)} min ${s % 60} s`;
+/** "#3" and, for a pretend person, a small "(sim)". */
+function number(el, t) {
+  el.replaceChildren(t ? `#${t.label}` : "–");
+  if (t?.sim) {
+    const s = document.createElement("small");
+    s.className = "sim";
+    s.textContent = "(sim)";
+    el.append(s);
+  }
 }
 
-function mmss(ms) {
-  const s = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+function nowLine(d) {
+  const n = d.now;
+  if (!n) return d.room ? "Nobody called" : "";
+  return n.status === "checked_in"
+    ? `checked in ${n.time}`
+    : "called, not here yet";
 }
 
-function label(t) {
-  return t ? `#${t.label}` : "–";
+function nextLine(d) {
+  const n = d.next;
+  if (!n) return d.room ? "Nobody waiting" : "";
+  if (n.status === "come_now") return `on the way · come-now sent ${n.time}`;
+  if (n.status === "at_door") return "at the door";
+  return "waiting";
 }
 
-function cell(text, cls) {
-  const td = document.createElement("td");
-  td.textContent = text;
-  if (cls) td.className = cls;
-  return td;
+function renderDisplay(d, hasToken) {
+  $("rehearsal").hidden = d.mode !== "rehearsal";
+  document.body.classList.toggle("is-rehearsal", d.mode === "rehearsal");
+  $("room").textContent = d.room ?? "QPeer counter";
+  number($("now-num"), d.now);
+  number($("next-num"), d.next);
+  $("now-line").textContent = d.room
+    ? nowLine(d)
+    : hasToken
+      ? "Waiting for QPeer…"
+      : "No receiver token: run stage.ts prepare (BLE_DEMO.md).";
+  $("next-line").textContent = nextLine(d);
+  $("next-line").classList.toggle("go", d.next?.status === "come_now");
+
+  const ol = $("events");
+  ol.replaceChildren();
+  if (!d.events.length) {
+    const li = document.createElement("li");
+    li.className = "dim";
+    li.textContent = "Nothing yet";
+    ol.append(li);
+  }
+  for (const e of d.events) {
+    const li = document.createElement("li");
+    const t = document.createElement("time");
+    t.textContent = e.time ?? "";
+    li.append(t, ` ${e.text}`);
+    if (e.sim) {
+      const s = document.createElement("small");
+      s.className = "sim";
+      s.textContent = "(sim)";
+      li.append(s);
+    }
+    ol.append(li);
+  }
+  drawOled($("oled"), d.oled);
 }
 
 function answer(e) {
@@ -51,66 +93,14 @@ function answer(e) {
   return parts.join(" · ");
 }
 
-function renderRoom(room) {
-  if (!room) {
-    $("cur-label").textContent = "–";
-    $("cur-name").textContent = "";
-    $("cur-since").textContent = last?.hasToken
-      ? "Waiting for QPeer…"
-      : "No receiver token: run the BLE seed (BLE_DEMO.md).";
-    return;
-  }
-  $("room").textContent = room.roomName;
-  const cur = room.current;
-  $("cur-label").textContent = label(cur);
-  $("cur-name").textContent = cur?.name ? cur.name : "";
-  $("cur-since").textContent = !cur
-    ? room.status === "closed"
-      ? "The queue is closed"
-      : "Nobody called"
-    : cur.arrivedAt
-      ? `At the counter for ${ago(cur.arrivedAt)} (ticket checked)`
-      : `Called ${ago(cur.calledAt)} ago, not at the door yet`;
-  const nx = room.next;
-  $("next-label").textContent = label(nx);
-  $("next-name").textContent = nx?.name ? nx.name : "";
-  $("next-note").textContent = !nx
-    ? "Nobody waiting"
-    : [
-        nx.comeNowAt
-          ? `"Come to the door now" sent at ${clock(nx.comeNowAt)}`
-          : null,
-        nx.hereAt ? "here, waiting near the door" : null,
-        room.autoNext
-          ? "called automatically when the counter is free"
-          : "staff call them (auto-next off)",
-      ]
-        .filter(Boolean)
-        .join(" · ");
-  const ec = room.earlyCall;
-  const early = $("early");
-  early.className = "early";
-  if (!ec) {
-    early.textContent = cur?.arrivedAt
-      ? "–"
-      : "Starts when someone is at the counter";
-    $("early-note").textContent =
-      `At 20% of ${Math.round(room.perPersonMs / 60000)} min a person`;
-  } else if (ec.sentAt) {
-    early.className = "early sent";
-    early.textContent = ec.sentTo
-      ? `Sent to #${ec.sentTo}`
-      : "Due, nobody waiting";
-    $("early-note").textContent =
-      `at ${clock(ec.sentAt)} · ${Math.round((ec.sentAt - (ec.dueAt - 0.2 * room.perPersonMs)) / 1000)} s after #${ec.forLabel} arrived`;
-  } else {
-    early.textContent = `In ${mmss(ec.dueAt - now())}`;
-    $("early-note").textContent =
-      `"Come to the door now" to the next person, 20% into #${ec.forLabel}'s ~${Math.round(room.perPersonMs / 60000)} min`;
-  }
+function cell(text, cls) {
+  const td = document.createElement("td");
+  td.textContent = text;
+  if (cls) td.className = cls;
+  return td;
 }
 
-function renderBeacons(s) {
+function renderSignals(s) {
   const ul = $("beacons");
   ul.replaceChildren();
   if (!s.beacons.length) {
@@ -150,11 +140,9 @@ function renderBeacons(s) {
   $("thresholds").textContent =
     `Near above ${t.enterDbm} dBm for ${t.enterHoldS} s · gone below ${t.exitDbm} dBm or unheard for ${t.leaveS} s` +
     (t.demoMode ? " (demo mode)" : "");
-}
 
-function renderEvents(s) {
-  const body = $("events");
   if (!s.events.length) return;
+  const body = $("log");
   body.replaceChildren();
   for (const e of s.events.slice(0, 12)) {
     const tr = document.createElement("tr");
@@ -170,32 +158,29 @@ function renderEvents(s) {
   }
 }
 
-function render() {
-  const s = last;
-  if (!s) return;
+function render(s) {
   const sc = s.scanner;
   const scan = sc.error
     ? `scanner error: ${sc.error}`
     : `${sc.state}${sc.mode ? ` (${sc.mode})` : ""}`;
-  $("meta").textContent =
-    `${scan} · ${s.hasToken ? "receiver token set" : "no receiver token"}`;
-  renderRoom(s.room);
-  renderBeacons(s);
-  renderEvents(s);
+  const link = s.display.online
+    ? "QPeer live"
+    : s.hasToken
+      ? "QPeer not reached"
+      : "no receiver token";
+  $("meta").textContent = `${link} · ${scan}`;
+  $("meta").classList.toggle("bad", !s.display.online);
+  renderDisplay(s.display, s.hasToken);
+  renderSignals(s);
 }
 
 function connect() {
   const es = new EventSource("/counter/events");
-  es.onmessage = (m) => {
-    last = JSON.parse(m.data);
-    offset = last.serverTime - Date.now();
-    render();
-  };
+  es.onmessage = (m) => render(JSON.parse(m.data));
   es.onerror = () => {
     $("meta").textContent = "Dashboard not reachable, retrying…";
+    $("meta").classList.add("bad");
   };
 }
 
 connect();
-// Countdowns tick between updates.
-setInterval(render, 250);

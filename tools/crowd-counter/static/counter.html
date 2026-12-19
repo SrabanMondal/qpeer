@@ -9,43 +9,47 @@
 <link rel="stylesheet" href="/static/counter.css">
 </head>
 <body>
+<p class="rehearsal" id="rehearsal" hidden>REHEARSAL · virtual phones, not the live demo</p>
 <header class="top">
-  <div class="brand">QPeer <span class="dim">counter</span> <span id="room" class="room"></span></div>
+  <div class="brand"><span id="room">QPeer counter</span></div>
   <div class="meta" id="meta">Connecting…</div>
 </header>
-<main class="ctr">
-  <section class="pane now" aria-labelledby="now-h">
-    <h2 id="now-h" class="cap">At the counter</h2>
-    <div class="big" id="cur-label">–</div>
-    <p class="who" id="cur-name"></p>
-    <p class="sub dim" id="cur-since">Nobody yet</p>
 
-    <h2 class="cap gap">Next</h2>
-    <div class="row"><span class="mid" id="next-label">–</span><span class="who" id="next-name"></span></div>
-    <p class="sub dim" id="next-note"></p>
-
-    <h2 class="cap gap">Early call</h2>
-    <p class="early" id="early">–</p>
-    <p class="sub dim" id="early-note"></p>
+<main class="board">
+  <section class="slot" aria-labelledby="now-h">
+    <h2 id="now-h" class="cap">Now serving</h2>
+    <p class="num" id="now-num">–</p>
+    <p class="line" id="now-line"></p>
   </section>
-
-  <section class="pane" aria-labelledby="bea-h">
-    <h2 id="bea-h" class="cap">Beacons</h2>
-    <ul class="beacons" id="beacons"></ul>
-    <p class="sub dim" id="thresholds"></p>
+  <section class="slot" aria-labelledby="next-h">
+    <h2 id="next-h" class="cap">Next</h2>
+    <p class="num" id="next-num">–</p>
+    <p class="line" id="next-line"></p>
   </section>
 </main>
-<section class="log" aria-labelledby="log-h">
-  <h2 id="log-h" class="cap">Last events</h2>
-  <table>
-    <thead><tr><th>Time</th><th>Beacon</th><th>Event</th><th>Signal</th><th>QPeer</th></tr></thead>
-    <tbody id="events"><tr><td colspan="5" class="dim">No events yet. Walk up to the door with the phone.</td></tr></tbody>
-  </table>
+
+<section class="strip" aria-label="What happened">
+  <ol id="events"><li class="dim">Nothing yet</li></ol>
 </section>
-<footer class="foot">
-  <p>Only QPeer beacon ids are shown. Other Bluetooth devices and all device addresses are ignored.</p>
-  <p class="dim"><a href="/">Crowd tiles</a></p>
-</footer>
+
+<section class="lower">
+  <figure class="oled">
+    <canvas id="oled" width="128" height="64" role="img" aria-label="OLED preview"></canvas>
+    <figcaption class="dim">OLED preview · 128 × 64, as the ESP32 will draw it</figcaption>
+  </figure>
+
+  <details class="debug">
+    <summary>Signals</summary>
+    <ul class="beacons" id="beacons"></ul>
+    <p class="sub dim" id="thresholds"></p>
+    <table>
+      <thead><tr><th>Time</th><th>Beacon</th><th>Event</th><th>Signal</th><th>QPeer</th></tr></thead>
+      <tbody id="log"><tr><td colspan="5" class="dim">No events yet.</td></tr></tbody>
+    </table>
+    <p class="sub dim">Only QPeer beacon ids are shown. Other Bluetooth devices and all device addresses are ignored.</p>
+  </details>
+</section>
+<script src="/static/oled.js" defer></script>
 <script src="/static/counter.js" defer></script>
 </body>
 </html>

@@ -7,8 +7,12 @@ person comes in, QPeer marks them **served** and calls the next person by itself
 at the counter is 20% into their service, the next person gets "You're next. Come to the door
 now."
 
-No app change is needed. The demo room is **Demo · Eye Clinic Room 1** near Residency Road
-(about 3 min a person, so the early call comes about 36 s after someone arrives).
+No app change is needed. The demo room is **Demo · Eye Clinic Room 1** at MIET, Kot Bhalwal
+(moved from Residency Road on 2026-12-19; joins within 1000 m; 3 min a person, so the early
+call comes 36 s after someone arrives).
+
+For the presentation with two real phones and the QPeer app, see
+[Stage demo (MIET)](#stage-demo-miet) below.
 
 ## What the phone sends
 
@@ -77,8 +81,9 @@ node scripts/demo/ble-seed.ts --local
 It resets the room: the queue closes and opens again, tickets #1 Asha Verma, #2 Ravi Kumar,
 #3 Meera Gupta and #4 Imran Sheikh are added, **#1 is called**, `QPDEMO01` → #1 and
 `QPDEMO02` → #2, auto-next is on, and a new receiver token goes to the gitignored
-`tools/crowd-counter/.env.ble` (never printed; the old token stops working). Re-run it before
-each demo.
+`tools/crowd-counter/.env.ble` (never printed; the old token stops working). A reset also
+makes the room forget the per-person time it learned from earlier runs, so the early call
+always comes 36 s after an arrival. Re-run it before each demo.
 
 **One phone:** play #1 first. When #1 is served and #2 is called, move the id to #2 without
 starting over:
@@ -98,10 +103,15 @@ uv run python -m crowd_dashboard            # crowd tiles + the gate (because .e
 uv run python -m crowd_dashboard --no-tiles # the gate only
 ```
 
-Open http://localhost:8000/counter. It shows the room, each QPeer beacon heard with a live
-signal bar (the two marks are the near and gone thresholds) and its state (near / far / gone),
-the ticket at the counter, the next ticket, the early call with its countdown, and the last events
-with QPeer's answer to each. The crowd tiles stay at http://localhost:8000.
+Open http://localhost:8000/counter. It is a display for a projector, with no buttons: NOW
+SERVING and NEXT in large type, a line under each, a short strip of what happened, and a
+preview of the 128 × 64 OLED screen (see [Display state](#display-state)). The beacons heard,
+with live signal bars (the two marks are the near and gone thresholds), their state (near /
+far / gone) and the gate's events with QPeer's answers are in **Signals**, collapsed at the
+bottom. The crowd tiles stay at http://localhost:8000.
+
+The dashboard reads `.env.ble` again when a seed or `stage.ts` rewrites it (within 3 s), so
+it can keep running across resets.
 
 `--no-ble` turns the gate off; `--ble` turns it on without `.env.ble` (it then only shows
 signals and sends nothing).
@@ -143,6 +153,144 @@ heard above `exitDbm` for 2 s but is not near, the gate sends **seen**. It check
 only tells QPeer that a person who is already here (with the phone in a bag, say) now has this
 id, so the old id going quiet does not mark them served. When that id goes, the gate sends
 **left** for it, as for a near one.
+
+## Stage demo (MIET)
+
+Two real phones with the QPeer app: the owner's Oppo and a friend's Redmi. Nobody opens Business
+mode or taps a staff button. The owner runs one command, once, at a known moment. Everything
+else is the laptop hearing the phones and QPeer's own early call.
+
+All commands below are for PowerShell at the repo root (PowerShell drops npm's `--`, so they
+call `node` directly). `stage.ts` talks only to the demo Worker.
+
+### Timings
+
+- 3 min a person, so the early call ("You're next · come to the door now") comes **36 s** after
+  someone checks in (20%). Every `prepare` makes the room forget the time it learned before,
+  so this stays 36 s.
+- The laptop checks a phone in about 4–6 s after it comes near (above −65 dBm for 2 s, on a
+  3 s average). A phone that goes quiet counts as gone after 20 s (demo mode).
+- Joins work within 1000 m of the MIET pin (OpenStreetMap node 9792271703, a point, not a
+  campus outline).
+
+### Phones (the day before)
+
+1. QPeer **1.0.2** on both (Profile → About). A 1.0.1 or 1.0.0 app has no hands-free check-in.
+2. A **different Google account** on each phone.
+3. **Notifications** allowed (the early call is a notification; no permission, no wake).
+4. **Nearby devices** allowed (Android 12+; the ticket row asks for it).
+5. Bluetooth and location on.
+6. Background: on the **Oppo**, QPeer set to **Allow background activity** (Battery → app
+   settings). Measured 2026-12-18: with it, 24 min screen-off passed; with the default
+   "Smart mode", ColorOS froze the app. On the **Redmi / Xiaomi** this is **not measured**.
+   Set QPeer's battery saver to "No restrictions" and Autostart on, then try the whole run
+   once at home (below) with the screen off.
+
+`prepare` reads what it can over USB (model, app version, notifications, nearby devices,
+battery exemption) for any phone on `adb devices`. It only reads.
+
+### Before the audience comes in
+
+```
+node scripts/demo/stage.ts --env demo prepare
+cd tools/crowd-counter
+uv run python -m crowd_dashboard
+```
+
+`prepare` checks the demo API, D1's rows written today (it warns above 70k: the free plan
+allows 100k a day for the whole account, and that was hit on 2026-12-18), the laptop's
+Bluetooth adapter and the phones, then resets the room: **#1 at the counter** (called and
+checked in), **#2 waiting**, auto-next on. Both are pretend people, marked "(sim)". It writes a
+new receiver token to `.env.ble` and prints the room. It runs no history seed (it writes about
+40 D1 rows; a history seed writes about 10k).
+
+Window 1: http://localhost:8000 (the 4 camera tiles). Window 2, on the projector:
+http://localhost:8000/counter. If the dashboard was already running, leave it: it picks up
+the new token by itself.
+
+### The run
+
+| # | You do | Say (suggestion) | Counter shows | Phones show |
+|---|---|---|---|---|
+| 1 | Show both windows | "Cameras estimate the crowd; this is the room's door display." | NOW #1 (sim) checked in · NEXT #2 (sim) | – |
+| 2 | Owner, then friend: join **Demo · Eye Clinic Room 1** in the app | "We join like anyone, from the map." | NEXT #2 stays; #3, #4 wait | #3 / #4; "Hands-free check-in is on. Just walk to the counter." |
+| 3 | `node scripts/demo/stage.ts --env demo step` | "The doctor finishes with #1." | "#1 served", "#2 checked in"; NOW #2 | – |
+| 4 | Wait about 36 s | "At 20% into #2's visit, QPeer calls the next person." | "#3 asked to come"; NEXT #3 · on the way · come-now sent | Owner: "You're next · come to the door now" |
+| 5 | Owner walks into the room | "No tap: the laptop hears my phone." | "#2 served", "#3 checked in"; NOW #3 · NEXT #4 | Owner: at the counter |
+| 6 | Wait about 36 s | – | "#4 asked to come" | Friend: "come to the door now" |
+| 7 | Friend walks in, owner walks out | "The next person coming in ends my visit." | "#3 served", "#4 checked in"; NOW #4 | Owner: served; friend: at the counter |
+
+**Keep both phones outside the room (well away from the laptop) until each gets its
+notification.** A phone heard near the door before its call is only noted as "at the door"
+and the laptop will not announce it again while it stays near.
+
+The OLED preview under the strip is what an ESP32 with a 128 × 64 screen will show at the door
+later (see [Display state](#display-state)).
+
+### If a step fails
+
+- **What is the room doing?** `node scripts/demo/stage.ts --env demo status` (who is at the
+  counter, who waits, the early call).
+- **`step` refuses:** it only runs from #1 at the counter, #2 next and someone waiting after
+  #2. Join from the phones first. Already ran: carry on. Start over: `prepare` (both phones
+  join again).
+- **The laptop does not hear a phone** (no "checked in" a few seconds after walking in): open
+  **Signals** at the bottom of the counter page. No id at all: Bluetooth off on the phone,
+  "Nearby devices" refused, or the app was frozen (background setting). Last resort, same
+  effect as being heard at the door: `node scripts/demo/stage.ts --env demo arrive 3` (or 4).
+- **A phone was noted "at the door" too early:** walk out for 20 s and come back in.
+- **No notification:** the counter still shows "asked to come"; walk in anyway. Without the
+  app, the ticket's counter code (ticket screen → Show ticket code) is the manual check.
+- **"QPeer not reached" on the page:** network. The display keeps the last state and says so.
+
+### Rehearsal without phones
+
+```
+node scripts/demo/stage.ts --env demo rehearse
+cd tools/crowd-counter
+uv run python -m crowd_dashboard --no-tiles --rehearse
+node scripts/demo/stage.ts --env demo step
+```
+
+`rehearse` makes #3 and #4 pretend people too and binds them to the virtual phones `QPDEMO03`
+/ `QPDEMO04`. The dashboard with `--rehearse` plays them through the same gate code: each walks
+in 5 s after its early call, and #3 walks out when #4 is in. The page shows a yellow
+**REHEARSAL** bar. It cannot reach the live demo: the token file says `STAGE_MODE=rehearsal`,
+the live dashboard refuses it (and a rehearsal dashboard refuses a live one), and the next
+`prepare` revokes the rehearsal token and leaves QPDEMO03/04 unbound. `prepare` also warns
+if a rehearsal dashboard is still running on port 8000.
+
+**At home with the phones:** pin the room near you, so the joins pass the 1000 m check:
+`node scripts/demo/stage.ts --env demo prepare --lat <deg> --lng <deg>`. The location is
+sent to the demo server only and never printed. Run `prepare` without them before the show
+to move the room back to MIET.
+
+## Display state
+
+`GET http://localhost:8000/api/display` (the dashboard; start it with `--host 0.0.0.0` for a
+device on the same network). The counter page and its OLED preview draw from this one object;
+the ESP32 will poll it the same way. Version 1:
+
+| Field | Meaning |
+|---|---|
+| `v` | `1` |
+| `mode` | `"live"` or `"rehearsal"` |
+| `room` | The room's name, or null before QPeer answered |
+| `online` | QPeer answered within the last 15 s |
+| `now` | The ticket at the counter, or null: `{ label, sim, status, time }`; `status` `"checked_in"` (time = check-in) or `"called"` (time = called) |
+| `next` | Who the next call takes, or null: `{ label, sim, status, time }`; `status` `"come_now"` (time = when the early call went), `"at_door"` (heard near, still waiting), `"waiting"` (time null) |
+| `events` | At most 5, newest first: `{ time, text, sim }`, e.g. "#3 checked in", "#4 asked to come", "#3 served", "#2 called", "#4 at the door" |
+| `oled` | Three lines for the 128 × 64 screen (below) |
+| `at` | The dashboard's clock, epoch ms |
+
+`label` is the ticket number as shown ("3"). `sim` is true for a person staff added by name (in
+the demo, the pretend people). `time` is "HH:MM" on the laptop's clock.
+
+**OLED:** draw `oled[0]` at text size 2 from (0, 0), `oled[1]` at size 2 from (0, 24),
+`oled[2]` at size 1 from (0, 56), white on black. Size 1 is a 5 × 7 glyph in a 6 × 8 cell (21
+characters a line); size 2 doubles each pixel (10 characters). Use the font table `OLED_FONT`
+in `static/oled.js` (upper case, digits, `# : - . , / ?` and space), so the device matches the
+preview pixel for pixel. The dashboard keeps each line within its length and in that set.
 
 ## Troubleshooting
 
