@@ -59,7 +59,7 @@ export function CrowdSection({ crowd }: { crowd: CrowdInsights }) {
             />
           )}
           <InfoRow
-            label="Wait seen by camera"
+            label="Wait from crowd size"
             value={`${formatMinutes(crowd.avgWaitMin)} · longest ${formatMinutes(crowd.peakWaitMin)}`}
           />
           {crowd.visitorsPerDay === null ? null : (
