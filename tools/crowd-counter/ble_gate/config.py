@@ -19,6 +19,10 @@ class BleSettings:
     demo_mode: bool
     api_url: str | None
     token: str | None  # never logged or sent to the page
+    # STAGE_MODE in .env.ble: "rehearsal" when `stage.ts rehearse` wrote it, else "live".
+    stage_mode: str = "live"
+    # The token file, so a running gate picks up the token a new prepare writes.
+    env_path: Path | None = None
 
 
 def read_env_file(path: Path) -> dict[str, str]:
@@ -58,4 +62,6 @@ def load(settings_path: Path = DEFAULT_SETTINGS, env_path: Path = DEFAULT_ENV, d
         demo_mode=demo_mode,
         api_url=api_url,
         token=env.get("BLE_TOKEN") or None,
+        stage_mode="rehearsal" if env.get("STAGE_MODE") == "rehearsal" else "live",
+        env_path=env_path,
     )
