@@ -44,7 +44,7 @@ export function CrowdSection({ crowd }: { crowd: CrowdInsights }) {
     <>
       <InsightSection
         title="People here"
-        sub={`From the camera, ${Math.round(crowd.cameraHours)} h. People in the room at a moment, not visits.`}
+        sub={`From ${Math.round(crowd.cameraHours)} hours of camera.`}
       >
         <View>
           <InfoRow
@@ -54,13 +54,13 @@ export function CrowdSection({ crowd }: { crowd: CrowdInsights }) {
           <InfoRow label="Most at once" value={peakText(crowd)} />
           {crowd.queueSharePct === null ? null : (
             <InfoRow
-              label="Waiting in QPeer"
+              label="In your QPeer queue"
               value={inTenText(crowd.queueSharePct)}
             />
           )}
           <InfoRow
-            label="Crowd wait"
-            value={`${formatMinutes(crowd.avgWaitMin)} · most ${formatMinutes(crowd.peakWaitMin)}`}
+            label="Wait seen by camera"
+            value={`${formatMinutes(crowd.avgWaitMin)} · longest ${formatMinutes(crowd.peakWaitMin)}`}
           />
           {crowd.visitorsPerDay === null ? null : (
             <InfoRow
@@ -70,14 +70,12 @@ export function CrowdSection({ crowd }: { crowd: CrowdInsights }) {
           )}
         </View>
         <ThemedText type="small" themeColor="muted">
-          "Waiting in QPeer" compares people in your queues with people counted
-          at the same minutes. The estimate divides everyone counted by the
-          average stay (wait + time per person).
+          The camera counts people in the room, not visits.
         </ThemedText>
       </InsightSection>
       <HeatStrip
         title="Fullest hours"
-        sub="Average people here. Darker is fuller."
+        sub="People here each hour, on average."
         rows={crowd.strip.days.map((d) => ({
           weekday: d.weekday,
           values: d.avgPresent,
@@ -107,7 +105,7 @@ export function UsageSection({ usage }: { usage: Utilisation }) {
       {usage.quietest.length > 0 ? (
         <View>
           <ThemedText type="small" themeColor="muted">
-            Most often idle
+            Often open with no one served
           </ThemedText>
           {usage.quietest.map((s) => (
             <InfoRow
@@ -119,8 +117,7 @@ export function UsageSection({ usage }: { usage: Utilisation }) {
         </View>
       ) : null}
       <ThemedText type="small" themeColor="muted">
-        Busy is people served × time per person ÷ time open. Paused time is not
-        open time.
+        Busy means the counter was serving someone.
       </ThemedText>
     </InsightSection>
   );

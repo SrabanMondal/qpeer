@@ -26,19 +26,20 @@ export function pctText(pct: number | null): string {
 
 export type DeltaTone = "good" | "bad" | "neutral";
 
-/** "the week before" / "the 4 weeks before" — what `previous` covers. */
+/** "last week" / "the 4 weeks before" — what `previous` covers. */
 export function periodText(range: number): string {
   return range === 7 ? "last week" : "the 4 weeks before";
 }
 
 /**
- * Small "vs before" line under a KPI. `lowerIsBetter` for waits and
- * no-shows. Null when either side has no value or nothing changed.
+ * Small change line under a KPI ("3 min shorter", "12% more", "was 10%");
+ * the note under the tiles says what it compares with. `lowerIsBetter` for
+ * waits and no-shows. Null when either side has no value or nothing changed.
  */
 export function deltaLine(
   cur: number | null,
   prev: number | null,
-  o: { unit: "min" | "pct" | "count"; lowerIsBetter: boolean; range: number },
+  o: { unit: "min" | "pct" | "count"; lowerIsBetter: boolean },
 ): { text: string; tone: DeltaTone } | null {
   if (cur === null || prev === null) return null;
   let diff = cur - prev;
@@ -49,7 +50,8 @@ export function deltaLine(
     text = `${Math.abs(diff)} min ${diff < 0 ? "shorter" : "longer"}`;
   } else if (o.unit === "pct") {
     if (diff === 0) return null;
-    text = `${Math.abs(diff)} pts ${diff < 0 ? "lower" : "higher"}`;
+    // A rate's change in plain words: what it was before.
+    text = `was ${prev}%`;
   } else {
     if (diff === 0 || prev === 0) return null;
     const rel = Math.round((Math.abs(diff) * 100) / prev);
@@ -58,7 +60,7 @@ export function deltaLine(
   }
   const better = o.lowerIsBetter ? diff < 0 : diff > 0;
   return {
-    text: `${text} than ${periodText(o.range)}`,
+    text,
     tone:
       o.unit === "count"
         ? better
@@ -70,27 +72,34 @@ export function deltaLine(
   };
 }
 
-/** KPI tiles in display order (INS-03…05). */
-export function kpis(t: AnalyticsTotals, p: AnalyticsTotals, range: number) {
+/**
+ * KPI tiles in display order (INS-03…05). `compare` is false when the data
+ * does not cover the whole period before (`previousCovered`): no change
+ * lines then, even on an answer saved before the server stopped sending them.
+ */
+export function kpis(t: AnalyticsTotals, p: AnalyticsTotals, compare: boolean) {
+  const delta = (
+    cur: number | null,
+    prev: number | null,
+    o: Parameters<typeof deltaLine>[2],
+  ) => (compare ? deltaLine(cur, prev, o) : null);
   return [
     {
       key: "served",
       label: "Served",
       value: String(t.served),
-      delta: deltaLine(t.served, p.served, {
+      delta: delta(t.served, p.served, {
         unit: "count",
         lowerIsBetter: false,
-        range,
       }),
     },
     {
       key: "wait",
       label: "Average wait",
       value: minutesText(t.avgWaitMs),
-      delta: deltaLine(t.avgWaitMs, p.avgWaitMs, {
+      delta: delta(t.avgWaitMs, p.avgWaitMs, {
         unit: "min",
         lowerIsBetter: true,
-        range,
       }),
     },
     {
@@ -103,15 +112,14 @@ export function kpis(t: AnalyticsTotals, p: AnalyticsTotals, range: number) {
       key: "noshow",
       label: "Didn't come",
       value: pctText(t.noShowPct),
-      delta: deltaLine(t.noShowPct, p.noShowPct, {
+      delta: delta(t.noShowPct, p.noShowPct, {
         unit: "pct",
         lowerIsBetter: true,
-        range,
       }),
     },
     {
       key: "eta",
-      label: "Wait estimates right",
+      label: "Correct wait estimates",
       value: pctText(t.etaAccuracyPct),
       delta: null,
     },
@@ -126,7 +134,7 @@ export function dayLabel(d: Pick<AnalyticsDay, "date">): string {
   return `${names[wd]} ${Number(day)}`;
 }
 
-/** "9 Nov" for a week start. */
+/** "9 Nov" for a week start or a chart's x axis. */
 export function shortDate(date: string): string {
   const months = [
     "Jan",
@@ -164,7 +172,7 @@ export function peakRowLabel(
   const name = WEEKDAY_NAMES[row.weekday];
   return best < 0
     ? `${name}: no visits`
-    : `${name}: busiest ${hourRangeLabel(best, best + 1)}, about ${bestV} joins`;
+    : `${name}: busiest ${hourRangeLabel(best, best + 1)}, about ${bestV} people joining`;
 }
 
 /** "Tue 3–4 PM" for a weekday and an IST hour. */

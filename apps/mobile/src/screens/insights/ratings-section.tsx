@@ -35,10 +35,10 @@ const LANE_WORD: Record<RatingLane, string> = {
   priority: "Priority customers",
 };
 
-/** "Regular customers: 3 ratings so far. Customers see them from 5." */
+/** "Regular customers: 3 ratings, public from 5." */
 function waitingLine(lane: RatingLane, l: LaneRating): string | null {
   if (l.count === 0 || l.count >= RATING_MIN_COUNT) return null;
-  return `${LANE_WORD[lane]}: ${l.count} ${l.count === 1 ? "rating" : "ratings"} so far. Customers see them from ${RATING_MIN_COUNT}.`;
+  return `${LANE_WORD[lane]}: ${l.count} ${l.count === 1 ? "rating" : "ratings"}, public from ${RATING_MIN_COUNT}.`;
 }
 
 /**
@@ -72,7 +72,7 @@ export function RatingsSection({
   const lines = data ? ratingLines(data, priorityLane !== null) : [];
   const sub =
     lines.length > 0
-      ? `Numbers count the last ${ratingWindowDays(data)} days.`
+      ? `From the last ${ratingWindowDays(data)} days.`
       : undefined;
 
   let body: ReactNode;
@@ -92,8 +92,7 @@ export function RatingsSection({
   } else if (data.recent.length === 0) {
     body = (
       <ThemedText type="body" themeColor="muted">
-        No ratings yet. People can rate a visit for 3 days after they are
-        served.
+        No ratings yet. People can rate up to 3 days after a visit.
       </ThemedText>
     );
   } else {
@@ -208,7 +207,7 @@ function NotePart({
         <BusinessNoteBlock businessName={businessName} note={note} />
       ) : (
         <ThemedText type="body" themeColor="muted">
-          Customers see it under your ratings, with its date.
+          Customers see it under your ratings.
         </ThemedText>
       )}
       {isOwner ? (
@@ -265,8 +264,7 @@ function NoteSheet({
   return (
     <Sheet visible={visible} onDismiss={onClose} title="Edit note">
       <ThemedText type="body" themeColor="muted">
-        Everyone sees it on your business page, under the ratings. Leave it
-        empty to remove it.
+        Shown under your ratings. Leave it empty to remove it.
       </ThemedText>
       <TextField
         label="Note"

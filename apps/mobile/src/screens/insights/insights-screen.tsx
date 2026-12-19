@@ -4,7 +4,9 @@ import {
   type EarningsResponse,
   type Insight,
   type InsightsRangeDays,
+  previousCovered,
   priorityLaneLabel,
+  STATS_MIN_SAMPLES,
 } from "@qpeer/shared";
 import { useRouter } from "expo-router";
 import { type ReactNode, useEffect } from "react";
@@ -78,30 +80,44 @@ async function saveInsights(
  */
 function KpiGrid({ data }: { data: AnalyticsResponse }) {
   const theme = useTheme();
+  const tiles = kpis(
+    data.totals,
+    data.previous,
+    previousCovered(data.firstDataAt, data.from, data.rangeDays),
+  );
+  const changes = tiles.some((k) => k.delta !== null);
   return (
-    <View style={styles.grid}>
-      {kpis(data.totals, data.previous, data.rangeDays).map((k) => (
-        <View
-          key={k.key}
-          style={[styles.tile, { backgroundColor: theme.surfaceLow }]}
-          accessible
-          accessibilityLabel={`${k.label}: ${k.value}${k.delta ? `, ${k.delta.text}` : ""}`}
-        >
-          <ThemedText type="small" themeColor="muted">
-            {k.label}
-          </ThemedText>
-          <UnitText value={k.value} />
-          {k.delta ? (
-            <ThemedText
-              type="small"
-              themeColor={k.delta.tone === "bad" ? "onSurface" : "muted"}
-            >
-              {k.delta.text}
+    <>
+      <View style={styles.grid}>
+        {tiles.map((k) => (
+          <View
+            key={k.key}
+            style={[styles.tile, { backgroundColor: theme.surfaceLow }]}
+            accessible
+            accessibilityLabel={`${k.label}: ${k.value}${k.delta ? `, ${k.delta.text}, compared with ${periodText(data.rangeDays)}` : ""}`}
+          >
+            <ThemedText type="small" themeColor="muted">
+              {k.label}
             </ThemedText>
-          ) : null}
-        </View>
-      ))}
-    </View>
+            <UnitText value={k.value} />
+            {k.delta ? (
+              <ThemedText
+                type="small"
+                themeColor={k.delta.tone === "bad" ? "onSurface" : "muted"}
+              >
+                {k.delta.text}
+              </ThemedText>
+            ) : null}
+          </View>
+        ))}
+      </View>
+      {/* What the tiles' changes compare with; none without changes. */}
+      {changes ? (
+        <ThemedText type="small" themeColor="muted">
+          {`Compared with ${periodText(data.rangeDays)}.`}
+        </ThemedText>
+      ) : null}
+    </>
   );
 }
 
@@ -126,8 +142,7 @@ function InsightRows({
   if (rows.length === 0) {
     return (
       <ThemedText type="body" themeColor="muted">
-        No clear patterns yet. Tips appear here once there are enough visits to
-        be sure.
+        Nothing stands out yet. Check back after more visits.
       </ThemedText>
     );
   }
@@ -158,8 +173,7 @@ function Counts({ data }: { data: AnalyticsResponse }) {
         <InfoRow label="Gave up waiting" value={pctText(t.abandonmentPct)} />
       </View>
       <ThemedText type="small" themeColor="muted">
-        "Gave up" counts people who left or cancelled out of everyone who
-        joined. Percentages and averages show once there are 20 visits.
+        {`A dash means fewer than ${STATS_MIN_SAMPLES} visits so far.`}
       </ThemedText>
     </InsightSection>
   );
@@ -314,11 +328,7 @@ export function InsightsScreen() {
       <EmptyState
         icon="storefront"
         title="No business yet"
-        message={
-          payments
-            ? "Create a business and a queue. Busy hours, waits and earnings show here after your first day."
-            : "Create a business and a queue. Busy hours and waits show here after your first day."
-        }
+        message="Create a business and a queue to see insights here."
         action={
           <Button
             title="Create a business"
@@ -352,8 +362,8 @@ export function InsightsScreen() {
     body = (
       <EmptyState
         icon="insights"
-        title="Insights appear after your first day of queues"
-        message="Open a queue and serve a few people. Busy hours, average waits and who didn't come show here the next day."
+        title="Insights start after your first day"
+        message="Open a queue and serve a few people."
       />
     );
   } else {
@@ -361,14 +371,10 @@ export function InsightsScreen() {
       <>
         {usingSaved && saved ? (
           <ThemedText type="small" themeColor="muted">
-            {`Saved ${formatAge(saved.savedAt)}. Pull down to refresh when you're online.`}
+            {`Saved ${formatAge(saved.savedAt)}. Pull down to refresh.`}
           </ThemedText>
         ) : null}
         <KpiGrid data={data} />
-        {/* Explains the tiles' changes, right under them. */}
-        <ThemedText type="small" themeColor="muted">
-          {`Changes compare with ${periodText(data.rangeDays)}, up to the same time of day.`}
-        </ThemedText>
         <InsightSection title="What stands out">
           <InsightRows
             insights={data.insights}
