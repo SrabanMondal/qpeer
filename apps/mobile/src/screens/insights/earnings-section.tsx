@@ -142,7 +142,7 @@ export function EarningsSection({
       <EmptyState
         icon="payments"
         title="No earnings yet"
-        message="Paid reservations and Priority Passes show here with your share. Walk-ins pay you directly, outside QPeer."
+        message="Fees paid in QPeer show here, not walk-in payments."
       />
     );
   } else {
@@ -173,12 +173,12 @@ export function EarningsSection({
             value={formatRupees(t.platformSharePaise)}
           />
           <InfoRow
-            label={`Fees kept when they didn't come (${t.forfeits})`}
+            label={`Kept when they didn't come (${t.forfeits})`}
             value={formatRupees(t.forfeitedPaise)}
           />
         </View>
         <ThemedText type="small" themeColor="muted">
-          {`You keep ${first.businessSharePct}% of each fee, after refunds. Test mode: no real money moves.`}
+          {`You keep ${first.businessSharePct}% of each fee. Test mode, no real money.`}
         </ThemedText>
         <Periods days={first.days} range={range} />
         <InsightSection title="Money in and out">

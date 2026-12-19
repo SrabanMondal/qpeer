@@ -44,6 +44,11 @@ const clinic: DemoQueueProfile = {
   priorityCancelRefundPct: 50,
 };
 
+/** The first analytics hour of a history (what the API reads as `firstDataAt`). */
+function firstHour(rows: readonly { hourStart: number }[]): number | null {
+  return rows.length > 0 ? Math.min(...rows.map((r) => r.hourStart)) : null;
+}
+
 const opts = {
   now: NOW,
   weeks: 6,
@@ -139,12 +144,33 @@ describe("demo history generator (DEM-02, DEM-03)", () => {
   });
 
   it("gives the owner something to read on the Insights tab", () => {
-    const r = buildAnalytics(h.analytics, { now: NOW, rangeDays: 28 });
+    const r = buildAnalytics(h.analytics, {
+      now: NOW,
+      rangeDays: 28,
+      firstDataAt: firstHour(h.analytics),
+    });
     expect(r.totals.avgWaitMs).not.toBeNull();
     expect(r.totals.etaAccuracyPct).toBeGreaterThanOrEqual(70);
     expect(r.totals.etaAccuracyPct).toBeLessThanOrEqual(90);
     expect(r.insights.length).toBeGreaterThan(0);
     expect(r.insights[0]?.kind).toBe("busiest");
+  });
+
+  it("6 weeks of history: 7 days compare, 28 days do not (no false jump)", () => {
+    const firstDataAt = firstHour(h.analytics);
+    const week = buildAnalytics(h.analytics, {
+      now: NOW,
+      rangeDays: 7,
+      firstDataAt,
+    });
+    expect(week.previous.served).toBeGreaterThan(0);
+    const month = buildAnalytics(h.analytics, {
+      now: NOW,
+      rangeDays: 28,
+      firstDataAt,
+    });
+    expect(month.previous.served).toBe(0);
+    expect(month.insights.every((i) => i.kind === "busiest")).toBe(true);
   });
 
   it("gives every open hour its open time (the opening ranges)", () => {
@@ -154,7 +180,11 @@ describe("demo history generator (DEM-02, DEM-03)", () => {
       const half = (day === "mon" || day === "tue") && time === "20:00";
       expect(r.openMs).toBe(half ? 30 * 60_000 : HOUR);
     }
-    const r = buildAnalytics(h.analytics, { now: NOW, rangeDays: 28 });
+    const r = buildAnalytics(h.analytics, {
+      now: NOW,
+      rangeDays: 28,
+      firstDataAt: firstHour(h.analytics),
+    });
     expect(r.utilisation?.busyPct).toBeGreaterThan(20);
     expect(r.utilisation?.busyPct).toBeLessThan(100);
   });
@@ -188,6 +218,7 @@ describe("demo crowd history (2026-12-18)", () => {
       now: NOW,
       rangeDays: 28,
       crowd: h.crowd,
+      firstDataAt: firstHour(h.analytics),
     });
     const c = r.crowd;
     expect(c).not.toBeNull();

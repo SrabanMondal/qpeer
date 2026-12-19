@@ -10,6 +10,7 @@ import {
   crowdQueueShare,
   emptySums,
   inTenText,
+  isIdlePattern,
   visitorsPerDay,
 } from "./insights";
 
@@ -74,7 +75,12 @@ function full(
   crowd: CrowdHourRow[] = [],
   rangeDays: 7 | 28 = 7,
 ) {
-  const r = buildAnalytics(rows, { now: NOW, rangeDays, crowd });
+  const r = buildAnalytics(rows, {
+    now: NOW,
+    rangeDays,
+    crowd,
+    firstDataAt: ist(2026, 1, 1),
+  });
   AnalyticsResponse.parse({
     ...r,
     businessId: "b",
@@ -179,10 +185,8 @@ describe("counter usage", () => {
     expect(u?.busyPct).toBe(Math.round((15 * 4 * 100) / 245));
     expect(u?.openHours).toBe(4);
     expect(u?.idleHours).toBe(2);
-    expect(u?.quietest).toEqual([
-      { weekday: "mon", hour: 11, idle: 1, open: 1 },
-      { weekday: "tue", hour: 11, idle: 1, open: 1 },
-    ]);
+    // Each was idle once only: a one-off, not a pattern, so not listed.
+    expect(u?.quietest).toEqual([]);
   });
 
   it("puts the slot most often idle first", () => {
@@ -192,14 +196,66 @@ describe("counter usage", () => {
       rows.push(row(ist(2026, 10, d, 15), { openMs: HOUR }));
     }
     rows.push(served(ist(2026, 11, 6, 15), 2, HOUR));
-    rows.push(row(ist(2026, 11, 9, 16), { openMs: HOUR }));
+    // Mondays 26 Oct and 2 Nov idle at 4 PM, 9 Nov too: 3 of 3.
+    for (const [m, d] of [
+      [10, 26],
+      [11, 2],
+      [11, 9],
+    ] as const) {
+      rows.push(row(ist(2026, m, d, 16), { openMs: HOUR }));
+    }
     const r = full(rows, [], 28);
-    expect(r.utilisation?.quietest[0]).toEqual({
-      weekday: "fri",
-      hour: 15,
-      idle: 3,
-      open: 4,
-    });
+    expect(r.utilisation?.quietest).toEqual([
+      { weekday: "mon", hour: 16, idle: 3, open: 3 },
+      { weekday: "fri", hour: 15, idle: 3, open: 4 },
+    ]);
+  });
+
+  it("lists a slot only when idle at least twice and at least half the times open", () => {
+    const rows: AnalyticsHourRow[] = [];
+    // Fri 11 PM: open once, idle once ("1 of 1"): too few.
+    rows.push(row(ist(2026, 11, 6, 23), { openMs: HOUR }));
+    // Fri 7 PM: open 4 times, idle once ("1 of 4"): too few.
+    rows.push(row(ist(2026, 10, 16, 19), { openMs: HOUR }));
+    for (const d of [23, 30]) {
+      rows.push(served(ist(2026, 10, d, 19), 2, HOUR));
+    }
+    rows.push(served(ist(2026, 11, 6, 19), 2, HOUR));
+    // Tue 10 AM: open 4 times, idle twice ("2 of 4"): exactly half, listed.
+    for (const d of [20, 27]) {
+      rows.push(row(ist(2026, 10, d, 10), { openMs: HOUR }));
+    }
+    rows.push(served(ist(2026, 11, 3, 10), 2, HOUR));
+    rows.push(served(ist(2026, 11, 10, 10), 2, HOUR));
+    // Wed 2 PM: open twice, idle once ("1 of 2"): half, but only once.
+    rows.push(row(ist(2026, 11, 4, 14), { openMs: HOUR }));
+    rows.push(served(ist(2026, 11, 11, 14), 2, HOUR));
+    const r = full(rows, [], 28);
+    expect(r.utilisation?.idleHours).toBe(5);
+    expect(r.utilisation?.quietest).toEqual([
+      { weekday: "tue", hour: 10, idle: 2, open: 4 },
+    ]);
+
+    // Nothing qualifies: an empty list (the app shows nothing).
+    const none = full(
+      [
+        row(ist(2026, 11, 6, 23), { openMs: HOUR }),
+        row(ist(2026, 11, 9, 9), { openMs: HOUR }),
+      ],
+      [],
+      28,
+    );
+    expect(none.utilisation?.quietest).toEqual([]);
+  });
+
+  it("the idle rule: at least twice and at least half the times open", () => {
+    const slot = (idle: number, open: number) =>
+      isIdlePattern({ weekday: "mon", hour: 9, idle, open });
+    expect(slot(1, 1)).toBe(false);
+    expect(slot(1, 4)).toBe(false);
+    expect(slot(2, 4)).toBe(true);
+    expect(slot(2, 5)).toBe(false);
+    expect(slot(3, 5)).toBe(true);
   });
 });
 

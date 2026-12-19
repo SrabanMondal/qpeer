@@ -99,6 +99,7 @@ export async function businessAnalytics(
     now,
     rangeDays: q.range,
     crowd: (crowd?.results ?? []) as CrowdHourRow[],
+    firstDataAt,
   });
   return {
     businessId,

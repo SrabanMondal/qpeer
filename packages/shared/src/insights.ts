@@ -339,7 +339,10 @@ export const Utilisation = z.object({
   /** Hours open at least 30 min, and those of them that served nobody. */
   openHours: int(),
   idleHours: int(),
-  /** The weekday × hours most often open with nobody served (up to 3). */
+  /**
+   * The weekday × hours most often open with nobody served (up to 3): only
+   * those idle at least twice and at least half of the times open.
+   */
   quietest: z.array(IdleSlot).max(3),
 });
 export type Utilisation = z.infer<typeof Utilisation>;
@@ -369,7 +372,11 @@ export const AnalyticsResponse = z.object({
   /** The business's queues, for the filter. */
   queues: z.array(InsightsQueue),
   totals: AnalyticsTotals,
-  /** The same length of time just before `from`, up to the same time of day. */
+  /**
+   * The same length of time just before `from`, up to the same time of day.
+   * All zero and null when the business's data does not cover that whole
+   * period (`previousCovered`), so no app shows a change against it.
+   */
   previous: AnalyticsTotals,
   days: z.array(AnalyticsDay),
   peak: PeakHours,
@@ -417,6 +424,47 @@ export function insightsWindow(
     // half-finished day, never with a whole one.
     previousTo: now - rangeDays * DAY_MS,
   };
+}
+
+/**
+ * True when the business has data for the whole period before the range,
+ * so changes against it mean something. A business whose history starts
+ * inside that period (new, or a demo seeded 6 weeks ago with a 28-day range)
+ * would show a false jump. The first day counts whole: data that starts at
+ * 9 AM on the day the period starts still covers it.
+ */
+export function previousCovered(
+  firstDataAt: number | null,
+  from: number,
+  rangeDays: number,
+): boolean {
+  if (firstDataAt === null) return false;
+  return istDayStart(firstDataAt) <= from - rangeDays * DAY_MS;
+}
+
+/** A weekday × hour is listed as idle from this many idle times… */
+export const IDLE_SLOT_MIN_TIMES = 2;
+/** …and only when idle at least half of the times it was open. */
+export const IDLE_SLOT_MIN_SHARE = 0.5;
+
+/** A weekday × hour that is idle as a pattern, never a one-off. */
+export function isIdlePattern(s: IdleSlot): boolean {
+  return (
+    s.idle >= IDLE_SLOT_MIN_TIMES && s.idle >= IDLE_SLOT_MIN_SHARE * s.open
+  );
+}
+
+/**
+ * Indices of a chart's x-axis labels: every `step`-th point from the first,
+ * with `step` the smallest that keeps the count at `maxLabels` or under, so
+ * the labels are evenly spaced and never crowd.
+ */
+export function axisLabelIndices(n: number, maxLabels: number): number[] {
+  if (n <= 0) return [];
+  const step = Math.max(1, Math.ceil(n / Math.max(1, maxLabels)));
+  const out: number[] = [];
+  for (let i = 0; i < n; i += step) out.push(i);
+  return out;
 }
 
 function totalsOf(s: AnalyticsSums): AnalyticsTotals {
@@ -795,6 +843,12 @@ export function buildAnalytics(
     now: number;
     rangeDays: InsightsRangeDays;
     crowd?: readonly CrowdHourRow[];
+    /**
+     * The business's first analytics hour. Changes against the period
+     * before (the `previous` totals and the comparing insights) are given
+     * only when it covers that whole period (`previousCovered`).
+     */
+    firstDataAt: number | null;
   },
 ): Pick<
   AnalyticsResponse,
@@ -902,11 +956,14 @@ export function buildAnalytics(
     };
   });
 
+  // Without data for the whole period before, there is nothing to compare.
+  const covered = previousCovered(opts.firstDataAt, w.from, rangeDays);
+  const before = covered ? prev : emptySums();
   const insights = [
     busiestInsight(peak, occurrences, cur.joins),
-    waitsInsight(cur, prev, rangeDays),
-    noShowInsight(cur, prev, rangeDays),
-    volumeInsight(cur, prev, rangeDays),
+    covered ? waitsInsight(cur, prev, rangeDays) : null,
+    covered ? noShowInsight(cur, prev, rangeDays) : null,
+    covered ? volumeInsight(cur, prev, rangeDays) : null,
   ]
     .filter((x): x is Insight => x !== null)
     .slice(0, 3);
@@ -946,9 +1003,11 @@ export function buildAnalytics(
           openMs,
           openHours,
           idleHours,
-          // Most often idle first, then the larger share, then calendar order.
+          // Only a pattern, never a one-off: idle at least twice and at
+          // least half of the times open. Most often idle first, then the
+          // larger share, then calendar order.
           quietest: [...idleCells.values()]
-            .filter((c) => c.idle > 0)
+            .filter(isIdlePattern)
             .sort(
               (a, b) =>
                 b.idle - a.idle ||
@@ -964,7 +1023,7 @@ export function buildAnalytics(
     from: w.from,
     to: w.to,
     totals,
-    previous: totalsOf(prev),
+    previous: totalsOf(before),
     days,
     peak,
     insights,

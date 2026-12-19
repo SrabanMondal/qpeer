@@ -1,5 +1,5 @@
 import type { AnalyticsDay, PeakHours, Weekday } from "@qpeer/shared";
-import { hourLabel, WEEKDAY_SHORT } from "@qpeer/shared";
+import { axisLabelIndices, hourLabel, WEEKDAY_SHORT } from "@qpeer/shared";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { BarChart, LineChart } from "react-native-gifted-charts";
 import { PlainSection } from "@/components/plain-section";
@@ -14,20 +14,67 @@ import {
   withAlpha,
 } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
-import { dayLabel, peakRowLabel } from "@/lib/insights-format";
+import { peakRowLabel, shortDate } from "@/lib/insights-format";
 
+/** Width of the charts' y axis (its numbers). */
+const Y_AXIS = 36;
 /** Room taken by the screen padding plus the y axis. */
-const CHROME = Spacing.three * 2 + 36;
+const CHROME = Spacing.three * 2 + Y_AXIS;
 /** Bars are thin; a tiny rounding keeps them crisp. */
 const BAR_RADIUS = 2;
+/** Room for one x-axis date ("22 Nov") and the gap after it. */
+const DATE_LABEL_W = 52;
+const DATE_LABEL_GAP = 12;
 
 function useChartWidth() {
   const { width } = useWindowDimensions();
   return Math.max(200, Math.min(width, 800) - CHROME);
 }
 
-/** Label every day for a week, every 7th day for 4 weeks. */
-const showLabel = (i: number, n: number) => n <= 7 || i % 7 === 0;
+/**
+ * The x axis of a day chart, drawn by us: short dates ("22 Nov") at a few
+ * evenly spaced points, as many as fit the width. The chart's own labels
+ * are one point wide and got cut to "…". `xs` are the points' centres
+ * from the start of the plot (right of the y axis).
+ */
+function DateAxis({
+  dates,
+  xs,
+  width,
+}: {
+  dates: string[];
+  xs: number[];
+  width: number;
+}) {
+  const total = Y_AXIS + width;
+  const fit = Math.floor(width / (DATE_LABEL_W + DATE_LABEL_GAP));
+  return (
+    <View
+      style={[styles.axis, { width: total }]}
+      importantForAccessibility="no-hide-descendants"
+    >
+      {axisLabelIndices(dates.length, fit).map((i) => {
+        const centre = Y_AXIS + (xs[i] ?? 0);
+        const left = Math.min(
+          Math.max(0, centre - DATE_LABEL_W / 2),
+          total - DATE_LABEL_W,
+        );
+        return (
+          <ThemedText
+            key={i}
+            type="small"
+            themeColor="muted"
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.2}
+            style={[styles.axisText, { left }]}
+          >
+            {shortDate(dates[i] ?? "")}
+          </ThemedText>
+        );
+      })}
+    </View>
+  );
+}
 
 /**
  * A number with its units small beside it (guide §2: units at 50–60 %):
@@ -85,58 +132,62 @@ export function TrendCharts({ days }: { days: AnalyticsDay[] }) {
   const n = days.length;
   const slot = width / n;
   const barWidth = Math.max(4, Math.floor(slot * 0.6));
+  const barSpacing = Math.max(2, slot - barWidth);
+  const barStart = Math.max(2, (slot - barWidth) / 2);
   const axis = {
     yAxisTextStyle: { ...Type.small, color: theme.muted },
-    xAxisLabelTextStyle: { ...Type.small, color: theme.muted },
+    yAxisLabelWidth: Y_AXIS,
     xAxisColor: theme.outline,
     yAxisColor: theme.outline,
     rulesColor: theme.outline,
     noOfSections: 4,
     height: 150,
+    // Dates are drawn by DateAxis below the chart.
+    xAxisLabelsHeight: 0,
   };
-  const served = days.map((d, i) => ({
-    value: d.served,
-    label: showLabel(i, n) ? dayLabel(d) : "",
+  const served = days.map((d) => ({ value: d.served }));
+  const waitDays = days.filter((d) => d.avgWaitMs !== null);
+  const waits = waitDays.map((d) => ({
+    value: Math.round((d.avgWaitMs ?? 0) / 60_000),
   }));
-  const waits = days.flatMap((d, i) =>
-    d.avgWaitMs === null
-      ? []
-      : [
-          {
-            value: Math.round(d.avgWaitMs / 60_000),
-            label: showLabel(i, n) ? dayLabel(d) : "",
-          },
-        ],
-  );
+  const lineStart = 8;
+  const lineSpacing = Math.max(6, width / Math.max(1, waits.length));
   const total = days.reduce((s, d) => s + d.served, 0);
   const most = Math.max(0, ...days.map((d) => d.served));
   return (
     <>
       <InsightSection
         title="People served per day"
-        sub={`${total} in ${n} days · most in one day: ${most}`}
+        sub={`${total} in ${n} days · busiest day ${most}`}
       >
         <View
           accessible
-          accessibilityLabel={`People served per day: ${total} in ${n} days, most on one day ${most}`}
+          accessibilityLabel={`People served per day: ${total} in ${n} days, busiest day ${most}`}
         >
           <BarChart
             data={served}
             width={width}
             barWidth={barWidth}
-            spacing={Math.max(2, slot - barWidth)}
-            initialSpacing={Math.max(2, (slot - barWidth) / 2)}
+            spacing={barSpacing}
+            initialSpacing={barStart}
             frontColor={theme.action}
             barBorderRadius={BAR_RADIUS}
             disableScroll
             {...axis}
+          />
+          <DateAxis
+            dates={days.map((d) => d.date)}
+            xs={days.map(
+              (_, i) => barStart + i * (barWidth + barSpacing) + barWidth / 2,
+            )}
+            width={width}
           />
         </View>
       </InsightSection>
       <InsightSection title="Average wait per day" sub="In minutes">
         {waits.length < 2 ? (
           <ThemedText type="body" themeColor="muted">
-            Not enough visits yet to draw a trend.
+            Not enough visits yet.
           </ThemedText>
         ) : (
           <View
@@ -146,14 +197,19 @@ export function TrendCharts({ days }: { days: AnalyticsDay[] }) {
             <LineChart
               data={waits}
               width={width}
-              spacing={Math.max(6, width / Math.max(1, waits.length))}
-              initialSpacing={8}
+              spacing={lineSpacing}
+              initialSpacing={lineStart}
               color={theme.action}
               dataPointsColor={theme.action}
               thickness={3}
               curved
               disableScroll
               {...axis}
+            />
+            <DateAxis
+              dates={waitDays.map((d) => d.date)}
+              xs={waitDays.map((_, i) => lineStart + i * lineSpacing)}
+              width={width}
             />
           </View>
         )}
@@ -162,12 +218,12 @@ export function TrendCharts({ days }: { days: AnalyticsDay[] }) {
   );
 }
 
-/** INS-02: weekday × hour heat strip; darker = more people joined. */
+/** INS-02: weekday × hour heat strip; stronger colour = more people joined. */
 export function PeakStrip({ peak }: { peak: PeakHours }) {
   return (
     <HeatStrip
       title="Busy hours"
-      sub="Average people joining per hour. Darker is busier."
+      sub="People joining each hour, on average."
       rows={peak.days.map((d) => ({
         weekday: d.weekday,
         values: d.avgJoins,
@@ -180,10 +236,23 @@ export function PeakStrip({ peak }: { peak: PeakHours }) {
   );
 }
 
+/** Ink at 15–100 % strength by share of the max; empty: a quiet surface step. */
+function heatColour(theme: ReturnType<typeof useTheme>, share: number): string {
+  return share > 0
+    ? withAlpha(theme.action, 0.15 + 0.85 * share)
+    : theme.surfaceHigh;
+}
+
+/** Legend steps, weakest first. */
+const LEGEND_STEPS = [0.1, 0.4, 0.7, 1];
+
 /**
  * A weekday × IST hour heat strip: ink at 15–100 % strength by value; zero
  * and unknown hours stay a quiet surface step. `label` is each row's
- * screen-reader summary.
+ * screen-reader summary. Strength is opacity over the background, so the
+ * busiest cell is the darkest in light mode and the lightest in dark mode:
+ * the legend shows the scale itself ("Fewer ▢▢▢▢ More") instead of saying
+ * "darker", which is true in both.
  */
 export function HeatStrip({
   title,
@@ -219,20 +288,13 @@ export function HeatStrip({
             </ThemedText>
             {hours.map((h) => {
               const v = row.values[h] ?? 0;
-              const share = max > 0 ? v / max : 0;
+              const share = max > 0 && v > 0 ? v / max : 0;
               return (
                 <View
                   key={h}
                   style={[
                     styles.cell,
-                    {
-                      // Ink at 15–100 % strength; empty hours stay a quiet
-                      // surface step.
-                      backgroundColor:
-                        v > 0
-                          ? withAlpha(theme.action, 0.15 + 0.85 * share)
-                          : theme.surfaceHigh,
-                    },
+                    { backgroundColor: heatColour(theme, share) },
                   ]}
                 />
               );
@@ -260,6 +322,24 @@ export function HeatStrip({
           ))}
         </View>
       </View>
+      <View
+        style={styles.legend}
+        accessible
+        accessibilityLabel="Stronger colour means more"
+      >
+        <ThemedText type="small" themeColor="muted">
+          Fewer
+        </ThemedText>
+        {LEGEND_STEPS.map((s) => (
+          <View
+            key={s}
+            style={[styles.swatch, { backgroundColor: heatColour(theme, s) }]}
+          />
+        ))}
+        <ThemedText type="small" themeColor="muted">
+          More
+        </ThemedText>
+      </View>
     </InsightSection>
   );
 }
@@ -271,4 +351,13 @@ const styles = StyleSheet.create({
   cell: { flex: 1, height: 18, borderRadius: Radius.tag / 2 },
   tick: { flex: 1, overflow: "visible" },
   tickText: { width: 40 },
+  legend: { flexDirection: "row", alignItems: "center", gap: 4 },
+  swatch: { width: 18, height: 12, borderRadius: Radius.tag / 2 },
+  axis: { height: 20, marginTop: Spacing.one },
+  axisText: {
+    position: "absolute",
+    top: 0,
+    width: DATE_LABEL_W,
+    textAlign: "center",
+  },
 });
