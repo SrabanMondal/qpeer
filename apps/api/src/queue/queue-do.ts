@@ -22,6 +22,7 @@ import {
   capInterval,
   creditsAfterCall,
   type EarlyCall,
+  EMPTY_EWMA,
   type EndReason,
   ETA_INTERVAL_WINDOW,
   etaHit,
@@ -2022,6 +2023,24 @@ export class QueueDO extends DurableObject<Env> {
       },
       (now) => this.gateResult(out, now),
     );
+  }
+
+  /**
+   * Demo seed only (stage demo, 2026-12-19): forgets the learned per-person
+   * time (the EWMA and its recent intervals) and the 28-day average, so the
+   * room runs on its configured `serviceMinutesHint` and the early call
+   * comes at a known moment. Not reachable from any route.
+   */
+  async demoForgetRate(): Promise<void> {
+    // No snapshot here (fx untouched): the seed opens the queue right after,
+    // and that publishes one.
+    await this.mutate("demoForgetRate", () => {
+      const s = this.store;
+      s.set("ewma", EMPTY_EWMA);
+      s.set("service_avg", null);
+      s.clearIntervals();
+      return ok(null);
+    });
   }
 
   /** The room as the gate's screen shows it (read only). */

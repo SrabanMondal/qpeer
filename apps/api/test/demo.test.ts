@@ -1,8 +1,14 @@
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
   AnalyticsResponse,
   BleEventResponse,
+  BleGateState,
   BusinessView,
+  beaconIdFor,
+  bleWindowIndex,
+  bytesToHex,
+  ConsoleState,
   DemoBleSeedResponse,
   DemoCrowdSeedResponse,
   DemoHistoryResponse,
@@ -10,9 +16,11 @@ import {
   DemoResetResponse,
   DemoSeedResponse,
   EarningsResponse,
+  hexToBytes,
   MapResponse,
   MeResponse,
   QueueView,
+  TokenView,
 } from "@qpeer/shared";
 import {
   createLocalJWKSet,
@@ -34,7 +42,16 @@ import {
   CROWD_DEMO_CATALOG,
   DEMO_CATALOG,
 } from "../src/modules/demo/catalog";
+import { pushOverride } from "../src/modules/notifications/expo-push";
+import type { QueueDO } from "../src/queue/queue-do";
 import { TEST_PROJECT_ID, TestClock } from "./helpers";
+import {
+  addDevice,
+  fakePush,
+  MIN,
+  must as mustOk,
+  stubFor,
+} from "./queue-helpers";
 
 /**
  * Step 5 demo tools: the demo key works only on demo/local, its users are
@@ -727,6 +744,278 @@ describe("Bluetooth gate demo seed", () => {
     expect(r?.done).toBe(true);
     expect(r?.deleted.ble_receivers).toBe(2);
     expect(r?.deleted.ble_bindings).toBe(2);
+  });
+});
+
+/*
+ * Stage demo at MIET (2026-12-19): the whole hands-free chain the owner
+ * presents, with nobody touching the business side. `stage.ts prepare` =
+ * seed with 2 people + `arrived` for QPDEMO01; two phones join as #3 and
+ * #4; `stage.ts step` = staff Next + `arrived` for QPDEMO02; then only the
+ * gate (the phones' rotating ids) and the early call move the room.
+ */
+describe("Stage demo (MIET): the whole hands-free chain", () => {
+  let push: ReturnType<typeof fakePush>;
+  beforeAll(() => {
+    push = fakePush();
+    pushOverride.transport = push.transport;
+  });
+
+  const comeNow = (tokenId: string) =>
+    push.kinds(tokenId).filter((k) => k === "come_now").length;
+
+  /** 20% of the room's 3 min a person. */
+  const EARLY_MS = 0.2 * BLE_DEMO.serviceMin * MIN;
+
+  const gate = async (token: string, beaconId: string, type: string) => {
+    const res = await app().fetch(
+      new Request("http://localhost/v1/ble/events", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ beaconId, type }),
+      }),
+      { ...env, ENVIRONMENT: "demo" },
+    );
+    return json(res, 200, BleEventResponse);
+  };
+
+  /** A phone's id right now: the ticket's secret in the DO, this DO's window. */
+  async function phoneId(stub: DurableObjectStub<QueueDO>, tokenId: string) {
+    let secret: string | null = null;
+    await runInDurableObject(stub, (_i: QueueDO, state) => {
+      secret =
+        state.storage.sql
+          .exec<{ s: string | null }>(
+            "SELECT beacon_secret AS s FROM tokens WHERE id = ?",
+            tokenId,
+          )
+          .toArray()[0]?.s ?? null;
+    });
+    if (!secret) throw new Error("ticket has no beacon secret");
+    const now = await stub.testAdvanceClock(0);
+    return bytesToHex(beaconIdFor(hexToBytes(secret), bleWindowIndex(now)));
+  }
+
+  /** A phone user joins (walk-in with a push device). */
+  async function join(stub: DurableObjectStub<QueueDO>, who: string) {
+    const user = `stage-${who}-${crypto.randomUUID()}`;
+    await addDevice(user, `ExponentPushToken[stage-${user}]`);
+    return TokenView.parse(
+      mustOk(
+        await stub.allocate({ method: "walkin", userId: user, cls: "regular" }),
+      ).token,
+    );
+  }
+
+  /** Moves the DO clock and runs its alarm (the early call), then sends pushes. */
+  async function wait(stub: DurableObjectStub<QueueDO>, ms: number) {
+    await stub.testAdvanceClock(ms);
+    await runDurableObjectAlarm(stub);
+    await stub.flushOutbox();
+  }
+
+  it("prepare → two phones join → step → walk in → walk in: served, called and come-now in order, 36 s apart", async () => {
+    const owner = await demoToken("owner", { registered: true });
+    const seed = async (body: unknown) =>
+      json(
+        await call("demo", "POST", "/v1/demo/ble/seed", owner, body),
+        200,
+        DemoBleSeedResponse,
+      );
+
+    // Earlier runs taught the room seconds-long services: 3 quick calls.
+    const old = await seed({});
+    const stub = stubFor(old.queueId) as DurableObjectStub<QueueDO>;
+    for (let i = 0; i < 3; i++) mustOk(await stub.next(1));
+    expect(BleGateState.parse(await stub.gateState()).perPersonMs).toBeLessThan(
+      BLE_DEMO.serviceMin * MIN,
+    );
+
+    // ---- prepare ----
+    const s = await seed({ people: 2 });
+    expect(s.tickets).toEqual([
+      {
+        label: "1",
+        name: "Asha Verma",
+        state: "CALLED",
+        beaconIds: ["QPDEMO01"],
+      },
+      {
+        label: "2",
+        name: "Ravi Kumar",
+        state: "WAITING",
+        beaconIds: ["QPDEMO02"],
+      },
+    ]);
+    const token = s.token ?? "";
+    const place = await env.DB.prepare(
+      `SELECT b.lat, b.lng, b.address,
+              json_extract(q.settings_json, '$.joinRadiusM') AS radius,
+              json_extract(q.settings_json, '$.serviceMinutesHint') AS m,
+              json_extract(q.settings_json, '$.autoNext') AS auto
+       FROM businesses b JOIN queues q ON q.business_id = b.id WHERE q.id = ?`,
+    )
+      .bind(s.queueId)
+      .first();
+    expect(place).toEqual({
+      lat: 32.812439,
+      lng: 74.8190809,
+      address: "MIET, Kot Bhalwal, Jammu",
+      radius: 1000,
+      m: 3,
+      auto: 1,
+    });
+    const first = await gate(token, "QPDEMO01", "arrived");
+    expect(first.outcome).toBe("arrived");
+    expect(first.label).toBe("1");
+    // The learned time is gone: the configured 3 min a person.
+    expect(first.state.perPersonMs).toBe(BLE_DEMO.serviceMin * MIN);
+
+    // ---- the owner and the friend join from their phones ----
+    const me = await join(stub, "owner");
+    const friend = await join(stub, "friend");
+    expect([me.label, friend.label]).toEqual(["3", "4"]);
+    await stub.flushOutbox();
+    // Hands-free check-in starts on both phones.
+    expect(push.wakes(me.id).map((m) => m.data.kind)).toEqual(["ble_start"]);
+    expect(push.wakes(friend.id).map((m) => m.data.kind)).toEqual([
+      "ble_start",
+    ]);
+
+    // ---- step: staff Next (#1 served, #2 called) + QPDEMO02 arrived ----
+    const next = await call(
+      "demo",
+      "POST",
+      `/v1/queues/${s.queueId}/next`,
+      owner,
+      {},
+    );
+    expect(next.status, await next.clone().text()).toBe(200);
+    const two = await gate(token, "QPDEMO02", "arrived");
+    expect(two.outcome).toBe("arrived");
+    expect(two.label).toBe("2");
+    const arrivedAt = two.state.current?.arrivedAt ?? 0;
+    expect(two.state.current?.label).toBe("2");
+    expect(two.state.earlyCall?.dueAt).toBe(arrivedAt + EARLY_MS);
+    expect(two.state.next?.label).toBe("3");
+
+    // ---- the early call: "come to the door now" to #3 at 36 s, once ----
+    await wait(stub, EARLY_MS - 1000);
+    expect(comeNow(me.id)).toBe(0);
+    await wait(stub, 2000);
+    expect(comeNow(me.id)).toBe(1);
+    expect(comeNow(friend.id)).toBe(0);
+
+    // ---- the owner walks in: #2 served, #3 called and at the counter ----
+    const mine = await gate(token, await phoneId(stub, me.id), "arrived");
+    expect(mine).toMatchObject({
+      outcome: "arrived",
+      label: "3",
+      served: ["2"],
+      called: "3",
+    });
+    expect(mine.state.current?.arrivedAt).toBeTypeOf("number");
+    const myArrival = mine.state.current?.arrivedAt ?? 0;
+    expect(mine.state.earlyCall?.dueAt).toBe(myArrival + EARLY_MS);
+    expect(mine.state.next?.label).toBe("4");
+
+    // ---- the early call goes to the friend 36 s later ----
+    await wait(stub, EARLY_MS - 1000);
+    expect(comeNow(friend.id)).toBe(0);
+    await wait(stub, 2000);
+    expect(comeNow(friend.id)).toBe(1);
+
+    // ---- the friend walks in, the owner walks out ----
+    const theirs = await gate(token, await phoneId(stub, friend.id), "arrived");
+    expect(theirs).toMatchObject({
+      outcome: "arrived",
+      label: "4",
+      served: ["3"],
+      called: "4",
+    });
+    expect(theirs.state.current?.arrivedAt).toBeTypeOf("number");
+    // The owner's phone going quiet changes nothing: a served ticket's id
+    // no longer resolves.
+    const gone = await gate(token, await phoneId(stub, me.id), "left");
+    expect(gone.outcome).toBe("unknown_beacon");
+    expect(gone.state.current?.label).toBe("4");
+    const con = ConsoleState.parse(await stub.getState());
+    expect(con.serving.map((t) => t.label)).toEqual(["4"]);
+    expect(con.waiting).toEqual([]);
+    await stub.flushOutbox();
+    expect(push.wakes(me.id).map((m) => m.data.kind)).toEqual([
+      "ble_start",
+      "ble_stop",
+    ]);
+  });
+
+  it("the owner walks out before the friend walks in: served after the gate's `left`, the friend is called and checks in", async () => {
+    const owner = await demoToken("owner", { registered: true });
+    const s = await json(
+      await call("demo", "POST", "/v1/demo/ble/seed", owner, { people: 2 }),
+      200,
+      DemoBleSeedResponse,
+    );
+    const token = s.token ?? "";
+    const stub = stubFor(s.queueId) as DurableObjectStub<QueueDO>;
+    await gate(token, "QPDEMO01", "arrived");
+    const me = await join(stub, "owner");
+    const friend = await join(stub, "friend");
+    mustOk(await stub.next(1));
+    await gate(token, "QPDEMO02", "arrived");
+    await wait(stub, EARLY_MS + 1000);
+    await gate(token, await phoneId(stub, me.id), "arrived");
+    await wait(stub, EARLY_MS + 1000);
+    expect(comeNow(friend.id)).toBe(1);
+    const left = await gate(token, await phoneId(stub, me.id), "left");
+    expect(left).toMatchObject({
+      outcome: "served",
+      served: ["3"],
+      called: "4",
+    });
+    expect(left.state.current?.arrivedAt).toBeNull();
+    const theirs = await gate(token, await phoneId(stub, friend.id), "arrived");
+    expect(theirs).toMatchObject({ outcome: "arrived", served: [] });
+    expect(theirs.state.current?.label).toBe("4");
+  });
+
+  it("a rehearsal pin replaces MIET; a rebind leaves the pin alone", async () => {
+    const owner = await demoToken("owner", { registered: true });
+    const s = await json(
+      await call("demo", "POST", "/v1/demo/ble/seed", owner, {
+        people: 4,
+        place: { lat: 32.7, lng: 74.86 },
+        bind: [
+          { beaconId: "QPDEMO03", number: 3 },
+          { beaconId: "QPDEMO04", number: 4 },
+        ],
+      }),
+      200,
+      DemoBleSeedResponse,
+    );
+    expect(s.tickets.map((t) => t.beaconIds)).toEqual([
+      [],
+      [],
+      ["QPDEMO03"],
+      ["QPDEMO04"],
+    ]);
+    const pin = () =>
+      env.DB.prepare("SELECT lat, lng FROM businesses WHERE id = ?")
+        .bind(s.businessId)
+        .first();
+    expect(await pin()).toEqual({ lat: 32.7, lng: 74.86 });
+    await json(
+      await call("demo", "POST", "/v1/demo/ble/seed", owner, {
+        reset: false,
+        bind: [{ beaconId: "QPDEMO01", number: 2 }],
+      }),
+      200,
+      DemoBleSeedResponse,
+    );
+    expect(await pin()).toEqual({ lat: 32.7, lng: 74.86 });
   });
 });
 

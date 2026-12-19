@@ -1000,6 +1000,10 @@ export class QueueStore {
     this.sql.exec("DELETE FROM intervals WHERE id = ?", id);
   }
 
+  clearIntervals(): void {
+    this.sql.exec("DELETE FROM intervals");
+  }
+
   // ---------- outbox ----------
 
   enqueue(kind: OutboxKind, payload: unknown, now: number): string {

@@ -168,22 +168,30 @@ export const CROWD_DEMO_CATALOG: readonly CrowdDemoSpec[] = [
 ];
 
 /**
- * Bluetooth gate demo (stage 1, 2026-12-14): one service room near
- * Residency Road with a receiver at its door (the laptop). Business id
+ * Bluetooth gate demo (stage 1, 2026-12-14): one service room with a
+ * receiver at its door (the laptop). Business id
  * `demoBusinessId(BLE_DEMO_INDEX)`, so the demo reset deletes it too.
- * About 3 min a person, so the early call (20%) comes ~36 s after arrival.
+ * About 3 min a person, so the early call (20%) comes 36 s after arrival.
+ * Stage demo (2026-12-19): the room is at MIET, Kot Bhalwal, for the
+ * presentation there: OpenStreetMap node 9792271703 (a point, not a
+ * verified campus outline), so the join radius is 1000 m. The seed can pin
+ * it elsewhere for a rehearsal (`DemoBleSeedBody.place`).
  */
 export const BLE_DEMO_INDEX = 201;
 export const BLE_DEMO = {
   name: "Demo · Eye Clinic Room 1",
   category: "clinic" as BusinessCategory,
-  area: "Residency Road",
-  lat: 32.7316,
-  lng: 74.8611,
+  area: "MIET, Kot Bhalwal",
+  lat: 32.812439,
+  lng: 74.8190809,
+  joinRadiusM: 1000,
   queue: "Eye OPD",
   serviceMin: 3,
   receiverLabel: "Room 1 door (laptop)",
-  /** Made-up people for the demo tickets #1–#4 (staff-added, no phone). */
+  /**
+   * Made-up people for the demo tickets #1–#4 (staff-added, no phone); a
+   * seed adds the first `people` of them.
+   */
   people: ["Asha Verma", "Ravi Kumar", "Meera Gupta", "Imran Sheikh"],
   /** Beacon id → ticket number bound by a plain seed. */
   beacons: [
