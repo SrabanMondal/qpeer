@@ -3,6 +3,7 @@ import { STATS_MIN_SAMPLES } from "./business";
 import {
   type AnalyticsHourRow,
   AnalyticsResponse,
+  axisLabelIndices,
   buildAnalytics,
   earningsDays,
   earningsWeeks,
@@ -12,6 +13,7 @@ import {
   hourRangeLabel,
   InsightsRange,
   insightsWindow,
+  previousCovered,
   statAverages,
   sumEarnings,
 } from "./insights";
@@ -49,8 +51,15 @@ function served(hourStart: number, n: number, waitMin = 10, noShows = 0) {
   });
 }
 
-function full(rows: AnalyticsHourRow[], rangeDays: 7 | 28 = 7) {
-  const r = buildAnalytics(rows, { now: NOW, rangeDays });
+/** Data since 1 Jan: the period before is always covered. */
+const LONG_AGO = ist(2026, 1, 1);
+
+function full(
+  rows: AnalyticsHourRow[],
+  rangeDays: 7 | 28 = 7,
+  firstDataAt: number | null = LONG_AGO,
+) {
+  const r = buildAnalytics(rows, { now: NOW, rangeDays, firstDataAt });
   // The pieces must fit the response contract.
   AnalyticsResponse.parse({
     ...r,
@@ -309,6 +318,71 @@ describe("plain-language insights (INS-06)", () => {
     ]);
     // deterministic
     expect(full(rows)).toEqual(r);
+  });
+});
+
+describe("changes only against a fully covered period before", () => {
+  it("previousCovered: data from the first day of the period before, or earlier", () => {
+    const w = insightsWindow(NOW, 7); // previous period starts Fri 30 Oct
+    expect(previousCovered(null, w.from, 7)).toBe(false);
+    expect(previousCovered(ist(2026, 10, 30), w.from, 7)).toBe(true);
+    // Opened at 9 AM on that first day: the day counts whole.
+    expect(previousCovered(ist(2026, 10, 30, 9), w.from, 7)).toBe(true);
+    expect(previousCovered(ist(2026, 10, 31, 9), w.from, 7)).toBe(false);
+    expect(previousCovered(ist(2026, 10, 1), w.from, 7)).toBe(true);
+    // 28 days: the period before starts Fri 18 Sep.
+    const m = insightsWindow(NOW, 28);
+    expect(previousCovered(ist(2026, 9, 18, 10), m.from, 28)).toBe(true);
+    expect(previousCovered(ist(2026, 10, 1), m.from, 28)).toBe(false);
+  });
+
+  it("history that starts inside the period before: no previous totals, no comparing insights", () => {
+    // About 6 weeks of history and a 28-day range (the demo): the 4 weeks
+    // before are only half there, so "114% more" would be false.
+    const rows = [
+      served(ist(2026, 11, 10, 11), 60, 9, 20),
+      served(ist(2026, 10, 8, 11), 40, 14, 4),
+    ];
+    const start = ist(2026, 10, 1, 9);
+    const r = full(rows, 28, start);
+    expect(r.previous).toEqual({
+      joins: 0,
+      served: 0,
+      noShows: 0,
+      left: 0,
+      cancelled: 0,
+      avgWaitMs: null,
+      avgServiceMs: null,
+      etaAccuracyPct: null,
+      noShowPct: null,
+      abandonmentPct: null,
+    });
+    expect(
+      r.insights.filter((i) => i.kind !== "busiest").map((i) => i.kind),
+    ).toEqual([]);
+    // The current totals do not change.
+    expect(r.totals).toEqual(full(rows, 28).totals);
+
+    // The same rows with data long before: the changes are said.
+    const covered = full(rows, 28);
+    expect(covered.previous.served).toBe(40);
+    expect(covered.insights.map((i) => i.kind)).toEqual(
+      expect.arrayContaining(["waits", "no_shows", "volume"]),
+    );
+
+    // A new business (no data at all before today) compares with nothing.
+    expect(full(rows, 7, ist(2026, 11, 10, 9)).previous.served).toBe(0);
+  });
+});
+
+describe("chart x-axis labels", () => {
+  it("evenly spaced, never more than fit", () => {
+    expect(axisLabelIndices(7, 5)).toEqual([0, 2, 4, 6]);
+    expect(axisLabelIndices(7, 7)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(axisLabelIndices(28, 5)).toEqual([0, 6, 12, 18, 24]);
+    expect(axisLabelIndices(28, 4)).toEqual([0, 7, 14, 21]);
+    expect(axisLabelIndices(0, 5)).toEqual([]);
+    expect(axisLabelIndices(3, 0)).toEqual([0]);
   });
 });
 

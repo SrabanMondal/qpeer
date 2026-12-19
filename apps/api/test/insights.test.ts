@@ -294,14 +294,16 @@ describe("GET /v1/businesses/:id/analytics (INS-01…06, INS-08)", () => {
       200,
       AnalyticsResponse,
     );
+    const firstDataAt = Math.min(...h.analytics.map((r) => r.hourStart));
     const expected = buildAnalytics(sumByHour(h.analytics), {
       now: NOW,
       rangeDays: 28,
+      firstDataAt,
     });
     expect(all.hasData).toBe(true);
-    expect(all.firstDataAt).toBe(
-      Math.min(...h.analytics.map((r) => r.hourStart)),
-    );
+    expect(all.firstDataAt).toBe(firstDataAt);
+    // 8 weeks of history cover the 4 weeks before: changes are given.
+    expect(all.previous.served).toBeGreaterThan(0);
     expect(all.totals).toEqual(expected.totals);
     expect(all.previous).toEqual(expected.previous);
     expect(all.days).toEqual(expected.days);
@@ -316,11 +318,64 @@ describe("GET /v1/businesses/:id/analytics (INS-01…06, INS-08)", () => {
     );
     const only = buildAnalytics(
       h.analytics.filter((r) => r.queueId === q2),
-      { now: NOW, rangeDays: 7 },
+      { now: NOW, rangeDays: 7, firstDataAt },
     );
     expect(one.queueId).toBe(q2);
     expect(one.totals).toEqual(only.totals);
+    expect(one.previous).toEqual(only.previous);
     expect(one.days).toEqual(only.days);
+  });
+
+  it("history shorter than the period before: no previous totals, no comparing insights", async () => {
+    const { biz, queues } = await createBusiness("New Clinic");
+    const queueId = queues[0]?.id ?? "";
+    const profiles: DemoQueueProfile[] = [
+      {
+        queueId,
+        businessId: biz.id,
+        category: "clinic",
+        hours: {
+          mon: [{ from: "09:00", to: "18:00" }],
+          tue: [{ from: "09:00", to: "18:00" }],
+          wed: [{ from: "09:00", to: "18:00" }],
+          thu: [{ from: "09:00", to: "18:00" }],
+          fri: [{ from: "09:00", to: "18:00" }],
+          sat: [{ from: "09:00", to: "13:00" }],
+          sun: [],
+        },
+        baseJoinsPerHour: 6,
+        serviceMin: 5,
+        reservationFeePaise: 2000,
+        priorityFeePaise: null,
+        priorityCancelRefundPct: 50,
+      },
+    ];
+    // 6 weeks: the 4 weeks before a 28-day range are only half there.
+    const h = generateDemoHistory(profiles, {
+      now: NOW,
+      weeks: 6,
+      seed: "short-api",
+      businessSharePct: 70,
+      paymentIdPrefix: "s-",
+      customerUserId: "c",
+    });
+    await addAnalytics(h.analytics);
+    const month = await expectOk(
+      await analytics(biz.id, owner, "?range=28"),
+      200,
+      AnalyticsResponse,
+    );
+    expect(month.previous.served).toBe(0);
+    expect(month.previous.avgWaitMs).toBeNull();
+    expect(month.insights.every((i) => i.kind === "busiest")).toBe(true);
+    expect(month.totals.served).toBeGreaterThan(0);
+    // The last 7 days have a whole week before them.
+    const week = await expectOk(
+      await analytics(biz.id, owner, "?range=7"),
+      200,
+      AnalyticsResponse,
+    );
+    expect(week.previous.served).toBeGreaterThan(0);
   });
 
   it("stays fast on 8 weeks × 24 h × 5 queues", async () => {
@@ -442,10 +497,12 @@ describe("crowd, week by week and counter usage (2026-12-18)", () => {
       200,
       AnalyticsResponse,
     );
+    const firstDataAt = Math.min(...rows.map((x) => x.hourStart));
     const expected = buildAnalytics(sumByHour(rows), {
       now: NOW,
       rangeDays: 28,
       crowd: h.crowd,
+      firstDataAt,
     });
     expect(r.weeks).toEqual(expected.weeks);
     expect(r.utilisation).toEqual(expected.utilisation);
@@ -473,7 +530,7 @@ describe("crowd, week by week and counter usage (2026-12-18)", () => {
     expect(one.crowd).toEqual(
       buildAnalytics(
         rows.filter((x) => x.queueId === q1),
-        { now: NOW, rangeDays: 7, crowd: h.crowd },
+        { now: NOW, rangeDays: 7, crowd: h.crowd, firstDataAt },
       ).crowd,
     );
     expect(one.utilisation?.busyPct).not.toBeNull();
