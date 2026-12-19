@@ -9,7 +9,7 @@
  *   node scripts/demo/stage.ts --env demo rehearse [--lat <deg> --lng <deg>]
  *   (--local instead of --env demo: a local `wrangler dev`)
  *
- * prepare: preflight (API health, D1 rows written today, the laptop's
+ * prepare: preflight (API health, D1 rows written in the last 24 h, the laptop's
  *   Bluetooth adapter, phones on adb if any, no rehearsal dashboard
  *   running), then the room starts over: #1 at the counter (called and
  *   checked in by its demo beacon QPDEMO01), #2 waiting (QPDEMO02),
@@ -245,7 +245,7 @@ function checkD1(target: Target) {
   const pct = Math.round((rows / D1_DAILY_LIMIT) * 100);
   log(
     rows > D1_WARN_AT
-      ? `D1: WARN ${rows} rows written in 24 h (${pct}% of the free plan's ${D1_DAILY_LIMIT} a day, account-wide). Avoid seeds until it drops.`
+      ? `D1: WARN ${rows} rows written in the last 24 h (${pct}% of ${D1_DAILY_LIMIT}). The free limit counts per UTC day (resets 05:30 IST), so this may include yesterday. A prepare writes about 100 rows; avoid history seeds today.`
       : `D1: ${rows} rows written in 24 h (${pct}% of ${D1_DAILY_LIMIT}), ok`,
   );
 }
